@@ -17,7 +17,7 @@
         <div id="menu-main">
           <h1>Flyer</h1>
           <button id="start" type="button">Fly</button>
-          <label class="jet">Jet <select id="jet"></select></label>
+          <button id="change-jet" type="button" class="quiet" hidden>Change jet</button>
           <fieldset>
             <legend>Start from</legend>
             <label><input type="radio" name="start-from" value="runway" /> Runway</label>
@@ -48,6 +48,25 @@
         </section>
       </div>
     </main>
+    <form id="choose" aria-labelledby="choose-title" hidden>
+      <header>
+        <h1 id="choose-title">Choose your jet</h1>
+        <button id="choose-back" type="button" class="quiet">Back</button>
+      </header>
+      <div id="stage"></div>
+      <section aria-labelledby="jet-name">
+        <h2 id="jet-name"></h2>
+        <p id="jet-about"></p>
+        <dl id="jet-figures"></dl>
+        <div id="load">
+          <progress id="load-bar" max="1" aria-label="Loading the jet"></progress>
+          <p id="load-status" role="status"></p>
+          <button id="choose-retry" type="button" class="quiet" hidden>Try again</button>
+        </div>
+        <button id="choose-fly" type="submit">Fly this jet</button>
+      </section>
+      <div id="cards" role="radiogroup" aria-label="Jets"></div>
+    </form>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

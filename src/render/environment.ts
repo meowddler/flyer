@@ -16,6 +16,14 @@ const GROUND_RADIUS = 200_000;
 /** The ground follows the camera in jumps of this size, keeping shader numbers small. */
 const GROUND_SNAP = 10_000;
 
+/** The sun, the sky's light and the haze. */
+export function addDaylight(scene: Scene): void {
+  scene.fog = new FogExp2(HORIZON, FOG_DENSITY);
+  const sun = new DirectionalLight(0xfff1dc, 2.6);
+  sun.position.copy(SUN);
+  scene.add(sun, new HemisphereLight(0xbfd8ee, 0x5a6045, 1.5));
+}
+
 /** Endless flat ground. Patches and grid lines at several scales show speed and height. */
 function createGround(): { mesh: Mesh; offset: Vector2 } {
   // Vertices bunch up near the centre so interpolation stays precise there.
@@ -202,10 +210,8 @@ export class Environment {
     this.markers = new Markers((x, z) =>
       x > runway.minX - 150 && x < east + 60 && z > runway.minZ - 1500 && z < runway.maxZ + 1500);
     this.airbase = new Airbase(field);
-    scene.fog = new FogExp2(HORIZON, FOG_DENSITY);
-    const sun = new DirectionalLight(0xfff1dc, 2.6);
-    sun.position.copy(SUN);
-    scene.add(this.ground.mesh, this.sky, this.markers.root, this.airbase.root, sun, new HemisphereLight(0xbfd8ee, 0x5a6045, 1.5));
+    addDaylight(scene);
+    scene.add(this.ground.mesh, this.sky, this.markers.root, this.airbase.root);
   }
 
   /** Keep the endless scenery centred on the camera. */

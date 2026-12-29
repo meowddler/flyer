@@ -27,6 +27,11 @@ Feel is believable but forgiving, not a strict simulator.
 - The user's animated Rafale and Tejas share one rig, `src/render/animated.ts`: a new one needs only a `JetSpec` like
   `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`. All models are credited in `CREDITS.md`,
   not in the menu, by the user's choice.
+- The choosing page is `src/hud/chooser.ts` over the 3D view in `src/render/hangar.ts`. A new jet also needs a card in
+  `src/data/aircraft/cards.ts` (a test checks its figures) and a picture in `public/jets`. Only the chosen jet is loaded.
+- Cockpits: `src/render/cockpits.ts`. A jet's `cockpit` gives the eye point and what to draw from the seat, in a second pass
+  (`seatScene` in `src/main.ts`). The F/A-18E's is `public/models/fa18c_animated.glb`, a scan under CC BY-NC-SA 4.0:
+  **non-commercial only**. The outside stays the F/A-18E, by the user's choice.
 - Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
@@ -35,9 +40,9 @@ Feel is believable but forgiving, not a strict simulator.
    F-16-class physics base and the G/angle-of-attack limiter were added afterwards: **approved 2026-12-29.**
 2. Airbase: runway, take-off, landing. Defence starts on the runway, attack in the air. **Done, approved 2026-12-29**, with
    automatic lift-off, free look, track and fly-by cameras, key settings and NASA's full brake table.
-   In progress before Layer 3, by the user's choice: A) own physics for the F/A-18E, Rafale, Tejas and Su-30MKI and
-   B) their models (**done, approved 2026-12-29**; the user is making an animated F/A-18E to replace the present one),
-   C) a jet-choosing page with a loading screen (next).
+   Added before Layer 3, by the user's choice: A) own physics for the F/A-18E, Rafale, Tejas and Su-30MKI and
+   B) their models (**done, approved 2026-12-29**; the F/A-18E stays as it is),
+   C) a jet-choosing page with a loading bar and D) a cockpit for each jet (**done, approved 2026-12-29**).
 3. Combat: guns with bullet drop, guided missiles with limited energy, flares, AI. Configurable missile count.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

@@ -2,6 +2,7 @@ import {
   Box3, BufferGeometry, CircleGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
+import { glassOf, hangLevers } from './cockpits';
 import { createFlame } from './flames';
 import type { JetModel, JetPose } from './models';
 import { addPieces, looseParts, type Piece, plain, split } from './parts';
@@ -56,6 +57,10 @@ const DOORS: readonly { box: Box3; hinge: [Point, Point]; shut: number }[] = [
 
 /** Braces of the nose leg that the file leaves on the body. They fold with the leg. */
 const NOSE_BRACES = box([-0.32, -1.15, -2.95], [0.29, -0.1, -1.5]);
+
+/** The front pilot's eye, and the front stick. */
+const EYE: Point = [-0.02, 1.14, -5.08];
+const STICK = { kind: 'stick', box: [[-0.11, 0.05, -5.44], [0.04, 0.73, -5.32]], foot: [-0.02, 0.07, -5.36] } as const;
 
 /** Engine pipe ends in the file, and the nozzles fitted there. */
 const NOZZLES: readonly Point[] = [[-1.095, -0.395, 8.6], [1.065, -0.395, 8.6]];
@@ -149,7 +154,8 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   for (const { geometry, material, origin } of pieces.values()) {
     fixed.push({ geometry: geometry.translate(origin.x, origin.y, origin.z), material });
   }
-  addPieces(frame, fixed, new Vector3());
+  const { rest, move: moveStick } = hangLevers(frame, fixed, [STICK]);
+  addPieces(frame, rest, new Vector3());
 
   const metal = new MeshStandardMaterial({ color: 0x5f5349, roughness: 0.5, metalness: 0.35, flatShading: true, side: DoubleSide });
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });
@@ -167,7 +173,9 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   return {
     root,
+    cockpit: { eye: new Vector3(...EYE).add(frame.position), view: root, glass: glassOf(root) },
     update(pose) {
+      moveStick(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);
       const up = 1 - gear;

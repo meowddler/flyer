@@ -1,7 +1,8 @@
 import {
-  type Box3, type BufferGeometry, CircleGeometry, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Vector3,
+  type Box3, BoxGeometry, type BufferGeometry, CircleGeometry, DoubleSide, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
+import { addPlainLevers, glassOf, hangLevers, type Lever, repaint } from './cockpits';
 import { createFlame } from './flames';
 import type { JetModel, JetPose } from './models';
 import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split } from './parts';
@@ -37,9 +38,21 @@ export interface JetSpec {
   settle?: readonly { name: string; turn: number; stretch: number; shift: Point }[];
   /** Rods that grow out with the speed brake. */
   brakeRods?: readonly string[];
+  cockpit: {
+    /** The pilot's eye in the file's frame. */
+    eye: Point;
+    levers?: readonly Lever[];
+    /** Simple ones, for a cockpit that has none. */
+    plainLevers?: readonly Pick<Lever, 'kind' | 'foot'>[];
+    /** Paint what faces the pilot in `box` dark, except in `keep`, and add plain side consoles. */
+    dark?: { box: readonly [Point, Point]; keep: readonly [Point, Point]; consoles: readonly (readonly [Point, Point])[] };
+  };
   /** Nozzles whose second shape is narrower, with the radius of the hot face, and of the flame. */
   nozzles: { names: readonly string[]; face: number; flame: number; length: number };
 }
+
+const block = ([x, y, z]: Point, [right, top, back]: Point): BufferGeometry =>
+  plain(new BoxGeometry(right - x, top - y, back - z).translate((x + right) / 2, (y + top) / 2, (z + back) / 2));
 
 /** How far the struts are squeezed with the jet parked, m. The files show the jet standing. */
 const PARKED = 0.11;
@@ -188,7 +201,15 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   }
   const shutDoors = hang('shut-doors', covering, new Vector3());
   fixed.push(...body);
-  addPieces(frame, fixed, new Vector3());
+  const { eye, levers = [], plainLevers = [], dark } = spec.cockpit;
+  let lined = fixed;
+  if (dark) {
+    const paint = new MeshStandardMaterial({ color: 0x4b5053, roughness: 0.9, side: DoubleSide });
+    lined = [...repaint(fixed, paint, eye, dark.box, dark.keep), ...dark.consoles.map((box) => ({ geometry: block(...box), material: paint }))];
+  }
+  const { rest, move: moveLevers } = hangLevers(frame, lined, levers);
+  const movePlain = addPlainLevers(frame, plainLevers);
+  addPieces(frame, rest, new Vector3());
   // Glass is drawn without hiding what is behind it.
   frame.traverse((object) => {
     if (object instanceof Mesh && (object.material as Material).transparent) (object.material as Material).depthWrite = false;
@@ -196,7 +217,10 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
 
   return {
     root,
+    cockpit: { eye: new Vector3(...eye).add(frame.position), view: root, glass: glassOf(root) },
     update(pose) {
+      moveLevers(pose);
+      movePlain(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       const up = 1 - gear;
       legs.forEach(({ pivot, slide, wheel, top, axis, fold, move, bottom, radius }, i) => {

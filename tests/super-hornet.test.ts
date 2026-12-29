@@ -9,7 +9,7 @@ import { loadShapes } from './shapes';
 const FILE = `public/${SUPER_HORNET_FILE}`;
 const wheels = AIRCRAFT[0]!.gear.wheels.map((w) => w.position);
 const pose = (over: Partial<JetPose> = {}): JetPose => ({
-  pitch: 0, roll: 0, yaw: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0, ...over,
+  pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0, ...over,
 });
 
 describe('the F/A-18E model', () => {

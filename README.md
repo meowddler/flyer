@@ -1,7 +1,7 @@
 # Flyer
 
 A browser-based 3D jet dogfighting game built with Three.js, TypeScript and Vite.
-It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: one jet, a runway, take-off and landing.
+It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: four jets, a runway, take-off and landing.
 
 ## Run it
 
@@ -12,7 +12,8 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, normally http://localhost:5173, and press **Fly**.
+Open the address it prints, normally http://localhost:5173, and press **Fly**. Pick a jet with the mouse, or with the
+arrow keys and Enter. To change it later, press Escape and then **Change jet**: the new jet starts a new flight.
 
 | Command | What it does |
 | --- | --- |
@@ -36,7 +37,7 @@ Open the address it prints, normally http://localhost:5173, and press **Fly**.
 | Hold right mouse button | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
 | X (hold) | Look behind |
 | T | Track the runway: keeps it in view, with an arrow when it is out of sight. Enemy jets later |
-| V | Chase / cockpit / fly-by view |
+| V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with a stick that follows your controls |
 | Backspace | Start again |
 | H | Show / hide the controls list |
 | P or Esc | Pause and settings (start place, mouse sensitivity, invert Y, keys) |
@@ -69,7 +70,8 @@ Grass is safe but slow. With the throttle closed and the jet nearly stopped, the
 
 Copy `src/data/aircraft/kestrel.json`, change the numbers, and add it to the list in
 `src/data/aircraft/index.ts`. `src/sim/aircraft.ts` describes every field, and a bad
-file fails on load with a list of what is wrong.
+file fails on load with a list of what is wrong. Its model goes in the list in `src/render/models.ts`, its card in
+`src/data/aircraft/cards.ts` and its picture in `public/jets`.
 
-The jet is a licensed model, credited in [CREDITS.md](CREDITS.md). If it cannot load, a placeholder built from simple
-shapes flies instead.
+The jets are licensed models, credited in [CREDITS.md](CREDITS.md). If one cannot load, you can try again or fly a
+placeholder built from simple shapes.

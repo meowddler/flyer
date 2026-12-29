@@ -3,7 +3,7 @@ import {
 } from 'three';
 import type { Point } from '../sim/aircraft';
 import { createFlame } from './flames';
-import type { JetModel, JetPose } from './models';
+import { type JetModel, type JetPose, plainCockpit } from './models';
 import { addPieces, boundsOf, hingeOf, type Piece, plain } from './parts';
 
 /*
@@ -133,6 +133,8 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
 
   return {
     root,
+    // Its own cockpit is only good enough from outside. The game replaces this one with `hornet-cockpit.ts`.
+    cockpit: plainCockpit(),
     update(pose) {
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.quaternion.setFromAxisAngle(axis, move(pose, side));

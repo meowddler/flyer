@@ -7,7 +7,7 @@ import { loadShapes } from './shapes';
 
 const wheels = AIRCRAFT.find((a) => a.id === 'tejas')!.gear.wheels.map((w) => w.position);
 const pose = (over: Partial<JetPose> = {}): JetPose => ({
-  pitch: 0, roll: 0, yaw: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0, ...over,
+  pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0, ...over,
 });
 
 describe('the Tejas model', () => {

@@ -3,7 +3,7 @@ import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 const MODES = ['chase', 'cockpit', 'flyby'] as const;
 export type CameraMode = (typeof MODES)[number];
 
-/** Pilot's eye in the aircraft frame, m. */
+/** Pilot's eye in the aircraft frame, m, for a jet without a cockpit of its own. */
 export const EYE = { x: 0, y: 1.05, z: -3.4 } as const;
 
 const CHASE_DISTANCE = 19;
@@ -15,6 +15,8 @@ const TRACK_FOLLOW = 6;
 const LOWEST = 1.5;
 /** A pilot can look this far round, rad. */
 const NECK = 2.7;
+/** How far the pilot leans to see past the headrest, m. */
+const LEAN = 0.24;
 
 export interface CameraSubject {
   position: Vector3;
@@ -48,6 +50,8 @@ const NOWHERE = new Vector3();
 export class CameraRig {
   readonly camera = new PerspectiveCamera(62, 1, 0.3, 300_000);
   mode: CameraMode = 'chase';
+  /** Pilot's eye in the aircraft frame, m. */
+  readonly eye = new Vector3(EYE.x, EYE.y, EYE.z);
   private readonly follow = new Quaternion();
   private readonly offset = new Vector3();
   private readonly shake = new Quaternion();
@@ -99,7 +103,11 @@ export class CameraRig {
       this.aim.multiply(this.turn.setFromAxisAngle(RIGHT, view.pitch));
       camera.quaternion.copy(this.aim);
       if (inside) {
-        offset.set(EYE.x, EYE.y, EYE.z).applyQuaternion(subject.orientation);
+        // Looking back, the pilot leans to that side.
+        const back = this.direction.set(0, 0, -1).applyQuaternion(this.aim).applyQuaternion(this.turn.copy(subject.orientation).conjugate());
+        offset.copy(this.eye);
+        offset.x += Math.max(0, back.z) * (back.x < -1e-6 ? -LEAN : LEAN);
+        offset.applyQuaternion(subject.orientation);
         fov = Math.max(25, Math.min(90, 70 * view.zoom));
       } else {
         offset.set(0, CHASE_HEIGHT, CHASE_DISTANCE * view.zoom).applyQuaternion(this.aim);

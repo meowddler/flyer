@@ -1,5 +1,7 @@
 # Credits
 
+The pictures in `public/jets` were made from the models below and carry the same credits.
+
 ## F/A-18E
 
 Boeing F/A-18E "Super Hornet" by KOG_THORNS, CC Attribution, via Sketchfab
@@ -24,6 +26,20 @@ The file itself is as downloaded, apart from its name. The game changes the mode
 
 The author does not endorse this game.
 
+### Cockpit
+
+"F/A-18C Hornet Cockpit Photogrammetry" by VTX, with its parts separated and animated for this game by its owner
+
+- Model: https://sketchfab.com/3d-models/fa18c-hornet-cockpit-photogrammetry-ae1106f58d354c7fb752bd2f513b94f5
+- Author: https://sketchfab.com/VTX_car
+- Licence: Creative Commons Attribution-NonCommercial-ShareAlike 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+- File: `public/models/fa18c_animated.glb`, under the same licence
+
+**Not for commercial use.** A version of this game that makes money must leave this file out.
+
+The game shows it in the cockpit view, moves its stick, throttle and control surfaces, and leaves out the canopy glass
+(`src/render/hornet-cockpit.ts`). The author does not endorse this game.
+
 ## Su-30MKI
 
 Combined for this game by its owner from two models, both Creative Commons Attribution 4.0
@@ -36,7 +52,7 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 ### Changes
 
 The game changes the combined model when it loads it (`src/render/flanker.ts`): gear doors and wheels cut free so they move,
-fixed pieces merged, the engine nozzles replaced, and afterburner flames added.
+fixed pieces merged, the front stick put on a hinge, the engine nozzles replaced, and afterburner flames added.
 
 The authors do not endorse this game.
 
@@ -53,7 +69,7 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 ### Changes
 
 The game changes the combined model when it loads it (`src/render/rafale.ts`, `src/render/animated.ts`): wheels cut free so they roll, the
-gear legs folded about new hinges, fixed pieces merged, and afterburner flames added.
+gear legs folded about new hinges, the stick and throttle cut free so they move, fixed pieces merged, and afterburner flames added.
 
 The authors do not endorse this game.
 
@@ -69,6 +85,6 @@ animated for this game by its owner.
 ### Changes
 
 The game changes the model when it loads it (`src/render/tejas.ts`, `src/render/animated.ts`): wheels cut free so they roll,
-the canopy closed, the gear bays closed with flush panels, fixed pieces merged, and an afterburner flame added.
+the canopy closed, the gear bays closed with flush panels, the cockpit painted grey with a stick and throttle added, fixed pieces merged, and an afterburner flame added.
 
 The author does not endorse this game.

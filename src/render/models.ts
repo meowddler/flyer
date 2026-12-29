@@ -1,11 +1,14 @@
 import {
-  BoxGeometry, type BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, LatheGeometry, Mesh,
-  MeshStandardMaterial, Shape, SphereGeometry, TorusGeometry, Vector2,
+  BoxGeometry, type BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, LatheGeometry, type Material, Mesh,
+  MeshStandardMaterial, type Object3D, Shape, SphereGeometry, Texture, TorusGeometry, Vector2,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Point } from '../sim/aircraft';
+import { EYE } from './cameras';
+import type { Cockpit } from './cockpits';
 import { FLANKER_FILE, rigFlanker } from './flanker';
 import { createFlame } from './flames';
+import { HORNET_COCKPIT_FILE, rigHornetCockpit } from './hornet-cockpit';
 import { RAFALE_FILE, rigRafale } from './rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from './super-hornet';
 import { rigTejas, TEJAS_FILE } from './tejas';
@@ -16,6 +19,8 @@ export interface JetPose {
   pitch: number;
   roll: number;
   yaw: number;
+  /** 0 closed to 1 open. */
+  throttle: number;
   afterburner: number;
   /** 0 shut to 1 open. */
   speedBrake: number;
@@ -35,43 +40,68 @@ export interface JetPose {
 export interface JetModel {
   /** Nose along -Z, up +Y, metres, origin at the centre of mass. */
   root: Group;
+  cockpit: Cockpit;
   update(pose: JetPose): void;
 }
 
-/** Models by the key aircraft files use. Null is the placeholder. */
-const MODELS: Record<string, (() => Promise<(wheels: readonly Point[]) => JetModel>) | null> = {
-  'placeholder-delta': null,
-  'super-hornet': async () => {
-    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + SUPER_HORNET_FILE);
-    return (wheels) => rigSuperHornet(scene, wheels);
-  },
-  rafale: async () => {
-    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + RAFALE_FILE);
-    return (wheels) => rigRafale(scene, wheels);
-  },
-  tejas: async () => {
-    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + TEJAS_FILE);
-    return (wheels) => rigTejas(scene, wheels);
-  },
-  flanker: async () => {
-    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + FLANKER_FILE);
-    return (wheels) => rigFlanker(scene, wheels);
-  },
+/** Models by the key aircraft files use: the file, and what makes it move. */
+const MODELS: Record<string, { file: string; cockpit?: string; rig: (scene: Object3D, wheels: readonly Point[]) => JetModel }> = {
+  'super-hornet': { file: SUPER_HORNET_FILE, cockpit: HORNET_COCKPIT_FILE, rig: rigSuperHornet },
+  rafale: { file: RAFALE_FILE, rig: rigRafale },
+  tejas: { file: TEJAS_FILE, rig: rigTejas },
+  flanker: { file: FLANKER_FILE, rig: rigFlanker },
 };
 
-/** The placeholder flies until the real model has loaded, and stays if it cannot be. */
-export function createJetModel(key: string, wheels: readonly Point[]): JetModel {
-  const load = MODELS[key];
-  if (load === undefined) throw new Error(`Unknown aircraft model "${key}"`);
-  let current = buildDelta(wheels);
-  const root = new Group().add(current.root);
-  load?.().then((build) => {
-    const model = build(wheels);
-    root.remove(current.root);
-    current = model;
-    root.add(model.root);
-  }).catch((error: unknown) => console.warn(`Could not load the "${key}" model, so the placeholder stays.`, error));
-  return { root, update: (pose) => current.update(pose) };
+/** Load a jet. `onProgress` gets 0 to 1, or null if the size is unknown. Fails if the file is missing or not as expected. */
+export async function loadJetModel(key: string, wheels: readonly Point[], onProgress: (done: number | null) => void): Promise<JetModel> {
+  const model = MODELS[key];
+  if (!model) throw new Error(`Unknown aircraft model "${key}"`);
+  // The bar covers every file. Each one's size is known once it starts to arrive.
+  const progress = new Map<string, [number, number] | null>([[model.file, [0, 1]]]);
+  if (model.cockpit) progress.set(model.cockpit, [0, 1]);
+  const load = async (file: string): Promise<Object3D> => {
+    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + file, ({ lengthComputable, loaded, total }) => {
+      progress.set(file, lengthComputable && total > 0 ? [loaded, total] : null);
+      const parts = [...progress.values()];
+      const sum = (n: 0 | 1): number => parts.reduce((all, part) => all + (part?.[n] ?? 0), 0);
+      onProgress(parts.includes(null) ? null : Math.min(1, sum(0) / sum(1)));
+    });
+    return scene;
+  };
+  const [scene, inside] = await Promise.all([
+    load(model.file),
+    // The jet can fly without its cockpit.
+    model.cockpit ? load(model.cockpit).catch((error: unknown) => {
+      progress.delete(model.cockpit!);
+      console.warn('Could not load the cockpit, so a simple one stands in.', error);
+      return null;
+    }) : null,
+  ]);
+  const jet = model.rig(scene, wheels);
+  if (!inside) return jet;
+  const { update, ...cockpit } = rigHornetCockpit(inside, wheels);
+  return { root: jet.root, cockpit, update: (pose) => { jet.update(pose); update(pose); } };
+}
+
+/** Free the memory a jet holds on the graphics card. */
+export function disposeJet({ root, cockpit }: JetModel): void {
+  for (const part of new Set([root, cockpit.view])) free(part);
+}
+
+function free(part: Object3D): void {
+  part.removeFromParent();
+  part.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    (object.geometry as BufferGeometry).dispose();
+    for (const material of [object.material].flat() as Material[]) {
+      for (const value of Object.values(material)) {
+        if (!(value instanceof Texture)) continue;
+        value.dispose();
+        if (value.source.data instanceof ImageBitmap) value.source.data.close();
+      }
+      material.dispose();
+    }
+  });
 }
 
 /** A flat panel from [right, forward] points, lying level. */
@@ -91,7 +121,8 @@ function slab(points: [number, number][], thickness: number): BufferGeometry {
 
 const mirror = (points: [number, number][]): [number, number][] => points.map(([x, y]): [number, number] => [-x, y]);
 
-function buildDelta(wheels: readonly Point[]): JetModel {
+/** The simple jet that stands in when a model cannot be loaded. */
+export function buildDelta(wheels: readonly Point[]): JetModel {
   const root = new Group();
   const skin = new MeshStandardMaterial({ color: 0x8b98a5, roughness: 0.55, metalness: 0.25 });
   const accent = new MeshStandardMaterial({ color: 0x46535f, roughness: 0.6, metalness: 0.25 });
@@ -184,6 +215,7 @@ function buildDelta(wheels: readonly Point[]): JetModel {
 
   return {
     root,
+    cockpit: plainCockpit(),
     update({ pitch, roll, yaw, afterburner, speedBrake, gear, flaps, compression, steer, rolled, time }) {
       stabs.forEach((mesh, i) => { mesh.rotation.x = -pitch * 0.3 + (i === 0 ? 1 : -1) * roll * 0.15; });
       rudders.forEach((mesh) => { mesh.rotation.y = yaw * 0.12; });
@@ -203,9 +235,9 @@ function buildDelta(wheels: readonly Point[]): JetModel {
 }
 
 /** Dashboard and canopy frame, seen only from the pilot's eye at `eye`. */
-export function createCockpit(eye: { x: number; y: number; z: number }): Group {
+export function plainCockpit(): Cockpit {
   const cockpit = new Group();
-  cockpit.position.set(eye.x, eye.y, eye.z);
+  cockpit.position.set(EYE.x, EYE.y, EYE.z);
   const frame = new MeshStandardMaterial({ color: 0x1b2024, roughness: 0.8, side: DoubleSide });
   const block = (w: number, h: number, d: number, x: number, y: number, z: number): void => {
     const half = w / 2;
@@ -219,5 +251,5 @@ export function createCockpit(eye: { x: number; y: number; z: number }): Group {
   const bow = new Mesh(new TorusGeometry(1, 0.028, 8, 48, Math.PI), frame);
   bow.position.set(0, -0.42, -0.85);
   cockpit.add(bow);
-  return cockpit;
+  return { eye: cockpit.position.clone(), view: new Group().add(cockpit), glass: [] };
 }

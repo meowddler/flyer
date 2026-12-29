@@ -35,6 +35,13 @@ const RAFALE: JetSpec = {
     { parts: [...both('Slat_*_Inner'), ...both('Slat_*_Outer')], move: ({ flaps }) => -flaps * 0.3 },
     { parts: [{ name: 'Rudder', side: 0 }], move: ({ yaw }) => yaw * 0.35 },
   ],
+  cockpit: {
+    eye: [0, 0.88, -3.64],
+    levers: [
+      { kind: 'stick', box: [[0.275, 0.2, -4.21], [0.36, 0.37, -4.08]], foot: [0.315, 0.21, -4.14] },
+      { kind: 'throttle', box: [[-0.43, 0.21, -4.18], [-0.3, 0.41, -3.99]], foot: [-0.36, 0.22, -4.08] },
+    ],
+  },
   nozzles: { names: ['Nozzle_L', 'Nozzle_R'], face: 0.4, flame: 0.34, length: 5 },
 };
 
