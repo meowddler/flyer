@@ -110,6 +110,8 @@ button.key.waiting { color: #1c1204; background: #ffc861; }
 
 .row { display: flex; gap: 10px; margin-top: 16px; }
 
+.jet { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.jet select { flex: 1; padding: 6px 8px; font: inherit; color: inherit; background: #16222c; border: 1px solid #48606f; border-radius: 4px; }
 fieldset { margin: 18px 0 14px; padding: 0; border: 0; }
 
 legend { padding: 0; margin-bottom: 6px; font-weight: 600; }

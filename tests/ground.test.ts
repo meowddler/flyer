@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT } from '../src/data/aircraft';
 import { HOME_BASE } from '../src/data/airfields';
 import { inside, isPaved } from '../src/sim/airfield';
 import { createFlightState, type FlightInputs, groundEffect, type Spawn } from '../src/sim/flight';
 import { parkedHeight, steerAngle } from '../src/sim/gear';
 import { DEG, rotate, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
 import { Simulation, STEP_RATE } from '../src/sim/simulation';
+import { KESTREL } from './kestrel';
 import { CircuitPilot, idle } from './pilot';
 
-const spec = AIRCRAFT[0]!;
+const spec = KESTREL;
 const FEET = 3.28084;
 const KNOTS = 1.943844;
 const onRunway = (): Simulation => new Simulation(spec, HOME_BASE.starts.runway, HOME_BASE);

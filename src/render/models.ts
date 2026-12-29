@@ -4,8 +4,11 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Point } from '../sim/aircraft';
+import { FLANKER_FILE, rigFlanker } from './flanker';
 import { createFlame } from './flames';
+import { RAFALE_FILE, rigRafale } from './rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from './super-hornet';
+import { rigTejas, TEJAS_FILE } from './tejas';
 
 const WHEEL_RADIUS = 0.35;
 
@@ -41,6 +44,18 @@ const MODELS: Record<string, (() => Promise<(wheels: readonly Point[]) => JetMod
   'super-hornet': async () => {
     const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + SUPER_HORNET_FILE);
     return (wheels) => rigSuperHornet(scene, wheels);
+  },
+  rafale: async () => {
+    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + RAFALE_FILE);
+    return (wheels) => rigRafale(scene, wheels);
+  },
+  tejas: async () => {
+    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + TEJAS_FILE);
+    return (wheels) => rigTejas(scene, wheels);
+  },
+  flanker: async () => {
+    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + FLANKER_FILE);
+    return (wheels) => rigFlanker(scene, wheels);
   },
 };
 

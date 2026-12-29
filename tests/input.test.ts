@@ -55,7 +55,7 @@ it('approach never overshoots', () => {
 describe('settings', () => {
   it('survives missing, corrupt and out-of-range data', () => {
     const defaults = readSettings(null);
-    expect(defaults).toEqual({ mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', showControls: true, keys: defaultBindings() });
+    expect(defaults).toEqual({ mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', jet: '', showControls: true, keys: defaultBindings() });
     for (const bad of ['{oops', 'null', '7']) expect(readSettings(bad)).toEqual(defaults);
     expect(readSettings('{"mouseSensitivity":99,"invertY":true}')).toMatchObject({ mouseSensitivity: 3, invertY: true });
     expect(readSettings('{"start":"moon","showControls":"no"}')).toEqual(defaults);

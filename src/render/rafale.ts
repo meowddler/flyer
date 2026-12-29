@@ -1,0 +1,41 @@
+import type { Object3D } from 'three';
+import type { Point } from '../sim/aircraft';
+import { both, type JetSpec, rigAnimated } from './animated';
+import type { JetModel, JetPose } from './models';
+
+/*
+ * Dassault Rafale by DG2BOSS, with gear motion from a model by SIpriv, combined by the user. Both CC BY 4.0. See CREDITS.md.
+ * Its gear animation slides the legs off the jet as they fold, so the legs fold about their tops here instead.
+ */
+export const RAFALE_FILE = 'models/rafale_animated.glb';
+
+const elevon = ({ pitch, roll, flaps }: JetPose, side: number): number => flaps * 0.15 - pitch * 0.3 - side * roll * 0.25;
+
+const RAFALE: JetSpec = {
+  label: 'Rafale',
+  // The nose leg folds back, the main legs forward, drawing in and up.
+  legs: [
+    { name: 'Gear_Nose', hinge: [0, -0.8, -3.6], axis: [1, 0, 0], fold: -1.5, move: [0, 0.1, 0] },
+    { name: 'Gear_L', hinge: [-0.8, -0.8, 2], axis: [1, 0, 0], fold: 1.45, move: [0.35, 0.3, 0] },
+    { name: 'Gear_R', hinge: [0.8, -0.8, 2], axis: [1, 0, 0], fold: 1.45, move: [-0.35, 0.3, 0] },
+  ],
+  doors: [
+    { name: 'Door_Nose_L', shut: 1.36, leg: 0 }, { name: 'Door_Nose_R', shut: -1.41, leg: 0 },
+    { name: 'Door_Main_L', shut: 1.68, leg: 1 }, { name: 'Door_Main_R', shut: -1.7, leg: 2 },
+  ],
+  coversBelow: -1.1,
+  shutAhead: -3.84,
+  shutDoors: 'Doors_Closed',
+  brace: { name: 'Brace_Nose', hinge: [0, -0.8, -2], fold: 0.6, leg: -3.2 },
+  // The Rafale has no brake panel: the inner elevons go up, the outer ones down, and the canards tip nose-down.
+  surfaces: [
+    { parts: both('Elevon_*_Inner'), move: (pose, side) => elevon(pose, side) - pose.speedBrake * 0.4 },
+    { parts: both('Elevon_*_Outer'), move: (pose, side) => elevon(pose, side) + pose.speedBrake * 0.35 },
+    { parts: both('Canard_*'), move: ({ pitch, speedBrake }) => pitch * 0.3 * (1 - speedBrake) - speedBrake * 0.52 },
+    { parts: [...both('Slat_*_Inner'), ...both('Slat_*_Outer')], move: ({ flaps }) => -flaps * 0.3 },
+    { parts: [{ name: 'Rudder', side: 0 }], move: ({ yaw }) => yaw * 0.35 },
+  ],
+  nozzles: { names: ['Nozzle_L', 'Nozzle_R'], face: 0.4, flame: 0.34, length: 5 },
+};
+
+export const rigRafale = (scene: Object3D, wheels: readonly Point[]): JetModel => rigAnimated(RAFALE, scene, wheels);

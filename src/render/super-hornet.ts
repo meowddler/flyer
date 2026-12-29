@@ -1,11 +1,10 @@
 import {
-  Box3, type BufferAttribute, BufferGeometry, CircleGeometry, Float32BufferAttribute, Group, type InterleavedBufferAttribute, Material, Matrix4,
-  Mesh, MeshStandardMaterial, type Object3D, Uint32BufferAttribute, Vector3,
+  type BufferGeometry, CircleGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Point } from '../sim/aircraft';
 import { createFlame } from './flames';
 import type { JetModel, JetPose } from './models';
+import { addPieces, boundsOf, hingeOf, type Piece, plain } from './parts';
 
 /*
  * Boeing F/A-18E "Super Hornet" by KOG_THORNS, CC Attribution, via Sketchfab. See CREDITS.md.
@@ -60,11 +59,6 @@ const DEFLECTION: Record<Kind, (pose: JetPose, side: number) => number> = {
 
 /** Nozzle exits, [right, up, back] in the file's units. */
 const NOZZLES: readonly Point[] = [[-2.37, 2.14, 33.4], [2.37, 2.12, 33.4]];
-
-interface Piece {
-  geometry: BufferGeometry;
-  material: Material;
-}
 
 /** Turn the loaded file into a jet that moves. Throws if a part it needs is missing. */
 export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetModel {
@@ -192,59 +186,4 @@ function readPieces(scene: Object3D, wheels: readonly Point[]): Map<string, Piec
     pieces.set(name, list);
   });
   return pieces;
-}
-
-/** Only what every piece has, in one layout, so that pieces can be merged. */
-function plain(source: BufferGeometry): BufferGeometry {
-  const result = new BufferGeometry();
-  const count = source.getAttribute('position').count;
-  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
-    const from = source.getAttribute(name) as BufferAttribute | InterleavedBufferAttribute | undefined;
-    const values = new Float32Array(count * size);
-    if (from) for (let i = 0; i < count; i++) for (let c = 0; c < size; c++) values[i * size + c] = from.getComponent(i, c);
-    result.setAttribute(name, new Float32BufferAttribute(values, size));
-  }
-  const index = source.getIndex();
-  result.setIndex(new Uint32BufferAttribute(index ? Uint32Array.from(index.array) : Uint32Array.from({ length: count }, (_, i) => i), 1));
-  return result;
-}
-
-/** Add pieces to a group whose origin is at `origin`, as one mesh for each material. */
-function addPieces(group: Group, pieces: readonly Piece[], origin: Vector3): void {
-  const byMaterial = new Map<Material, BufferGeometry[]>();
-  for (const { geometry, material } of pieces) byMaterial.set(material, [...(byMaterial.get(material) ?? []), geometry]);
-  for (const [material, geometries] of byMaterial) {
-    group.add(new Mesh(mergeGeometries(geometries).translate(-origin.x, -origin.y, -origin.z), material));
-  }
-}
-
-function boundsOf(pieces: readonly Piece[]): Box3 {
-  const box = new Box3();
-  for (const { geometry } of pieces) {
-    geometry.computeBoundingBox();
-    box.union(geometry.boundingBox!);
-  }
-  return box;
-}
-
-/** Find a surface's hinge line from its two ends. */
-function hingeOf(pieces: readonly Piece[], along: 'x' | 'y', edge: -1 | 0 | 1): { point: Vector3; axis: Vector3 } {
-  const box = boundsOf(pieces);
-  const band = (box.max[along] - box.min[along]) * 0.1;
-  const points = pieces.flatMap(({ geometry }) => {
-    const position = geometry.getAttribute('position');
-    return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i));
-  });
-  const end = (inBand: (p: Vector3) => boolean): Vector3 => {
-    const near = points.filter(inBand);
-    if (edge === 0) return new Box3().setFromPoints(near).getCenter(new Vector3());
-    return near.reduce((best, p) => (p.z * edge > best.z * edge ? p : best)).clone();
-  };
-  const low = end((p) => p[along] < box.min[along] + band);
-  const high = end((p) => p[along] > box.max[along] - band);
-  if (edge === 0) {
-    // A one-piece tailplane turns on a shaft straight out from the body.
-    return { point: Math.abs(low.x) < Math.abs(high.x) ? low : high, axis: new Vector3(1, 0, 0) };
-  }
-  return { point: low, axis: high.sub(low).normalize() };
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT } from '../src/data/aircraft';
 import { airDensity, GRAVITY, indicatedAirspeed } from '../src/sim/atmosphere';
 import { createFlightState, type FlightInputs, type FlightState, stepFlight } from '../src/sim/flight';
 import { DEG, rotate, vec3 } from '../src/sim/math';
 import { RESPAWN_DELAY, Simulation, STEP, STEP_RATE } from '../src/sim/simulation';
+import { KESTREL } from './kestrel';
 
-const spec = AIRCRAFT[0]!;
+const spec = KESTREL;
 const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0.6, speedBrake: false, gear: false, ...over });
 const spawn = (airspeed = 220, altitude = 2000, throttle = 0.6): FlightState =>
   createFlightState(spec, { position: vec3(0, altitude, 0), heading: 0, airspeed, throttle });

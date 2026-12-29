@@ -1,0 +1,236 @@
+import {
+  Box3, BufferGeometry, CircleGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
+} from 'three';
+import type { Point } from '../sim/aircraft';
+import { createFlame } from './flames';
+import type { JetModel, JetPose } from './models';
+import { addPieces, looseParts, type Piece, plain, split } from './parts';
+
+/*
+ * Su-30 for the Su-30MKI, combined by the user from models by Immersive3D and HappyMexicano7, both CC BY 4.0. See CREDITS.md.
+ *
+ * The file is already in metres with the nose along -Z, and its moving parts have their origins on their hinges.
+ * The gear doors are cut free here, and the engine nozzles are replaced.
+ */
+export const FLANKER_FILE = 'models/su30_animated.glb';
+
+/** Tyre bottoms and main axles in the file. */
+const TYRES = -2.36;
+const MAIN_AXLE = 3.23;
+/** How far the struts are squeezed with the jet parked, m. The file shows the jet standing. */
+const PARKED = 0.11;
+
+/** Fold is about the span; twist lays the main wheels flat as they fold forward. */
+const LEGS = [
+  { name: 'Gear_Nose', side: 0, fold: 1.5, twist: 0 },
+  { name: 'Gear_L', side: -1, fold: 1.48, twist: -1.5 },
+  { name: 'Gear_R', side: 1, fold: 1.48, twist: 1.5 },
+] as const;
+
+const both = (name: string): { name: string; side: number }[] => [{ name: `${name}_L`, side: -1 }, { name: `${name}_R`, side: 1 }];
+
+/** Angle about the hinge, rad. Positive lowers the back edge, or swings a rudder's back edge right. */
+const SURFACES: readonly { parts: { name: string; side: number }[]; axis: 'x' | 'y'; move: (pose: JetPose, side: number) => number }[] = [
+  { parts: both('Flap'), axis: 'x', move: ({ flaps }) => flaps * 0.5 },
+  { parts: both('Aileron'), axis: 'x', move: ({ flaps, roll }, side) => flaps * 0.2 - side * roll * 0.35 },
+  { parts: both('Elevator'), axis: 'x', move: ({ pitch, roll }, side) => -pitch * 0.3 - side * roll * 0.12 },
+  { parts: both('Canard'), axis: 'x', move: ({ pitch }) => pitch * 0.25 },
+  { parts: both('Rudder'), axis: 'y', move: ({ yaw }) => yaw * 0.35 },
+  { parts: [{ name: 'AirBrake', side: 0 }], axis: 'x', move: ({ speedBrake }) => -speedBrake * 0.95 },
+];
+
+/** Halves of small fittings that the file leaves on the body, by the box they lie in on the right side. */
+const STRAYS: Record<string, [Point, Point]> = {
+  Rudder: [[1.9, 2.3, 7.3], [2.35, 2.8, 8.4]],
+  Elevator: [[3.6, -0.6, 9.2], [4.6, -0.3, 10.1]],
+};
+
+/** Gear doors, cut from the body by the box they hang in. `hinge` is the front and back of the hinge line. */
+const DOORS: readonly { box: Box3; hinge: [Point, Point]; shut: number }[] = [
+  { box: box([0.22, -1.2, -5.25], [0.47, -0.54, -2.4]), hinge: [[0.3, -0.57, -5.2], [0.41, -0.73, -2.76]], shut: -1.5 },
+  ...[-1, 1].flatMap((side) => [
+    { box: sided(side, [2.15, -1, 0.42], [2.76, 0, 1.92]), hinge: [[side * 2.2, -0.05, 0.44], [side * 2.2, -0.05, 1.89]] as [Point, Point], shut: side * -1.1 },
+    { box: sided(side, [2, -0.8, 1.86], [2.5, -0.06, 4.46]), hinge: [[side * 2.06, -0.1, 1.9], [side * 2.2, -0.25, 4.4]] as [Point, Point], shut: side * -1.1 },
+  ]),
+];
+
+/** Braces of the nose leg that the file leaves on the body. They fold with the leg. */
+const NOSE_BRACES = box([-0.32, -1.15, -2.95], [0.29, -0.1, -1.5]);
+
+/** Engine pipe ends in the file, and the nozzles fitted there. */
+const NOZZLES: readonly Point[] = [[-1.095, -0.395, 8.6], [1.065, -0.395, 8.6]];
+const NOZZLE = { base: 0.57, shut: 0.4, open: 0.53, length: 0.95 };
+
+/** Turn the loaded file into a jet that moves. Throws if a part it needs is missing. */
+export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel {
+  const pieces = readPieces(scene);
+  const take = (name: string): Piece & { origin: Vector3 } => {
+    const found = pieces.get(name);
+    if (!found) throw new Error(`The Su-30 file has no part "${name}"`);
+    pieces.delete(name);
+    return found;
+  };
+  const root = new Group();
+  const frame = new Group();
+  frame.position.set(0, wheels[1]![1] + PARKED - TYRES, wheels[1]![2] - MAIN_AXLE);
+  root.add(frame);
+  const fixed: Piece[] = [];
+
+  const legs = LEGS.map(({ name, side, fold, twist }) => {
+    const { geometry, material, origin } = take(name);
+    // Pylons and pipes on the engine side came along with the main legs, but belong to the body.
+    let parts = looseParts(geometry);
+    const [stray, leg] = split(geometry, (_, i) => side !== 0 && (parts[i]!.min.x + parts[i]!.max.x) / 2 * -side > 0.08);
+    fixed.push({ geometry: stray.translate(origin.x, origin.y, origin.z), material });
+    parts = looseParts(leg);
+    const isTyre = (b: Box3): boolean => b.max.y - b.min.y > 0.55 && b.min.y < -2.1;
+    const [tyre, strut] = split(leg, (_, i) => isTyre(parts[i]!));
+    tyre.computeBoundingBox();
+    const axle = tyre.boundingBox!.getCenter(new Vector3());
+    const pivot = new Group();
+    pivot.name = 'landing-gear';
+    pivot.position.copy(origin);
+    const slide = new Group();
+    const wheel = new Group();
+    wheel.position.copy(axle);
+    addPieces(wheel, [{ geometry: tyre, material }], axle);
+    addPieces(slide, [{ geometry: strut, material }], new Vector3());
+    slide.add(wheel);
+    pivot.add(slide);
+    frame.add(pivot);
+    return { pivot, slide, wheel, fold, twist, radius: (tyre.boundingBox!.max.y - tyre.boundingBox!.min.y) / 2 };
+  });
+
+  const body = take('Body');
+  const loose = looseParts(body.geometry);
+  const [braces, shell] = split(body.geometry, (_, i) => NOSE_BRACES.containsBox(loose[i]!));
+  body.geometry = shell;
+  addPieces(legs[0]!.pivot, [{ geometry: braces, material: body.material }], legs[0]!.pivot.position);
+  const doors = DOORS.map(({ box: bounds, hinge, shut }) => {
+    const [door, rest] = split(body.geometry, (triangle) => bounds.containsBox(triangle));
+    body.geometry = rest;
+    const [front, back] = hinge.map((p) => new Vector3(...p)) as [Vector3, Vector3];
+    const pivot = new Group();
+    pivot.name = 'gear-door';
+    pivot.position.copy(front);
+    addPieces(pivot, [{ geometry: door, material: body.material }], front);
+    frame.add(pivot);
+    return { pivot, axis: back.clone().sub(front).normalize(), shut };
+  });
+  const surfaces = SURFACES.flatMap(({ parts, axis, move }) => parts.map(({ name, side }) => {
+    const piece = take(name);
+    const kind = name.slice(0, -2);
+    if (kind === 'Elevator') {
+      // Panels of the body beside the tailplane, taller than it is thick, came along with it.
+      const loose = looseParts(piece.geometry);
+      const [panels, tail] = split(piece.geometry, (_, i) => loose[i]!.max.y > 0.3);
+      fixed.push({ geometry: panels.translate(piece.origin.x, piece.origin.y, piece.origin.z), material: piece.material });
+      piece.geometry = tail;
+    }
+    const pivot = new Group();
+    pivot.name = name;
+    pivot.position.copy(piece.origin);
+    addPieces(pivot, [piece], new Vector3());
+    const strays = STRAYS[kind];
+    if (strays) {
+      const loose = looseParts(body.geometry);
+      const [bits, rest] = split(body.geometry, (_, i) => sided(side, ...strays).containsBox(loose[i]!));
+      body.geometry = rest;
+      addPieces(pivot, [{ geometry: bits, material: body.material }], piece.origin);
+    }
+    frame.add(pivot);
+    return { pivot, axis, side, move };
+  }));
+
+  fixed.push(body);
+
+  // The file's nozzles are 64 separate petals that sit off-centre. One clean nozzle each replaces them.
+  for (const name of [...pieces.keys()]) if (name.startsWith('Nozzle')) pieces.delete(name);
+  for (const { geometry, material, origin } of pieces.values()) {
+    fixed.push({ geometry: geometry.translate(origin.x, origin.y, origin.z), material });
+  }
+  addPieces(frame, fixed, new Vector3());
+
+  const metal = new MeshStandardMaterial({ color: 0x5f5349, roughness: 0.5, metalness: 0.35, flatShading: true, side: DoubleSide });
+  const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });
+  const engines = NOZZLES.map(([x, y, z]) => {
+    const nozzle = new Mesh(nozzleGeometry(), metal);
+    nozzle.name = 'nozzle';
+    nozzle.position.set(x, y, z);
+    const face = new Mesh(new CircleGeometry(NOZZLE.base * 0.97, 24), hot);
+    face.position.set(x, y, z + 0.08);
+    const flame = createFlame(0.42, 7);
+    flame.root.position.set(x, y, z + NOZZLE.length * 0.75);
+    frame.add(nozzle, face, flame.root);
+    return { nozzle, flame };
+  });
+
+  return {
+    root,
+    update(pose) {
+      const { gear, compression, steer, rolled, afterburner, time } = pose;
+      for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);
+      const up = 1 - gear;
+      legs.forEach(({ pivot, slide, wheel, fold, twist, radius }, i) => {
+        pivot.visible = gear > 0;
+        pivot.rotation.x = up * fold;
+        slide.rotation.y = up * twist - (i === 0 ? steer * gear : 0);
+        slide.position.y = (compression[i]! - PARKED + (i === 0 ? wheels[0]![1] - wheels[1]![1] : 0)) * gear;
+        wheel.rotation.x = -(rolled / radius) % (2 * Math.PI);
+      });
+      // The doors wait until the wheels are nearly in.
+      const closed = 1 - Math.min(1, gear / 0.3);
+      for (const { pivot, axis, shut } of doors) pivot.quaternion.setFromAxisAngle(axis, shut * closed);
+      hot.emissiveIntensity = 0.08 + afterburner * 1.6;
+      for (const { nozzle, flame } of engines) {
+        nozzle.morphTargetInfluences![0] = afterburner;
+        flame.update(afterburner, time);
+      }
+    },
+  };
+}
+
+/** Every mesh by name, about its own origin. */
+function readPieces(scene: Object3D): Map<string, Piece & { origin: Vector3 }> {
+  const pieces = new Map<string, Piece & { origin: Vector3 }>();
+  scene.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    pieces.set(object.name, { geometry: plain(object.geometry as BufferGeometry), material: object.material as MeshStandardMaterial, origin: object.position.clone() });
+  });
+  return pieces;
+}
+
+/** A ring of 24 petals, thin at the lip. The shape is the nozzle shut; its morph target is the nozzle open. */
+function nozzleGeometry(): BufferGeometry {
+  const PETALS = 24;
+  const shape = (lip: number): number[] => {
+    // Down the outside, round the lip, and back up the inside.
+    const middle = (NOZZLE.base + lip) / 2 + 0.035;
+    const line: [number, number][] = [
+      [NOZZLE.base, 0], [middle, NOZZLE.length * 0.5], [lip, NOZZLE.length], [lip - 0.03, NOZZLE.length],
+      [middle - 0.05, NOZZLE.length * 0.5], [NOZZLE.base - 0.05, 0],
+    ];
+    const at = ([r, z]: [number, number], petal: number): number[] => {
+      const angle = (petal / PETALS) * 2 * Math.PI;
+      return [r * Math.cos(angle), r * Math.sin(angle), z];
+    };
+    return Array.from({ length: PETALS }, (_, p) => line.slice(1).flatMap((to, i) => {
+      const from = line[i]!;
+      return [at(from, p), at(from, p + 1), at(to, p + 1), at(from, p), at(to, p + 1), at(to, p)].flat();
+    })).flat();
+  };
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(shape(NOZZLE.shut), 3));
+  geometry.morphAttributes['position'] = [new Float32BufferAttribute(shape(NOZZLE.open), 3)];
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function box(min: Point, max: Point): Box3 {
+  return new Box3(new Vector3(...min), new Vector3(...max));
+}
+
+/** A box given for the right side, mirrored for the left. */
+function sided(side: number, min: Point, max: Point): Box3 {
+  return side > 0 ? box(min, max) : box([-max[0], min[1], min[2]], [-min[0], max[1], max[2]]);
+}

@@ -60,3 +60,32 @@ No data was taken from JSBSim, whose F-16 files are under a GPL-family licence.
 - **Kinder than real:** with the throttle above 70% and flaps down, the computer raises the nose to 8 degrees from 150
   knots, so the jet flies itself off near 180. A real F-16 sits flat and its pilot has to pull; tyre forces have 45% of their real tipping leverage; the computer keeps the nose low enough to
   protect the tail near the ground; the nose lowers by itself after landing; the gear has no speed limit.
+
+## The four jets
+
+The Kestrel (`kestrel.json`) is no longer flown. It is the F-16-class reference that the tests check against published data.
+Each jet starts from its curves, reshaped to the jet's own size, and is then fitted to the published figures below.
+
+| | F/A-18E | Rafale C | Tejas | Su-30MKI |
+|---|---|---|---|---|
+| Flying weight, kg | 19,050 | 13,170 | 8,435 | 24,780 |
+| Wing area, m² / span, m | 46.5 / 13.62 | 45.7 / 10.9 | 38.4 / 8.2 | 62 / 14.7 |
+| Afterburner / dry thrust, kN | 196 / 116 | 150 / 100 | 85 / 53.9* | 246 / 150* |
+| Top Mach, sea level | 1.06 | 1.13 | 1.1* | 1.09 |
+| Top Mach, 40,000 ft | 1.8 | 1.8 | 1.8 | 2.0 |
+| Ceiling, m | 15,940 | 15,835 | 16,000 | 17,300 |
+| G limits | 7.5 / -3* | 9 / -3.2 | 9 / -3.5 | 9 / -3* |
+| Climb at sea level, m/s: published | 228 | 305 | not found | 230 or 300 |
+| Climb at sea level, m/s: ours | 275 | 290 | 208 | 260 |
+
+`*` No source found, so this is an estimate. The Su-30MKI's 1.09 is quoted for "low altitude".
+
+- **Sources:** the Wikipedia specification sections, partly read through summaries, and Dassault's own page for the Rafale
+  (750 knots low down, taken as Mach 1.13 at sea level). The Tejas figures are the Mk 1A's.
+- **Weight** is empty plus 60 % internal fuel plus 400 to 600 kg for pilot and missiles: our choice. Published climb rates are
+  for other weights, which explains part of the F/A-18E's difference.
+- **Fitted, not measured:** wave drag, to hit both top speeds, and thrust at the top of the table, to hit the ceiling.
+- **Estimates:** lift curves, stall angles, induced drag, roll and pitch rates, response, inertia, speed brakes and engine
+  spool-up. No reliable published figures were found, so the resulting turn rates are estimates too.
+- **Left out:** the Su-30MKI's thrust vectoring, and canards as separate surfaces.
+- Wheel positions are measured from the models. The F/A-18E's track is an estimate.

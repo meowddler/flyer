@@ -21,8 +21,16 @@ import { Simulation, STEP } from './sim/simulation';
 const MAX_PIXEL_RATIO = 1.5;
 
 function startGame(): void {
-  const spec = AIRCRAFT[0]!;
   const settings = loadSettings();
+  const spec = AIRCRAFT.find((a) => a.id === settings.jet) ?? AIRCRAFT[0]!;
+  // Until the choosing page exists: a plain list, and a fresh page for each jet.
+  const jetList = element<HTMLSelectElement>('jet');
+  for (const { id, name } of AIRCRAFT) jetList.add(new Option(name, id, false, id === spec.id));
+  jetList.addEventListener('change', () => {
+    settings.jet = jetList.value;
+    saveSettings(settings);
+    location.reload();
+  });
   const simulation = new Simulation(spec, HOME_BASE.starts[settings.start], HOME_BASE);
   const standing = parkedHeight(spec);
   const clock = new FixedClock(STEP);

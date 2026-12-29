@@ -1,10 +1,10 @@
-import { readFileSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { Box3, type Group, Mesh, type Object3D, Vector3 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import type { JetModel, JetPose } from '../src/render/models';
 import { rigSuperHornet, SUPER_HORNET_FILE } from '../src/render/super-hornet';
+import { loadShapes } from './shapes';
 
 const FILE = `public/${SUPER_HORNET_FILE}`;
 const wheels = AIRCRAFT[0]!.gear.wheels.map((w) => w.position);
@@ -12,45 +12,12 @@ const pose = (over: Partial<JetPose> = {}): JetPose => ({
   pitch: 0, roll: 0, yaw: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0, ...over,
 });
 
-interface Json {
-  images?: { bufferView: number }[];
-  bufferViews: { byteOffset?: number }[];
-  textures?: unknown;
-  materials: { pbrMetallicRoughness: { baseColorTexture?: unknown } }[];
-}
-
-/** Read the model's shapes. Node cannot decode pictures, so they are left out, and their sizes are returned instead. */
-async function load(): Promise<{ scene: Group; pictures: [number, number][] }> {
-  const file = readFileSync(FILE);
-  const length = file.readUInt32LE(12);
-  const json = JSON.parse(file.toString('utf8', 20, 20 + length)) as Json;
-  const start = 20 + length + 8;
-  const pictures = (json.images ?? []).map(({ bufferView }): [number, number] => {
-    const at = start + (json.bufferViews[bufferView]!.byteOffset ?? 0);
-    expect(file.toString('latin1', at + 1, at + 4)).toBe('PNG');
-    return [file.readUInt32BE(at + 16), file.readUInt32BE(at + 20)];
-  });
-  delete json.images;
-  delete json.textures;
-  for (const material of json.materials) delete material.pbrMetallicRoughness.baseColorTexture;
-  const text = Buffer.from(JSON.stringify(json));
-  const padded = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, ' ')]);
-  const head = Buffer.alloc(20);
-  file.copy(head, 0, 0, 20);
-  head.writeUInt32LE(padded.length, 12);
-  const glb = Buffer.concat([head, padded, file.subarray(start - 8)]);
-  glb.writeUInt32LE(glb.length, 8);
-  vi.stubGlobal('self', globalThis);
-  const { scene } = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.length), '');
-  return { scene, pictures };
-}
-
 describe('the F/A-18E model', () => {
   let jet: JetModel;
   let scene: Group;
   let pictures: [number, number][];
   beforeAll(async () => {
-    ({ scene, pictures } = await load());
+    ({ scene, pictures } = await loadShapes(FILE));
     jet = rigSuperHornet(scene, wheels);
   });
   const named = (name: string): Object3D[] => jet.root.children.filter((c) => c.name === name);

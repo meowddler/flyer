@@ -16,13 +16,14 @@ export class CircuitPilot {
   private trim = 5 * DEG;
   private power = 1;
 
-  constructor(private readonly sim: Simulation) {}
+  /** `pace` scales the speeds for jets that land faster or slower than the Kestrel. */
+  constructor(private readonly sim: Simulation, private readonly pace = 1) {}
 
   next(): FlightInputs {
     const f = this.sim.flight;
     const { x, y, z } = f.position;
     const course = Math.atan2(f.velocity.x, -f.velocity.z);
-    if (this.phase === 'roll' && f.onGround) return idle({ throttle: 1, pitch: f.airspeed > 68 ? 0.6 : 0, yaw: this.steer(0) });
+    if (this.phase === 'roll' && f.onGround) return idle({ throttle: 1, pitch: f.airspeed > 68 * this.pace ? 0.6 : 0, yaw: this.steer(0) });
     if (this.phase === 'roll') this.phase = 'climb';
     if (this.phase === 'climb' && y > 350) this.phase = 'downwind';
     if (this.phase === 'downwind' && z > 9000) this.phase = 'final';
@@ -39,12 +40,12 @@ export class CircuitPilot {
         // Aim at a point 300 m past the threshold down a 3 degree slope.
         const distance = z + 300;
         const slope = clamp((Math.min(500, distance * Math.tan(3 * DEG)) + 2.4 - y) / 600, -0.08, 0.05) - (y < 480 && distance < 9600 ? 3 * DEG : 0);
-        return this.fly(clamp(-x / 1500, -1.3, 1.3), slope, 79, true, course);
+        return this.fly(clamp(-x / 1500, -1.3, 1.3), slope, 79 * this.pace, true, course);
       }
       case 'flare': {
         // Ease the descent to under 1 m/s by the time the wheels touch, with direct pulls.
         const sink = 0.8 + 0.25 * (y - 2.4);
-        const input = this.fly(clamp(-x / 1500, -0.1, 0.1), -sink / f.airspeed, 74, true, course);
+        const input = this.fly(clamp(-x / 1500, -0.1, 0.1), -sink / f.airspeed, 74 * this.pace, true, course);
         return { ...input, pitch: clamp(input.pitch - 0.15 * (f.velocity.y + sink), -1, 1), throttle: 0 };
       }
       default:

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { AIRCRAFT } from '../src/data/aircraft';
 import { airDensity, GRAVITY, speedOfSound } from '../src/sim/atmosphere';
 import { createFlightState, dragCoefficient, engineThrust, type FlightInputs, type FlightState, stepFlight } from '../src/sim/flight';
 import { DEG, sampleCurve, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
 import { STEP, STEP_RATE } from '../src/sim/simulation';
+import { KESTREL } from './kestrel';
 import { accelerationTime, ceiling, climbRate, excessThrust, FEET, instantaneousTurn, KNOTS, sustainedTurn, topMach } from './performance';
 
 // Reference values and their sources are listed in docs/flight-model.md.
-const spec = AIRCRAFT.find((a) => a.id === 'kestrel')!;
+const spec = KESTREL;
 /** Quoted turn rates are for a 22,000 lb jet, so compare at that weight. */
 const light = { ...spec, mass: 22000 * 0.45359237 };
 const FT = 1 / FEET;
