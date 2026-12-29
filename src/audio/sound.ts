@@ -23,7 +23,13 @@ export interface SoundFrame {
   enemy: { jet: string; position: Vec3; power: number; afterburner: number; ammo: number } | null;
   ground: 'PULL UP' | 'GEAR UP' | null;
   chased: boolean;
+  /** Rockets left, and what their sight has to say. */
+  rockets: number;
+  sight: 'tracking' | 'locked' | 'release' | null;
 }
+
+/** Quiet beeps of the rocket sight: Hz, and seconds from one to the next. */
+const BEEP = { tracking: [620, 0.3], locked: [820, 0.2], release: [1150, 0.09] } as const;
 
 /** Seconds between the starts of each alarm. */
 const BEAT = { 'pull up': 1.7, gear: 2.6, stall: 1.9, behind: 0.18 } as const;
@@ -89,7 +95,8 @@ export class Sound {
   private volume = 0.7;
   private quiet = true;
   private nextNote = 0;
-  private before: { ammo: number; enemyAmmo: number; sinceHurt: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
+  private nextBeep = 0;
+  private before: { ammo: number; rockets: number; enemyAmmo: number; sinceHurt: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
 
   /** Browsers allow sound only after a click or key press, so this is called from one. */
   wake(): void {
@@ -156,6 +163,7 @@ export class Sound {
     if (before) {
       if (frame.ammo < before.ammo) this.fire(this.gun, 1.1, 0);
       if (enemy && enemy.ammo < before.enemyAmmo) this.fire(this.enemyGun, 1.1 * loudnessAt(gap), lateness(gap));
+      if (frame.rockets < before.rockets) this.whoosh();
       if (frame.sinceHurt < before.sinceHurt) this.strike(HULL, 1.7);
       if (frame.sinceHit < before.sinceHit) this.strike(STRIKE, (frame.seated ? 1.1 : 1.7) * strikeLoudness(gap));
       if (flight.crashed && !before.crashed) this.boom(1, 0);
@@ -169,13 +177,19 @@ export class Sound {
     }
     for (const gun of [this.gun, this.enemyGun]) if (gun.burst && ctx.currentTime > gun.last + GUN_HOLD) this.cease(gun);
     this.before = {
-      ammo: frame.ammo, enemyAmmo: enemy?.ammo ?? 0, sinceHurt: frame.sinceHurt, sinceHit: frame.sinceHit, crashed: flight.crashed, gear: flight.gear,
+      ammo: frame.ammo, rockets: frame.rockets, enemyAmmo: enemy?.ammo ?? 0, sinceHurt: frame.sinceHurt, sinceHit: frame.sinceHit, crashed: flight.crashed, gear: flight.gear,
       brake: flight.speedBrake, burner: flight.afterburner, touchdown: flight.touchdown,
     };
     for (const { kind, position } of frame.events) {
       const far = distance(position, ear);
+      if (kind === 'blast') this.boom(0.8 * Math.max(0.3, loudnessAt(far)), lateness(far));
       // The player's own end has just been heard.
       if (kind === 'down' && !(flight.crashed && distance(position, flight.position) < 40)) this.boom(Math.max(0.25, loudnessAt(far)), lateness(far));
+    }
+    if (frame.sight && !flight.crashed && ctx.currentTime >= this.nextBeep) {
+      const [pitch, gap] = BEEP[frame.sight];
+      this.nextBeep = ctx.currentTime + gap;
+      this.note(pitch, pitch, gap * 0.5, 0.05, 'sine');
     }
     const alarm = flight.crashed ? null : alarmOf({ ground: frame.ground, stalled: flight.stalled, chased: frame.chased });
     if (alarm && ctx.currentTime >= this.nextNote) {
@@ -424,6 +438,13 @@ export class Sound {
     this.lastStrike = file;
     const source = this.play(file, this.strikes, loud * (0.85 + 0.3 * Math.random()));
     if (source) source.playbackRate.value = 0.9 + 0.22 * Math.random();
+  }
+
+  /** A rocket leaves the rail and tears away. */
+  private whoosh(): void {
+    this.note(90, 38, 0.3, 0.55, 'sine', 0, this.guns);
+    this.burst(0.5, 0.25, 3200, 700, 0, 'lowpass', this.guns);
+    this.burst(0.45, 1.3, 2600, 160, 0.05, 'bandpass', this.guns);
   }
 
   private boom(loud: number, wait: number): void {

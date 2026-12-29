@@ -25,13 +25,13 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 
 Chosen on the main screen, or in the pause menu during a flight:
 
-- **Free flight**: no enemy and no gun, just flying.
+- **Free flight**: no enemy, no gun and no rockets, just flying.
 - **Practice**: one enemy, on the level you choose.
 
 ## The enemy
 
 **Harmless** only flies and turns, **Easy**, **Medium** and **Hard** fight back. It has the same controls and limits as you.
-It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun.
+It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun and the rockets.
 
 ## Controls
 
@@ -43,6 +43,7 @@ It leaves you alone on the ground and for the first seconds in the air. Shooting
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
 | Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Every jet has the same gun: 1,500 rounds, 75 a second. About half a second of hits brings the enemy down |
+| Z | Release four rockets in a small spread. 32 on each flight, the same for every jet. Keep the enemy near your nose within 3,000 m: the ring closes, then it says LOCKED. Fly the cross onto the diamond and let go when it says RELEASE. The diamond allows for the enemy's turn. Rockets fly straight on and do not follow the enemy; they burst by themselves when they pass close |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |

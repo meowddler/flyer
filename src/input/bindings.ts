@@ -3,7 +3,7 @@
  * `Mouse0`, `Mouse1`, `Mouse2` for the left, middle and right buttons.
  */
 export type Action =
-  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'mouseSteer'
+  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'rocket' | 'mouseSteer'
   | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
 
 /** One or two codes for each action. */
@@ -20,6 +20,7 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'throttleDown', label: 'Throttle down', keys: ['KeyF'] },
   { id: 'speedBrake', label: 'Speed and wheel brakes (hold)', keys: ['KeyB'] },
   { id: 'fire', label: 'Fire the gun (hold)', keys: ['Space'] },
+  { id: 'rocket', label: 'Release four rockets', keys: ['KeyZ'] },
   { id: 'gear', label: 'Landing gear', keys: ['KeyG'] },
   { id: 'mouseSteer', label: 'Steer with the mouse (hold)', keys: ['Mouse0'] },
   { id: 'look', label: 'Look around (hold)', keys: ['Mouse2'] },
@@ -75,7 +76,7 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
 }
 
 /** Actions that came after players had saved their keys, and what they take when their usual key has another job. */
-const ADDED: readonly Action[] = ['fire', 'sound'];
+const ADDED: readonly Action[] = ['fire', 'rocket', 'sound'];
 const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
 
 /** Check saved bindings. Anything unusable brings back the defaults, all together so that no key ends up doing two jobs. */

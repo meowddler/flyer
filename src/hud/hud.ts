@@ -51,6 +51,8 @@ export interface HudFrame {
     enemy: { name: string; position: Vector3; distance: number; health: number } | null;
     /** While in reach: where to put the nose, and where the nose is at that distance. */
     aim: { circle: Vector3; nose: Vector3 } | null;
+    /** The rockets and their sight: 0 to 1 while it locks on, whether to let one go now, and where to put the nose for it. */
+    rockets: { left: number; hold: number; release: boolean; key: string; aim: { circle: Vector3; nose: Vector3 } | null };
   } | null;
   /** Height of the aircraft origin when standing on its wheels, m. */
   parkedHeight: number;
@@ -167,6 +169,7 @@ export class Hud {
       reading.words.unshift(frame.throttle > frame.afterburnerThreshold ? 'AFTERBURNER' : `THROTTLE ${Math.round(frame.throttle * 100)}%`);
     }
     if (frame.gun && (frame.gun.sinceShot < NOTICE || frame.gun.ammo === 0)) reading.words.unshift(frame.gun.ammo ? `GUN ${frame.gun.ammo}` : 'GUN EMPTY');
+    if (frame.gun && frame.gun.rockets.hold > 0) reading.words.unshift(`ROCKETS ${frame.gun.rockets.left}`);
     if (frame.gun && frame.gun.health < 100) reading.words.push(`DAMAGE ${Math.ceil(100 - frame.gun.health)}%`);
     const glassInView = frame.glass !== null && this.onGlass(frame.glass, frame, reading);
     if (!frame.seated) this.outside(frame, reading);
@@ -377,7 +380,7 @@ export class Hud {
   }
 
   /** A frame and a health bar on the enemy; in reach, a circle to fly the cross onto. */
-  private gunSight({ enemy, aim, sinceHit, sinceHurt, chased, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation }: HudFrame): void {
+  private gunSight({ enemy, aim, rockets, sinceHit, sinceHurt, chased, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation }: HudFrame): void {
     const { ctx, scale: s } = this;
     if (flight.crashed) return;
     if (down) this.text(`ENEMY DOWN   ${kills}`, this.width / 2, this.height / 2 - 170 * s, 26, 'center', AMBER);
@@ -411,6 +414,7 @@ export class Hud {
         ctx.fillRect(at.x - 18 * s, at.y - r - 9 * s, 0.36 * enemy.health * s, 4 * s);
       }
     }
+    if (enemy && at && rockets.hold > 0 && rockets.left > 0) this.rocketSight(rockets, at, camera, glass !== null);
     if (!aim) return;
     const [circle, nose] = [this.place(aim.circle, camera), this.place(aim.nose, camera)];
     if (!circle || !nose) return;
@@ -435,6 +439,24 @@ export class Hud {
       }
     }, near ? AMBER : GREEN, 1.5);
     ctx.restore();
+  }
+
+  /** A ring that closes round the enemy while it is tracked, a diamond to fly the cross onto once locked, and the word to let go. */
+  private rocketSight({ hold, release, key, aim }: NonNullable<HudFrame['gun']>['rockets'], at: { x: number; y: number }, camera: PerspectiveCamera, seated: boolean): void {
+    const { ctx, scale: s } = this;
+    const locked = hold >= 1;
+    this.stroke(() => ctx.arc(at.x, at.y, 30 * s, -Math.PI / 2, -Math.PI / 2 + hold * Math.PI * 2), locked ? AMBER : GREEN, 2);
+    this.text(locked ? 'LOCKED' : 'TRACKING', at.x, at.y - 42 * s, 13, 'center', locked ? AMBER : GREEN);
+    const diamond = locked && aim && this.place(aim.circle, camera);
+    if (diamond) {
+      const r = 13 * s;
+      this.stroke(() => {
+        ctx.moveTo(diamond.x, diamond.y - r);
+        for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) ctx.lineTo(diamond.x + a * r, diamond.y + b * r);
+      }, release ? AMBER : GREEN, 2);
+    }
+    // From the seat, it stands under the glass, clear of what is drawn there.
+    if (release) this.text(`RELEASE   ${key}`, this.width / 2, this.height / 2 + (seated ? 80 : -130) * s, 28, 'center', AMBER);
   }
 
   /** A box on the target, or an arrow pointing to it when it is out of view. */

@@ -4,6 +4,7 @@ import { inBuilding } from './airfield';
 import { Drone } from './drone';
 import type { FlightInputs, FlightState, Spawn } from './flight';
 import { addScaled, copyVec, length, normalize, rotate, type Vec3, vec3 } from './math';
+import { createRocket, ROCKET, type Rocket, RocketSight } from './rockets';
 import { Simulation, STEP } from './simulation';
 
 /** One gun for every jet, so that no jet is chosen for its gun. Nearly as fast as an F-16's M61 (100 rounds a second), with more rounds. */
@@ -56,7 +57,7 @@ export interface Round {
 }
 
 export interface CombatEvent {
-  kind: 'hit' | 'down' | 'ground';
+  kind: 'hit' | 'down' | 'ground' | 'blast';
   position: Vec3;
 }
 
@@ -78,6 +79,13 @@ export class Combat {
   readonly rounds: Round[] = Array.from({ length: MOST_ROUNDS }, () => ({ live: false, hostile: false, tracer: false, age: 0, position: vec3(), velocity: vec3(), way: vec3() }));
   /** What has happened since the list was last emptied, for the effects. Old news is dropped. */
   readonly events: CombatEvent[] = [];
+  /** The player's rockets in the air, how many are left, and the sight for them. */
+  readonly rockets: Rocket[] = Array.from({ length: ROCKET.count }, createRocket);
+  readonly sight = new RocketSight();
+  rocketsLeft: number = ROCKET.count;
+  private rocketWait = 0;
+  /** Rockets of this salvo still to leave. */
+  private salvo = 0;
   readonly me: Fighter;
   readonly foe: Fighter;
   kills = 0;
@@ -126,7 +134,7 @@ export class Combat {
   }
 
   /** Advance one fixed step, after the player's own. */
-  step(firing: boolean): void {
+  step(firing: boolean, launching = false): void {
     const { me, foe, enemy } = this;
     const player = me.sim;
     if (player.spawnCount !== me.spawns) this.restart();
@@ -147,6 +155,11 @@ export class Combat {
     if (firing) this.fire(me);
     if (this.ace?.firing && this.mood !== 'practice') this.fire(foe);
     for (const round of this.rounds) if (round.live) this.move(round);
+    this.sight.update(flight, enemy.flight, STEP);
+    this.rocketWait = Math.max(0, this.rocketWait - STEP);
+    if (launching && this.salvo === 0 && this.rocketWait === 0) this.salvo = Math.min(ROCKET.salvo, this.rocketsLeft);
+    if (this.salvo > 0) this.launch();
+    for (const rocket of this.rockets) if (rocket.live) this.moveRocket(rocket);
 
     if (!enemy.flight.crashed && !flight.crashed && apart(enemy.flight, flight) < TOUCH_RADIUS) {
       this.destroy(flight, 'HIT THE OTHER JET');
@@ -165,6 +178,10 @@ export class Combat {
     refill(this.me);
     this.aloft = 0;
     for (const round of this.rounds) round.live = false;
+    for (const rocket of this.rockets) rocket.live = false;
+    this.rocketsLeft = ROCKET.count;
+    this.rocketWait = this.salvo = 0;
+    this.sight.clear();
     this.enemy.spawn = this.spawnAhead(this.me.sim);
     this.enemy.respawn();
     this.renew();
@@ -228,18 +245,67 @@ export class Combat {
       this.tell('ground', vec3(x, Math.max(0, y), z));
     } else if (!flight.crashed && passes(from, round.position, previousPosition, flight.position) < HIT_RADIUS) {
       round.live = false;
-      other.health = Math.max(0, other.health - shooter.damage);
-      other.sinceHurt = 0;
-      if (other.health > 0) this.tell('hit', flight.position);
-      else {
-        this.destroy(flight, 'SHOT DOWN');
-        if (round.hostile) this.losses++;
-        else {
-          this.kills++;
-          this.me.ammo = GUN.rounds;
-          this.me.health = FULL_HEALTH;
-        }
-      }
+      this.hurt(other, shooter.damage);
+    }
+  }
+
+  private hurt(side: Fighter, points: number): void {
+    const { flight } = side.sim;
+    side.health = Math.max(0, side.health - points);
+    side.sinceHurt = 0;
+    if (side.health > 0) {
+      this.tell('hit', flight.position);
+      return;
+    }
+    this.destroy(flight, 'SHOT DOWN');
+    if (side === this.me) this.losses++;
+    else {
+      this.kills++;
+      this.me.ammo = GUN.rounds;
+      this.me.health = FULL_HEALTH;
+      this.rocketsLeft = ROCKET.count;
+    }
+  }
+
+  /** Let a rocket go, from under the left and the right wing in turn. */
+  private launch(): void {
+    const { flight } = this.me.sim;
+    if (this.rocketsLeft <= 0 || flight.crashed || flight.onGround) this.salvo = 0;
+    if (this.salvo === 0 || this.rocketWait > 0) return;
+    const rocket = this.rockets.find((r) => !r.live);
+    if (!rocket) return;
+    const side = this.rocketsLeft % 2 === 0 ? -1 : 1;
+    addScaled(copyVec(rocket.position, flight.position), rotate(vec3(), flight.orientation, vec3(2.4 * side, -0.9, 0)), 1);
+    addScaled(rocket.position, flight.velocity, -STEP);
+    copyVec(rocket.way, rotate(vec3(), flight.orientation, fan(this.salvo)));
+    addScaled(copyVec(rocket.velocity, flight.velocity), rocket.way, ROCKET.launch);
+    Object.assign(rocket, { live: true, age: 0, gap: Infinity });
+    this.rocketsLeft--;
+    this.salvo--;
+    this.rocketWait = this.salvo > 0 ? ROCKET.gap : ROCKET.wait;
+  }
+
+  private moveRocket(rocket: Rocket): void {
+    const { foe } = this;
+    const from = copyVec(vec3(), rocket.position);
+    if (rocket.age < ROCKET.burn) addScaled(rocket.velocity, rocket.way, ROCKET.push * Math.min(STEP, ROCKET.burn - rocket.age));
+    rocket.velocity.y -= ROCKET.drop * STEP;
+    addScaled(rocket.position, rocket.velocity, STEP);
+    rocket.age += STEP;
+    const { x, y, z } = rocket.position;
+    const { flight, previousPosition } = foe.sim;
+    const gap = flight.crashed ? Infinity : passes(from, rocket.position, previousPosition, flight.position);
+    // It bursts at its nearest: at once when that is sure to do, or as soon as it begins to draw away.
+    const near = Math.min(gap, rocket.gap);
+    const bursts = gap < ROCKET.sure || (near < ROCKET.blast && gap > rocket.gap);
+    rocket.gap = gap;
+    if (bursts) {
+      rocket.live = false;
+      this.tell('blast', rocket.position);
+      this.hurt(foe, near < ROCKET.sure ? FULL_HEALTH : 70 - (50 * (near - ROCKET.sure)) / (ROCKET.blast - ROCKET.sure));
+    } else if (y < 0 || rocket.age > ROCKET.life || inBuilding(this.me.sim.field, x, y, z)) {
+      rocket.live = false;
+      this.tell('blast', vec3(x, Math.max(0, y), z));
     }
   }
 
@@ -271,6 +337,14 @@ function passes(a: Vec3, b: Vec3, c: Vec3, d: Vec3): number {
   const long = way.x ** 2 + way.y ** 2 + way.z ** 2;
   const t = long > 0 ? Math.max(0, Math.min(1, -(start.x * way.x + start.y * way.y + start.z * way.z) / long)) : 0;
   return length(addScaled(start, way, t));
+}
+
+/** Which way the nth rocket of a salvo leaves, seen from the jet: up, right, down and left of the nose. */
+function fan(n: number): Vec3 {
+  const angle = (n * Math.PI * 2) / ROCKET.salvo;
+  const way = vec3(Math.sin(angle) * ROCKET.spread, Math.cos(angle) * ROCKET.spread, -1);
+  const long = length(way);
+  return vec3(way.x / long, way.y / long, way.z / long);
 }
 
 /** The circle to fly the nose onto: ahead of a jet that crosses, by as far as it moves while the rounds are on their way. */

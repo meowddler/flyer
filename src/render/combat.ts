@@ -4,8 +4,9 @@ import {
 } from 'three';
 import { type Combat, type CombatEvent, GUN } from '../sim/combat';
 import type { Vec3 } from '../sim/math';
+import { ROCKET } from '../sim/rockets';
 
-const PUFFS = 160;
+const PUFFS = 900;
 /** Glows at the guns: two for each of two jets. */
 const FLASHES = 4;
 /** How long a flash lasts after a round, s. */
@@ -39,12 +40,14 @@ export class CombatEffects {
   private readonly puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ age: 1, life: 0, size: 0, glows: false, position: new Vector3(), velocity: new Vector3() }));
   private next = 0;
   private trail = 0;
+  private smokeTrail = 0;
   private readonly matrix = new Matrix4();
   private readonly turn = new Quaternion();
   private readonly at = new Vector3();
   private readonly way = new Vector3();
   private readonly size = new Vector3();
   private readonly ours = new Color(1, 0.75, 0.3);
+  private readonly flame = new Color(1, 0.9, 0.7);
   private readonly heat = new Color();
   private readonly theirs = new Color(1, 0.25, 0.12);
 
@@ -72,6 +75,7 @@ export class CombatEffects {
   update(combat: Combat, events: readonly CombatEvent[], late: number, dt: number, smoking: readonly Vector3[], muzzles: readonly Muzzle[], camera: Quaternion): void {
     for (const { kind, position } of events) {
       if (kind === 'down') this.explode(position);
+      else if (kind === 'blast') this.explode(position, 0.55);
       // The gun is so fast that one spark for each round is plenty.
       else this.puff(position, 0.35, kind === 'hit' ? 1.6 : 1, kind === 'hit', 14, this.next);
     }
@@ -89,6 +93,18 @@ export class CombatEffects {
       this.turn.setFromUnitVectors(AHEAD, this.way);
       this.streaks.setColorAt(count, hostile ? this.theirs : this.ours);
       this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(1, 1, long / STREAK)));
+    }
+    this.smokeTrail += dt;
+    const smokes = this.smokeTrail > 0.011;
+    if (smokes) this.smokeTrail = 0;
+    for (const { live, age, position, velocity, way } of combat.rockets) {
+      if (!live) continue;
+      const burning = age < ROCKET.burn;
+      this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);
+      if (smokes && dt > 0) this.puff(this.at, burning ? 1.1 : 0.5, burning ? 1.5 : 0.7, false, 1.2, this.next);
+      this.turn.setFromUnitVectors(AHEAD, this.way.copy(way));
+      this.streaks.setColorAt(count, burning ? this.flame : this.ours);
+      this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(burning ? 4 : 2, burning ? 4 : 2, burning ? 0.32 : 0.16)));
     }
     this.streaks.count = count;
     for (const { instanceColor } of [this.streaks, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
@@ -122,9 +138,9 @@ export class CombatEffects {
     for (const mesh of [this.streaks, this.smoke, this.fire]) mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private explode(position: Vec3): void {
-    for (let i = 0; i < 14; i++) this.puff(position, 0.6 + 0.07 * i, 11, true, 34, i);
-    for (let i = 0; i < 22; i++) this.puff(position, 1.8 + 0.09 * i, 9, false, 26, i);
+  private explode(position: Vec3, size = 1): void {
+    for (let i = 0; i < 14; i++) this.puff(position, 0.6 + 0.07 * i, 11 * size, true, 34 * size, i);
+    for (let i = 0; i < 22; i++) this.puff(position, (1.8 + 0.09 * i) * size, 9 * size, false, 26 * size, i);
   }
 
   /** `n` sets the direction: each lies a golden angle from the last, so they spread evenly. */

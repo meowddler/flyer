@@ -67,7 +67,7 @@ Feel is believable but forgiving, not a strict simulator.
    F) the main screen, times of day and the two HUDs (**done, approved 2026-12-29**).
 3. Combat, in progress. **Arcade guns and a practice jet: done, approved 2026-12-29:** `src/sim/combat.ts` (one gun for
    every jet, 1,500 rounds at 75 a second, by the user's choice, so that nobody picks a jet for its gun; hits, kills), `src/sim/drone.ts` (an opponent that only flies and turns, through `FlightInputs`), `src/render/combat.ts` (effects),
-   the sight in `hud.ts`. No missiles for now, by the user's choice.
+   the sight in `hud.ts`. No guided missiles.
    **An enemy that fights back: done, approved 2026-12-29:** `src/sim/ace.ts` picks a mood (attack, defend, rest, speed, pull up)
    and steers with a player's own controls and limits. The user wants a dogfight that changes hands: `press` and `rest` in `SKILLS`. Levels are chosen on
    the main screen. It holds off until the player has been airborne for 6 s.
@@ -81,6 +81,8 @@ Feel is believable but forgiving, not a strict simulator.
    player's own jet, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
    While the jet shakes at a high angle of attack, `rattle` is the clatter of an
    airliner's loose panels in turbulence, by the user's choice. Not a light rattle, not even beats ("machine"), not a pulsing rumble ("stomach growling").
+   **Unguided rockets with a tracking sight** (`src/sim/rockets.ts`): Z sends four in a spread, 32 for every jet. The diamond leads the enemy's turn. The sight tracks and locks on to the enemy and says RELEASE when a
+   straight shot would hit; the rocket itself never steers. Only the player has them so far.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

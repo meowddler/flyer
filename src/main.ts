@@ -25,6 +25,7 @@ import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
 import { CombatEffects } from './render/combat';
 import { aimPoint, Combat, MOST_ROUNDS } from './sim/combat';
+import { ROCKET, rocketAim } from './sim/rockets';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
@@ -99,7 +100,7 @@ function startGame(): void {
   let combat: Combat | null = null;
   let rival: { spec: AircraftSpec; model: JetModel } | null = null;
   const rivalPosition = new Vector3();
-  const effects = new CombatEffects(scene, MOST_ROUNDS);
+  const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count);
   let paused = true;
   let started = false;
   /** The camera's way from the main screen to the flight, 0 to 1, or null. */
@@ -524,17 +525,19 @@ function startGame(): void {
   let smoothedFrame = 1 / 60;
 
   /** What the display needs to know about the fight. */
-  const gunFrame = ({ enemy, me, foe, kills, chased }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
+  const gunFrame = ({ enemy, me, foe, kills, chased, sight, rocketsLeft }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
     const { crashed, crashReason } = enemy.flight;
     const distance = rivalPosition.distanceTo(from);
-    let aim = null;
-    if (!crashed && distance < GUN_REACH) {
-      const { point } = aimPoint(simulation.flight, enemy.flight);
+    const drawn = (point: { x: number; y: number; z: number }): { circle: Vector3; nose: Vector3 } => {
       const circle = new Vector3(point.x, point.y, point.z).sub(simulation.flight.position).add(from);
-      aim = { circle, nose: new Vector3(0, 0, -circle.distanceTo(from)).applyQuaternion(facing).add(from) };
-    }
+      return { circle, nose: new Vector3(0, 0, -circle.distanceTo(from)).applyQuaternion(facing).add(from) };
+    };
+    const aim = !crashed && distance < GUN_REACH ? drawn(aimPoint(simulation.flight, enemy.flight).point) : null;
+    const lead = sight.locked && !crashed ? rocketAim(simulation.flight, enemy.flight, sight.pull) : null;
     return {
-      ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim, down: crashed && crashReason === 'SHOT DOWN',
+      ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim,
+      rockets: { left: rocketsLeft, hold: sight.hold, release: sight.release && rocketsLeft > 0, key: keyName(settings.keys.rocket[0]!), aim: lead && drawn(lead.point) },
+      down: crashed && crashReason === 'SHOT DOWN',
       enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health: foe.health },
     };
   };
@@ -555,7 +558,7 @@ function startGame(): void {
       controls = input.read(dt);
       for (let n = clock.advance(elapsed); n > 0; n--) {
         simulation.step(controls);
-        combat?.step(input.firing);
+        combat?.step(input.firing, input.launching);
       }
       // The simulation has begun to raise it, so the handle goes up too: it must not come down again by itself.
       if (simulation.spawnCount === lastSpawn && input.gear && tooFastForGear(simulation.flight, spec)) {
@@ -654,6 +657,7 @@ function startGame(): void {
       sound.update({
         jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, sinceHurt: combat?.me.sinceHurt ?? Infinity,
         sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false,
+        rockets: combat?.rocketsLeft ?? 0, sight: !combat || !combat.rocketsLeft || !combat.sight.hold ? null : combat.sight.release ? 'release' : combat.sight.locked ? 'locked' : 'tracking',
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),
       });
