@@ -97,10 +97,11 @@ describe('the Tejas model', () => {
     expect(at('Rudder').max.x).toBeGreaterThan(rudder.max.x + 0.1);
     jet.update(pose({ roll: 1 }));
     expect(backEdge('Elevon_L_Inner')).toBeLessThan(backEdge('Elevon_R_Inner') - 0.3);
-    const brake = at('AirBrake_L').max.y;
+    const brakes = ['AirBrake_L', 'AirBrake_R'];
+    const shut = brakes.map((name) => at(name).max.y);
     expect(all('AirBrakeRod_L')[0]!.visible).toBe(false);
     jet.update(pose({ speedBrake: 1 }));
-    expect(at('AirBrake_L').max.y).toBeGreaterThan(brake + 0.3);
+    brakes.forEach((name, i) => expect(at(name).max.y).toBeGreaterThan(shut[i]! + 0.3));
     expect(all('AirBrakeRod_L')[0]!.visible).toBe(true);
   });
 

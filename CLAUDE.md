@@ -25,7 +25,8 @@ Feel is believable but forgiving, not a strict simulator.
 - The player jet is `public/models/fa18e.glb` (CC BY 4.0, see `CREDITS.md`), kept as downloaded and rigged in
   `src/render/super-hornet.ts`. Update the credits when its use changes. The placeholder is the fallback.
 - The user's animated Rafale and Tejas share one rig, `src/render/animated.ts`: a new one needs only a `JetSpec` like
-  `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`. All models are credited in `CREDITS.md` and the menu.
+  `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`. All models are credited in `CREDITS.md`,
+  not in the menu, by the user's choice.
 - Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 

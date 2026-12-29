@@ -102,7 +102,8 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
     const node = part(name);
     const origin = originOf(node);
     const axis = new Vector3(1, 0, 0).applyQuaternion(node.getWorldQuaternion(new Quaternion()));
-    if (axis.x + axis.y < 0) axis.negate();
+    // Point it right, or up for a rudder. A brake panel's hinge can lean steeply either way.
+    if ((Math.abs(axis.x) > 0.3 ? axis.x : axis.y) < 0) axis.negate();
     return { pivot: hang(name, take(node), origin), axis, side, move };
   }));
   const rods = (spec.brakeRods ?? []).map((name) => {
