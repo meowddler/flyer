@@ -1,4 +1,4 @@
-import { Box3, type Group, type Object3D } from 'three';
+import { Box3, type Group, type Mesh, type Object3D, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { FLANKER_FILE, rigFlanker } from '../src/render/flanker';
@@ -64,6 +64,30 @@ describe('the Su-30 model', () => {
     expect(back('Rudder_L').max.x).toBeGreaterThan(rudder);
     expect(back('AirBrake').max.y).toBeGreaterThan(brake + 1);
     expect(back('Flap_L').min.y).toBeLessThan(flap - 0.2);
+  });
+
+  it('pushes the speed brake up with a ram that stays on the panel', () => {
+    const [ram] = all('brake-ram');
+    const [panel] = all('AirBrake');
+    jet.update(pose());
+    expect(ram!.visible).toBe(false);
+    let before = 0;
+    let held: Vector3 | undefined;
+    for (const speedBrake of [0.01, 0.25, 0.5, 0.75, 1]) {
+      jet.update(pose({ speedBrake }));
+      jet.root.updateMatrixWorld(true);
+      expect(ram!.visible).toBe(true);
+      const [sleeve, piston, pin] = ram!.children as [Mesh, Mesh, Mesh];
+      const grip = panel!.worldToLocal(pin.getWorldPosition(new Vector3()));
+      expect(grip.distanceTo(held ??= grip.clone())).toBeLessThan(1e-6);
+      // It grows all the way, and the piston never leaves the sleeve or shows below its foot.
+      sleeve.geometry.computeBoundingBox();
+      expect(piston.position.y).toBeGreaterThan(before);
+      expect(piston.position.y).toBeGreaterThan(sleeve.geometry.boundingBox!.max.y);
+      expect(piston.position.y - 1).toBeLessThan(sleeve.geometry.boundingBox!.max.y);
+      expect(piston.position.y - 1).toBeGreaterThan(0);
+      before = piston.position.y;
+    }
   });
 
   it('has two nozzles that open with the afterburner', () => {

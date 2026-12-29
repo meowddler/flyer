@@ -1,5 +1,5 @@
 import {
-  Box3, BufferGeometry, CircleGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
+  Box3, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
 import { addQuadrants, glassOf, hangLevers, raiseArch } from './cockpits';
@@ -56,6 +56,12 @@ const DOORS: readonly { box: Box3; hinge: [Point, Point]; shut: number }[] = [
     { box: sided(side, [2, -0.8, 1.86], [2.5, -0.06, 4.46]), hinge: [[side * 2.06, -0.1, 1.9], [side * 2.2, -0.25, 4.4]] as [Point, Point], shut: side * -1.1 },
   ]),
 ];
+
+/**
+ * The ram that pushes the speed brake up, which the file does not have. Modelled after photographs of the real one: a sleeve that leans
+ * forward out of the bay, and a bright piston. `foot` is where it stands in the bay, `tip` where it holds the panel, from the panel's hinge.
+ */
+const RAM = { foot: [0, 0.1, 1.3], tip: [0, -0.09, 0.56], sleeve: 1.45, thick: 0.06, thin: 0.036 } as const;
 
 /** Braces of the nose leg that the file leaves on the body. They fold with the leg. */
 const NOSE_BRACES = box([-0.32, -1.15, -2.95], [0.29, -0.1, -1.5]);
@@ -152,6 +158,10 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     return { pivot, axis, side, move };
   }));
 
+  const brake = surfaces.find(({ pivot }) => pivot.name === 'AirBrake')!.pivot;
+  const ram = createRam(brake);
+  frame.add(ram.root);
+
   // The file closes the head-up display with a solid plate. The game has a glass one there.
   [, body.geometry] = split(body.geometry, (triangle) => HUD_PLATE.containsBox(triangle));
   fixed.push(body);
@@ -194,6 +204,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
       moveQuadrants(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);
+      ram.update(pose.speedBrake);
       const up = 1 - gear;
       legs.forEach(({ pivot, slide, wheel, fold, twist, radius }, i) => {
         pivot.visible = gear > 0;
@@ -210,6 +221,34 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
         nozzle.morphTargetInfluences![0] = afterburner;
         flame.update(afterburner, time);
       }
+    },
+  };
+}
+
+/** The speed brake's ram. It leans and grows to follow the panel, and is not drawn while the panel hides it. */
+function createRam(panel: Object3D): { root: Group; update: (open: number) => void } {
+  const root = new Group();
+  root.name = 'brake-ram';
+  root.position.set(...RAM.foot);
+  const sleeve = new Mesh(
+    new CylinderGeometry(RAM.thick, RAM.thick, RAM.sleeve, 14).translate(0, RAM.sleeve / 2, 0),
+    new MeshStandardMaterial({ color: 0x8b9298, roughness: 0.55, metalness: 0.3 }),
+  );
+  // One metre long, hanging from the tip.
+  const piston = new Mesh(
+    new CylinderGeometry(RAM.thin, RAM.thin, 1, 12).translate(0, -0.5, 0),
+    new MeshStandardMaterial({ color: 0xd5d9dc, roughness: 0.25, metalness: 0.6 }),
+  );
+  const pin = new Mesh(new CylinderGeometry(0.045, 0.045, 0.2, 12).rotateZ(Math.PI / 2), sleeve.material);
+  root.add(sleeve, piston, pin);
+  const tip = new Vector3();
+  return {
+    root,
+    update(open) {
+      root.visible = open > 0;
+      tip.set(...RAM.tip).applyQuaternion(panel.quaternion).add(panel.position).sub(root.position);
+      root.rotation.x = Math.atan2(tip.z, tip.y);
+      piston.position.y = pin.position.y = tip.length();
     },
   };
 }
