@@ -103,7 +103,8 @@
     "pitchResponse": 7,
     "rollResponse": 8,
     "yawResponse": 5,
-    "fullAuthoritySpeed": 130
+    "fullAuthoritySpeed": 130,
+    "turnDrag": 1
   },
   "gunPort": [-0.6, 0.5, -3],
   "weapons": []

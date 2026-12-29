@@ -1,4 +1,4 @@
-import { Box3, type Group, type Mesh, type Object3D, Vector3 } from 'three';
+import { Box3, type Group, type Mesh, type Object3D, Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { FLANKER_FILE, rigFlanker } from '../src/render/flanker';
@@ -50,6 +50,29 @@ describe('the Su-30 model', () => {
     expect(all('landing-gear')).toHaveLength(3);
     for (const leg of all('landing-gear')) expect(leg.visible).toBe(false);
     all('gear-door').forEach((door, i) => expect(box(door).min.y).toBeGreaterThan(open[i]!));
+  });
+
+  it('closes its nose door flush over the bay, with nothing left hanging', () => {
+    jet.update(pose({ gear: 0 }));
+    jet.root.updateMatrixWorld(true);
+    const { x, y, z } = jet.root.children[0]!.position;
+    const ray = new Raycaster();
+    const solid: Object3D[] = [];
+    jet.root.traverse((o) => {
+      let shown = true;
+      for (let up: Object3D | null = o; up; up = up.parent) shown &&= up.visible;
+      if (shown && (o as Mesh).isMesh) solid.push(o);
+    });
+    for (let back = -5.1; back < -2.6; back += 0.25) {
+      for (const side of [-0.2, -0.1, 0, 0.1, 0.2]) {
+        ray.set(new Vector3(x + side, y - 3, z + back), new Vector3(0, 1, 0));
+        const skin = ray.intersectObjects(solid)[0]!.point.y - y;
+        expect(skin, `${side} ${back}`).toBeLessThan(-0.36);
+        expect(skin, `${side} ${back}`).toBeGreaterThan(-0.7);
+      }
+    }
+    // The strut lies against the belly.
+    expect(box(all('nose-strut')[0]!).min.y - y).toBeGreaterThan(-0.62);
   });
 
   it('moves its surfaces the right way', () => {

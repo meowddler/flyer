@@ -27,9 +27,9 @@ export interface Skill {
 }
 
 export const SKILLS: Record<FightingLevel, Skill> = {
-  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 4, press: 6, rest: 9 },
-  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 5, press: 10, rest: 6 },
-  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 8, press: 20, rest: 3 },
+  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9 },
+  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6 },
+  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3 },
 };
 
 export type Mood = 'attack' | 'defend' | 'speed' | 'rest' | 'pull up';

@@ -96,5 +96,8 @@ Each jet starts from its curves, reshaped to the jet's own size, and is then fit
 - **Fitted, not measured:** wave drag, to hit both top speeds, and thrust at the top of the table, to hit the ceiling.
 - **Estimates:** lift curves, stall angles, induced drag, roll and pitch rates, response, inertia, speed brakes and engine
   spool-up. No reliable published figures were found, so the resulting turn rates are estimates too.
+- **Kinder than real:** `handling.turnDrag` is 0.65, so a turn costs only that share of its real extra drag. A full pull from 400 knots
+  at 5,000 ft with afterburner leaves the Su-30MKI near 350 knots after 12 s, where the full drag left it at 255. Level flight, climb and top speed
+  are untouched, and the Kestrel keeps the full drag. By the user's choice: the jets bled speed too fast to enjoy.
 - **Left out:** the Su-30MKI's thrust vectoring, and canards as separate surfaces.
 - Wheel positions are measured from the models. The F/A-18E's track is an estimate.

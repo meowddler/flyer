@@ -51,8 +51,8 @@ describe('the gun', () => {
   it('fires at its rate and runs dry', () => {
     const { player, combat } = meet();
     for (let i = 0; i < 2 / STEP; i++) { player.step(air); combat.step(true); }
-    expect(GUN.rounds - combat.me.ammo).toBeGreaterThanOrEqual(39);
-    expect(GUN.rounds - combat.me.ammo).toBeLessThanOrEqual(41);
+    expect(GUN.rounds - combat.me.ammo).toBeGreaterThanOrEqual(2 * GUN.rate - 1);
+    expect(GUN.rounds - combat.me.ammo).toBeLessThanOrEqual(2 * GUN.rate + 1);
     combat.me.ammo = 1;
     for (let i = 0; i < 3 / STEP; i++) { player.step(air); combat.step(true); }
     expect(combat.me.ammo).toBe(0);
@@ -83,7 +83,7 @@ describe('the gun', () => {
     }
   });
 
-  it('brings the jet down in ten hits when the nose is on the circle', () => {
+  it('brings the jet down in half a second of hits when the nose is on the circle', () => {
     for (const heading of [0, 60 * DEG, 180 * DEG]) {
       const { player, combat } = meet();
       const { enemy } = combat;
@@ -98,7 +98,7 @@ describe('the gun', () => {
       }
       expect(combat.kills).toBe(1);
       expect(combat.me.ammo).toBe(GUN.rounds);
-      expect(kinds.filter((k) => k === 'hit')).toHaveLength(9);
+      expect(kinds.filter((k) => k === 'hit')).toHaveLength(100 / GUN.damage - 1);
       expect(kinds.at(-1)).toBe('down');
       expect(enemy.flight.crashReason).toBe('SHOT DOWN');
     }

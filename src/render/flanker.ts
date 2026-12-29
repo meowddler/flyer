@@ -1,5 +1,5 @@
 import {
-  Box3, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
+  Box3, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
 import { addQuadrants, glassOf, hangLevers, raiseArch } from './cockpits';
@@ -48,9 +48,12 @@ const STRAYS: Record<string, [Point, Point]> = {
   Elevator: [[3.6, -0.6, 9.2], [4.6, -0.3, 10.1]],
 };
 
-/** Gear doors, cut from the body by the box they hang in. `hinge` is the front and back of the hinge line. */
-const DOORS: readonly { box: Box3; hinge: [Point, Point]; shut: number }[] = [
-  { box: box([0.22, -1.2, -5.25], [0.47, -0.54, -2.4]), hinge: [[0.3, -0.57, -5.2], [0.41, -0.73, -2.76]], shut: -1.5 },
+/**
+ * Gear doors, cut from the body by the box they hang in. `hinge` is the front and back of the hinge line. Only what reaches down past
+ * `below` is door: the nose door's top edge lies against the body.
+ */
+const DOORS: readonly { box: Box3; below?: number; hinge: [Point, Point]; shut: number }[] = [
+  { box: box([0.2, -1.2, -5.25], [0.47, -0.36, -2.4]), below: -0.56, hinge: [[0.298, -0.546, -5.202], [0.372, -0.37, -2.535]], shut: -1.55 },
   ...[-1, 1].flatMap((side) => [
     { box: sided(side, [2.15, -1, 0.42], [2.76, 0, 1.92]), hinge: [[side * 2.2, -0.05, 0.44], [side * 2.2, -0.05, 1.89]] as [Point, Point], shut: side * -1.1 },
     { box: sided(side, [2, -0.8, 1.86], [2.5, -0.06, 4.46]), hinge: [[side * 2.06, -0.1, 1.9], [side * 2.2, -0.25, 4.4]] as [Point, Point], shut: side * -1.1 },
@@ -65,6 +68,19 @@ const RAM = { foot: [0, 0.1, 1.3], tip: [0, -0.09, 0.56], sleeve: 1.45, thick: 0
 
 /** Braces of the nose leg that the file leaves on the body. They fold with the leg. */
 const NOSE_BRACES = box([-0.32, -1.15, -2.95], [0.29, -0.1, -1.5]);
+
+/** Of those, the rod behind the leg, which slides in a tube on the body. The leg pulls it out as it folds forward. */
+const STRUT = {
+  rod: box([-0.05, -1.01, -2.6], [0.02, -0.5, -1.5]), rodLength: 1.12,
+  tube: box([-0.1, -0.98, -2.47], [0.07, -0.45, -1.37]), tubeLength: 1.1,
+  /** Where it hangs from the body, where it holds the leg, and how far it rises into the belly once the wheel is in, rad. */
+  foot: [-0.016, -0.515, -1.384], hold: [-0.016, -0.983, -2.569], rise: 0.16,
+} as const;
+/** The wheels are in with this much of the gear's travel left, and then the doors shut. */
+const DOOR_TIME = 0.3;
+
+/** A bracket on the nose door that would stick out through it once it is shut. */
+const DOOR_BRACKET = box([0.2, -0.72, -3.93], [0.38, -0.56, -3.87]);
 
 /** The front pilot's eye, and the front stick. */
 const EYE: Point = [-0.02, 1.04, -5.08];
@@ -121,9 +137,16 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   const loose = looseParts(body.geometry);
   const [braces, shell] = split(body.geometry, (_, i) => NOSE_BRACES.containsBox(loose[i]!));
   body.geometry = shell;
-  addPieces(legs[0]!.pivot, [{ geometry: braces, material: body.material }], legs[0]!.pivot.position);
-  const doors = DOORS.map(({ box: bounds, hinge, shut }) => {
-    const [door, rest] = split(body.geometry, (triangle) => bounds.containsBox(triangle));
+  const strut = createStrut(legs[0]!.pivot);
+  const bits = looseParts(braces);
+  const [rod, arms] = split(braces, (_, i) => STRUT.rod.containsBox(bits[i]!));
+  const [tube, hull] = split(body.geometry, (triangle) => STRUT.tube.containsBox(triangle));
+  [, body.geometry] = split(hull, (triangle) => DOOR_BRACKET.containsBox(triangle));
+  strut.add(tube, rod, body.material);
+  frame.add(strut.root);
+  addPieces(legs[0]!.pivot, [{ geometry: arms, material: body.material }], legs[0]!.pivot.position);
+  const doors = DOORS.map(({ box: bounds, below = Infinity, hinge, shut }) => {
+    const [door, rest] = split(body.geometry, (triangle) => bounds.containsBox(triangle) && triangle.min.y < below);
     body.geometry = rest;
     const [front, back] = hinge.map((p) => new Vector3(...p)) as [Vector3, Vector3];
     const pivot = new Group();
@@ -205,7 +228,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);
       ram.update(pose.speedBrake);
-      const up = 1 - gear;
+      const up = Math.min(1, (1 - gear) / (1 - DOOR_TIME));
       legs.forEach(({ pivot, slide, wheel, fold, twist, radius }, i) => {
         pivot.visible = gear > 0;
         pivot.rotation.x = up * fold;
@@ -213,14 +236,46 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
         slide.position.y = (compression[i]! - PARKED + (i === 0 ? wheels[0]![1] - wheels[1]![1] : 0)) * gear;
         wheel.rotation.x = -(rolled / radius) % (2 * Math.PI);
       });
-      // The doors wait until the wheels are nearly in.
-      const closed = 1 - Math.min(1, gear / 0.3);
+      // The doors wait until the wheels are in.
+      const closed = 1 - Math.min(1, gear / DOOR_TIME);
+      strut.update(closed);
       for (const { pivot, axis, shut } of doors) pivot.quaternion.setFromAxisAngle(axis, shut * closed);
       hot.emissiveIntensity = 0.08 + afterburner * 1.6;
       for (const { nozzle, flame } of engines) {
         nozzle.morphTargetInfluences![0] = afterburner;
         flame.update(afterburner, time);
       }
+    },
+  };
+}
+
+/** The nose leg's strut. The tube points at the leg, and the rod slides out of it and grows, as a real one does in stages. */
+function createStrut(leg: Object3D): { root: Group; add: (tube: BufferGeometry, rod: BufferGeometry, material: Material) => void; update: (closed: number) => void } {
+  const root = new Group();
+  root.name = 'nose-strut';
+  const foot = new Vector3(...STRUT.foot);
+  root.position.copy(foot);
+  // Both lie along -Z in here, and the rod's end is its origin.
+  const slider = new Group();
+  root.add(slider);
+  const hold = new Vector3(...STRUT.hold);
+  const lean = Math.atan2(hold.y - foot.y, foot.z - hold.z);
+  const start = hold.clone().sub(leg.position);
+  const tip = new Vector3();
+  return {
+    root,
+    add(tube, rod, material) {
+      const straight = (part: BufferGeometry, from: Vector3): BufferGeometry => part.translate(-from.x, -from.y, -from.z).rotateX(-lean);
+      addPieces(root, [{ geometry: straight(tube, foot), material }], new Vector3());
+      addPieces(slider, [{ geometry: straight(rod, hold), material }], new Vector3());
+    },
+    update(closed) {
+      tip.copy(start).applyQuaternion(leg.quaternion).add(leg.position).sub(foot);
+      const reach = Math.hypot(tip.y, tip.z);
+      root.rotation.x = Math.atan2(tip.y, -tip.z) + closed * STRUT.rise;
+      slider.position.z = -reach;
+      slider.scale.z = Math.max(1, (reach - STRUT.tubeLength + 0.1) / STRUT.rodLength);
+      slider.visible = closed < 1;
     },
   };
 }

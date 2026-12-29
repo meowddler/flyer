@@ -19,6 +19,7 @@ import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
 import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
+import { indicatedAirspeed } from './sim/atmosphere';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
 import { CombatEffects } from './render/combat';
@@ -364,7 +365,11 @@ function startGame(): void {
     menu.show('title');
     present(jet);
   });
-  const gearKnots = (): number => Math.round((spec.gear.maxSpeed * KNOTS) / 10) * 10;
+  /** The gear's limit as the display would show it at this height: thin air lets it go faster. */
+  const gearKnots = (): number => {
+    const { airspeed, position } = simulation.flight;
+    return Math.round((spec.gear.maxSpeed * KNOTS * airspeed) / Math.max(1, indicatedAirspeed(airspeed, position.y)) / 10) * 10;
+  };
   const commands: Record<Command, () => void> = {
     camera: () => rig.toggle(),
     track: () => { tracking = tracking === null && combat ? 'enemy' : tracking === 'runway' ? null : 'runway'; },

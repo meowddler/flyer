@@ -211,6 +211,20 @@ export function dragCoefficient(spec: AircraftSpec, alphaDeg: number, cl: number
 }
 
 /**
+ * Drag coefficient a jet is let off in a turn, as `handling.turnDrag` says. It counts only what the wing adds beyond holding the
+ * jet level at this speed, so top speeds, climbs and landings stay as they are. `liftPerWeight` is as for `limiterAlpha`.
+ */
+export function turnRelief(spec: AircraftSpec, alphaDeg: number, cl: number, mach: number, liftPerWeight: number): number {
+  const { aero, handling, stallAngle } = spec;
+  // Past the stall the wing brakes with all it has.
+  if (handling.turnDrag >= 1 || alphaDeg <= 0 || alphaDeg > stallAngle || liftPerWeight <= 0) return 0;
+  const level = alphaForLift(aero.liftCurve, 1 / liftPerWeight, stallAngle);
+  if (alphaDeg <= level) return 0;
+  const more = dragCoefficient(spec, alphaDeg, cl, mach) - dragCoefficient(spec, level, sampleCurve(aero.liftCurve, level), mach);
+  return (1 - handling.turnDrag) * Math.max(0, more);
+}
+
+/**
  * How much of the induced drag is left this close to the ground, for a wing
  * `height` up: McCormick's formula. 1 well clear of the ground.
  */
@@ -280,7 +294,8 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const cushion = 1 - groundEffect(position.y, spec.wingSpan);
   const cd =
     dragCoefficient(spec, alphaDeg, cl, mach, state.speedBrake) + aero.sideForceSlope * Math.sin(beta) ** 2 +
-    spec.gear.drag * state.gear + flaps.drag * state.flaps - cushion * sampleCurve(aero.inducedDragCurve, mach) * cl * cl;
+    spec.gear.drag * state.gear + flaps.drag * state.flaps - cushion * sampleCurve(aero.inducedDragCurve, mach) * cl * cl -
+    (state.gear > 0 ? 0 : turnRelief(spec, alphaDeg, cl, mach, pressureArea / (spec.mass * GRAVITY)));
   normalize(cross(liftAxis, right, flow));
   vec3Into(force, 0, 0, 0);
   addScaled(force, liftAxis, cl * pressureArea);

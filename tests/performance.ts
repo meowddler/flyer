@@ -1,6 +1,6 @@
 import type { AircraftSpec } from '../src/sim/aircraft';
 import { airDensity, GRAVITY, speedOfSound } from '../src/sim/atmosphere';
-import { dragCoefficient, engineThrust, limiterAlpha } from '../src/sim/flight';
+import { dragCoefficient, engineThrust, limiterAlpha, turnRelief } from '../src/sim/flight';
 import { DEG, sampleCurve } from '../src/sim/math';
 
 /**
@@ -26,7 +26,7 @@ export function excessThrust(spec: AircraftSpec, altitude: number, speed: number
   for (let alpha = 0; alpha <= spec.stallAngle; alpha += 0.02) {
     const cl = sampleCurve(spec.aero.liftCurve, alpha);
     if (cl * qS + thrust * Math.sin(alpha * DEG) >= g * spec.mass * GRAVITY) {
-      return thrust * Math.cos(alpha * DEG) - dragCoefficient(spec, alpha, cl, mach, brake) * qS;
+      return thrust * Math.cos(alpha * DEG) - (dragCoefficient(spec, alpha, cl, mach, brake) - turnRelief(spec, alpha, cl, mach, qS / (spec.mass * GRAVITY))) * qS;
     }
   }
   return NaN;

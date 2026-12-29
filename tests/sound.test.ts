@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alarmOf, lateness, loudnessAt, mixOf } from '../src/audio/mix';
+import { alarmOf, lateness, loudnessAt, mixOf, strikeLoudness } from '../src/audio/mix';
 import { ENGINES, engineOf } from '../src/audio/engines';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { groundWarning } from '../src/hud/hud';
@@ -29,6 +29,12 @@ describe('the sound mix', () => {
     expect(loudnessAt(500)).toBeGreaterThan(loudnessAt(1000));
     expect(lateness(170)).toBeCloseTo(0.5);
     expect(lateness(5000)).toBeLessThan(1);
+  });
+
+  it('lets a hit on the enemy be heard close by, and never loses one far away', () => {
+    expect(strikeLoudness(60)).toBeGreaterThan(0.9);
+    expect(strikeLoudness(400)).toBeLessThan(0.6);
+    expect(strikeLoudness(3000)).toBe(0.4);
   });
 
   it('sounds the most urgent alarm only', () => {

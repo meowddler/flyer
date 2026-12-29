@@ -72,7 +72,8 @@ export class CombatEffects {
   update(combat: Combat, events: readonly CombatEvent[], late: number, dt: number, smoking: readonly Vector3[], muzzles: readonly Muzzle[], camera: Quaternion): void {
     for (const { kind, position } of events) {
       if (kind === 'down') this.explode(position);
-      else for (let i = 0; i < 4; i++) this.puff(position, 0.35, kind === 'hit' ? 1.6 : 1, kind === 'hit', 14, i);
+      // The gun is so fast that one spark for each round is plenty.
+      else this.puff(position, 0.35, kind === 'hit' ? 1.6 : 1, kind === 'hit', 14, this.next);
     }
     this.trail += dt;
     if (this.trail > 0.05) {
@@ -80,10 +81,10 @@ export class CombatEffects {
       for (const place of smoking) this.puff(place, 1.4, 2.2, false, 2, this.next);
     }
     let count = 0;
-    for (const { live, hostile, age, position, velocity, way } of combat.rounds) {
+    for (const { live, hostile, tracer, age, position, velocity, way } of combat.rounds) {
       // The streak grows out of the gun: it never reaches back past it, into the jet.
       const long = Math.min(STREAK, (age - late) * GUN.speed);
-      if (!live || long <= 0) continue;
+      if (!live || !tracer || long <= 0) continue;
       this.at.copy(position).addScaledVector(this.way.copy(velocity), -late).addScaledVector(this.way.copy(way), -long / 2);
       this.turn.setFromUnitVectors(AHEAD, this.way);
       this.streaks.setColorAt(count, hostile ? this.theirs : this.ours);

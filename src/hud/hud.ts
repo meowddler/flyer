@@ -1,5 +1,4 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
-import { indicatedAirspeed } from '../sim/atmosphere';
 import type { FlightState } from '../sim/flight';
 import type { Point } from '../sim/aircraft';
 import { below, type GlassLayout, inside, layOut, meetsReadings, type Outline, outlineOf, type Spot } from './glass';
@@ -160,7 +159,7 @@ export class Hud {
     if (Math.abs(frame.throttle - this.throttle) > 0.004) [this.throttle, this.throttleMoved] = [frame.throttle, now];
     if (frame.cameraName !== this.camera) [this.camera, this.cameraMoved] = [frame.cameraName, now];
     const reading: Readout = {
-      knots: Math.round(indicatedAirspeed(flight.airspeed, flight.position.y) * KNOTS),
+      knots: Math.round(flight.airspeed * KNOTS),
       feet: Math.round(Math.max(0, flight.position.y - frame.parkedHeight) * FEET),
       words: statusWords(frame),
     };
@@ -168,7 +167,7 @@ export class Hud {
       reading.words.unshift(frame.throttle > frame.afterburnerThreshold ? 'AFTERBURNER' : `THROTTLE ${Math.round(frame.throttle * 100)}%`);
     }
     if (frame.gun && (frame.gun.sinceShot < NOTICE || frame.gun.ammo === 0)) reading.words.unshift(frame.gun.ammo ? `GUN ${frame.gun.ammo}` : 'GUN EMPTY');
-    if (frame.gun && frame.gun.health < 100) reading.words.push(`DAMAGE ${100 - frame.gun.health}%`);
+    if (frame.gun && frame.gun.health < 100) reading.words.push(`DAMAGE ${Math.ceil(100 - frame.gun.health)}%`);
     const glassInView = frame.glass !== null && this.onGlass(frame.glass, frame, reading);
     if (!frame.seated) this.outside(frame, reading);
 
@@ -202,6 +201,7 @@ export class Hud {
       this.text(value, x + d * 12 * s, cy - 5 * s, 28, align, color);
       this.text(unit, x + d * 12 * s, cy + 17 * s, 12, align, color);
     }
+    this.text(`MACH ${flight.mach.toFixed(2)}`, cx - side - 12 * s, cy + 36 * s, 14, 'right', GREEN);
     if (frame.withJet) {
       const { x, y, z } = flight.velocity;
       const nose = this.v.set(0, 0, -1).applyQuaternion(frame.orientation);

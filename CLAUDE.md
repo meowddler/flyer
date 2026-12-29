@@ -64,19 +64,21 @@ Feel is believable but forgiving, not a strict simulator.
    C) a jet-choosing page with a loading bar and D) a cockpit for each jet (**done, approved 2026-12-29**),
    E) working cockpit screens, own sticks and throttles, and a detailed inside for each jet (**done, approved 2026-12-29**),
    F) the main screen, times of day and the two HUDs (**done, approved 2026-12-29**).
-3. Combat, in progress. **Arcade guns and a practice jet: done, approved 2026-12-29:** `src/sim/combat.ts` (one simple gun for
-   every jet, hits, kills), `src/sim/drone.ts` (an opponent that only flies and turns, through `FlightInputs`), `src/render/combat.ts` (effects),
+3. Combat, in progress. **Arcade guns and a practice jet: done, approved 2026-12-29:** `src/sim/combat.ts` (one gun for
+   every jet, 1,500 rounds at 75 a second, by the user's choice, so that nobody picks a jet for its gun; hits, kills), `src/sim/drone.ts` (an opponent that only flies and turns, through `FlightInputs`), `src/render/combat.ts` (effects),
    the sight in `hud.ts`. No missiles for now, by the user's choice.
    **An enemy that fights back: done, approved 2026-12-29:** `src/sim/ace.ts` picks a mood (attack, defend, rest, speed, pull up)
    and steers with a player's own controls and limits. The user wants a dogfight that changes hands: `press` and `rest` in `SKILLS`. Levels are chosen on
    the main screen. It holds off until the player has been airborne for 6 s.
    **Sound: done, approved 2026-12-29:** `src/audio/mix.ts` says how loud what is, `src/audio/sound.ts` plays it with Web Audio:
    CC0 recordings in `public/sounds` (credited in `CREDITS.md`) for the engine, afterburner, cockpit and gun, noise and tones for the rest. By the user's
-   choice the gun is one unbroken buzz like an M134's, never single shots; a woman's voice says "pull up" and "stall"; an enemy behind is a fast buzz.
+   choice the gun is a fast, heavy "trrrr", one beat for each of its 75 rounds a second, not a smooth buzz; a woman's voice says "pull up" and "stall"; an enemy behind is a fast buzz.
    The gun must have deep bass and be loud from outside: it has its own way past the limiter (`guns`), and the rest gives way to it.
    `gunPort` is the real opening on each model (F/A-18E on top of the nose, Su-30 beside the cockpit on the right, Rafale beside the right intake,
    Tejas under the right intake, where `tejas.ts` adds the gun); streaks grow out of it and never reach back into the jet. Each jet has its own engines in `src/audio/engines.ts`, deeper for bigger ones: Tejas, Rafale, F/A-18E, Su-30.
-   A new jet needs an entry there (a test checks). Still to come: more than one enemy.
+   A new jet needs an entry there (a test checks). Hits are bullets going through metal, never electronic sounds, by the user's choice: `hull-*` in the
+   player's own jet, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
+   Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
    at 5 g and 10 s at 9 g, straight between them on log-log axes, with tunnel vision on the way.
@@ -105,6 +107,9 @@ fires the gun. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys
   `docs/flight-model.md`; `tests/physics.test.ts` holds the tolerances. Never copy GPL data (such as JSBSim's).
 - Keep the clean 1 g stall near 125 knots indicated. By the user's choice, a limiter like a real F-16's
   (`limits.gLimitCurve`) stops hard pulls short of the stall; the jet stalls only when slow.
-- The HUD shows indicated airspeed; the simulation works in true airspeed.
+- `handling.turnDrag` (0.65) lets the jets off part of a turn's drag, because the user found they lost speed too fast. Top speeds stay as published:
+  about Mach 1.1 low down, Mach 2 for the Su-30 at 40,000 ft.
+- The HUD shows true airspeed in knots, by the user's choice, so that it moves together with the Mach number. Limits such as the stall and the gear
+  are still by indicated airspeed inside the simulation.
 - The Playwright plugin needs Google Chrome. Without it, use `playwright-core` with `channel: 'msedge'`.
 - In dev builds `window.flyer` exposes the simulation, renderer, camera rig, input and settings for tests.

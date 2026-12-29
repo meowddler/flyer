@@ -17,6 +17,6 @@
   ],
   "starts": {
     "runway": { "position": { "x": 0, "y": 0, "z": -60 }, "heading": 0, "airspeed": 0, "throttle": 0, "onGround": true },
-    "air": { "position": { "x": 0, "y": 1500, "z": 9000 }, "heading": 0, "airspeed": 230, "throttle": 0.7 }
+    "air": { "position": { "x": 0, "y": 1500, "z": 9000 }, "heading": 0, "airspeed": 257, "throttle": 0.9 }
   }
 }

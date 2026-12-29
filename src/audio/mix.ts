@@ -35,6 +35,9 @@ export function mixOf(f: Pick<FlightState, 'power' | 'afterburner' | 'airspeed' 
 /** How much of a sound is left at a distance, m. */
 export const loudnessAt = (distance: number): number => 1 / (1 + (distance / 130) ** 1.3);
 
+/** The player's rounds striking the enemy: metal tearing close by, and still just there far away, so that no hit is missed. */
+export const strikeLoudness = (distance: number): number => clamp(loudnessAt(distance) * 2.2, 0.4, 1);
+
 /** Seconds a far sound comes late. Kept short, so that a hit still belongs to its shot. */
 export const lateness = (distance: number): number => Math.min(0.9, distance / 340);
 

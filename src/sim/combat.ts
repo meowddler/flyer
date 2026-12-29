@@ -6,21 +6,23 @@ import type { FlightInputs, FlightState, Spawn } from './flight';
 import { addScaled, copyVec, length, normalize, rotate, type Vec3, vec3 } from './math';
 import { Simulation, STEP } from './simulation';
 
-/** One simple gun for every jet, made for play and not after a real one. */
+/** One gun for every jet, so that no jet is chosen for its gun. Nearly as fast as an F-16's M61 (100 rounds a second), with more rounds. */
 export const GUN = {
   /** Added to the jet's own speed, m/s. */
   speed: 900,
   /** Rounds a second. */
-  rate: 20,
-  rounds: 400,
+  rate: 75,
+  rounds: 1500,
   /** Seconds a round flies. */
   life: 1.7,
   /** How fast rounds fall, m/s². */
   drop: 9.81,
   /** Rounds cross the line of the nose this far ahead, m. */
   meet: 600,
-  /** Of a jet's 100 points, for the player's rounds. The enemy's do less: see `SKILLS`. */
-  damage: 10,
+  /** Of a jet's 100 points, for the player's rounds: about half a second of hits brings a jet down. The enemy's do less: see `SKILLS`. */
+  damage: 2.5,
+  /** One round in so many can be seen, or the streaks would join into one line. */
+  tracer: 3,
 } as const;
 /** Rounds in the air at once, from two jets. */
 export const MOST_ROUNDS = 2 * (Math.ceil(GUN.rate * GUN.life) + 1);
@@ -44,6 +46,8 @@ export interface Round {
   live: boolean;
   /** Fired by the enemy. */
   hostile: boolean;
+  /** Leaves a streak. */
+  tracer: boolean;
   age: number;
   position: Vec3;
   velocity: Vec3;
@@ -71,7 +75,7 @@ export interface Fighter {
 
 /** The player, one opponent and what their rounds do. Runs in fixed steps, like the flight. */
 export class Combat {
-  readonly rounds: Round[] = Array.from({ length: MOST_ROUNDS }, () => ({ live: false, hostile: false, age: 0, position: vec3(), velocity: vec3(), way: vec3() }));
+  readonly rounds: Round[] = Array.from({ length: MOST_ROUNDS }, () => ({ live: false, hostile: false, tracer: false, age: 0, position: vec3(), velocity: vec3(), way: vec3() }));
   /** What has happened since the list was last emptied, for the effects. Old news is dropped. */
   readonly events: CombatEvent[] = [];
   readonly me: Fighter;
@@ -135,7 +139,8 @@ export class Combat {
     if (enemy.spawnCount !== foe.spawns) this.renew();
 
     for (const side of [me, foe]) {
-      side.wait = Math.max(0, side.wait - STEP);
+      // What is left of a step counts towards the next round, so that the rate is right although it does not fit the steps.
+      side.wait = Math.max(-STEP / 2, side.wait - STEP);
       side.sinceShot += STEP;
       side.sinceHurt += STEP;
     }
@@ -203,8 +208,9 @@ export class Combat {
     round.age = 0;
     round.live = true;
     round.hostile = side === this.foe;
+    round.tracer = side.ammo % GUN.tracer === 0;
     side.ammo--;
-    side.wait = 1 / GUN.rate;
+    side.wait += 1 / GUN.rate;
     side.sinceShot = 0;
   }
 

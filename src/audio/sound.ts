@@ -2,7 +2,7 @@ import type { CombatEvent } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import type { Vec3 } from '../sim/math';
 import { engineOf, type EngineVoice } from './engines';
-import { alarmOf, lateness, loudnessAt, mixOf } from './mix';
+import { alarmOf, lateness, loudnessAt, mixOf, strikeLoudness } from './mix';
 
 export interface SoundFrame {
   /** Which jet, for its engines. */
@@ -29,14 +29,19 @@ export interface SoundFrame {
 const BEAT = { 'pull up': 1.7, gear: 2.6, stall: 1.9, behind: 0.18 } as const;
 const VOICE = { 'pull up': 'voice-pullup', gear: 'voice-gear', stall: 'voice-stall' } as const;
 
+/** Rounds going through metal: the player's own jet, heard from inside, and the enemy's. Several of each, so that a burst never repeats itself. */
+const HULL = ['hull-1', 'hull-2', 'hull-3', 'hull-4'] as const;
+const STRIKE = ['hit-1', 'hit-2', 'hit-3', 'hit-4'] as const;
 /** The recordings in `public/sounds`, all free to use: see `CREDITS.md`. */
-const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'gun', 'gun-end', 'voice-pullup', 'voice-stall', 'voice-gear'] as const;
+const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'gun', 'gun-end', 'voice-pullup', 'voice-stall', 'voice-gear', ...HULL, ...STRIKE] as const;
 type File = (typeof FILES)[number];
 /** Where the loops repeat, s. Each file has a little more of itself at both ends, so that the join cannot be heard. */
 const LOOP_FROM = 0.1;
-const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, gun: 1.59502 } as const;
+const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, gun: 1.6 } as const;
 /** The gun counts as firing until this long after its last round, s. */
 const GUN_HOLD = 0.12;
+/** Rounds hit faster than the ear can tell apart: no more than one strike in this time, s. */
+const STRIKE_GAP = 0.045;
 
 /** One gun, as one unbroken burst for as long as it fires. */
 interface Gun {
@@ -66,6 +71,10 @@ export class Sound {
   /** The guns have a way of their own, past the limiter that would hold their bass down. */
   private guns!: GainNode;
   private gunCanopy!: BiquadFilterNode;
+  /** Rounds striking metal. They have to be heard over the guns, so the limiter does not hold them down either. */
+  private strikes!: GainNode;
+  private lastStrike: File | null = null;
+  private nextStrike = 0;
   private noise!: AudioBuffer;
   private live!: Record<'cabin' | 'wind' | 'buffet' | 'rolling' | 'gear', GainNode> & {
     windFilter: BiquadFilterNode;
@@ -102,6 +111,7 @@ export class Sound {
     this.ease(this.alarms.gain, 0, 0.02);
     this.ease(this.airframe.gain, 0, 0.04);
     this.ease(this.guns.gain, 0, 0.04);
+    this.ease(this.strikes.gain, 0, 0.04);
     this.cease(this.gun);
     this.cease(this.enemyGun);
   }
@@ -114,6 +124,7 @@ export class Sound {
       this.quiet = false;
       this.ease(this.alarms.gain, 1, 0.02);
       this.ease(this.airframe.gain, 1, 0.05);
+      this.ease(this.strikes.gain, 1, 0.02);
     }
     const mix = mixOf(flight, frame.shaking);
     const { live } = this;
@@ -141,8 +152,8 @@ export class Sound {
     if (before) {
       if (frame.ammo < before.ammo) this.fire(this.gun, 1.1, 0);
       if (enemy && enemy.ammo < before.enemyAmmo) this.fire(this.enemyGun, 1.1 * loudnessAt(gap), lateness(gap));
-      if (frame.sinceHurt < before.sinceHurt) this.clang();
-      if (frame.sinceHit < before.sinceHit) this.tick();
+      if (frame.sinceHurt < before.sinceHurt) this.strike(HULL, 1.7);
+      if (frame.sinceHit < before.sinceHit) this.strike(STRIKE, (frame.seated ? 1.1 : 1.7) * strikeLoudness(gap));
       if (flight.crashed && !before.crashed) this.boom(1, 0);
       if (flight.gear !== before.gear) {
         if (before.gear === 0 || before.gear === 1) this.clunk(0.5, 0);
@@ -222,6 +233,7 @@ export class Sound {
     buzz.gain.value = 5;
     this.gunCanopy = this.filter('lowpass', 16000, 0.5, buzz);
     this.guns = this.gain(0, this.gunCanopy);
+    this.strikes = this.gain(0, guard);
 
     const windFilter = this.filter('bandpass', 700, 0.7, this.world);
     const hiss = (out: AudioNode, rate = 1): GainNode => {
@@ -397,17 +409,16 @@ export class Sound {
     tone.onended = () => gain.disconnect();
   }
 
-  /** The player is hit. */
-  private clang(): void {
-    this.burst(0.7, 0.18, 2600, 300, 0);
-    this.note(310, 180, 0.16, 0.2, 'square', 0, this.world);
-  }
-
-  /** The player has hit something: a heavy thud, and a small clear tick in the ears, so it is never missed. */
-  private tick(): void {
-    this.note(105, 45, 0.12, 0.7, 'sine', 0, this.guns);
-    this.burst(0.35, 0.1, 900, 120, 0, 'lowpass', this.guns);
-    this.note(1900, 1500, 0.045, 0.1, 'triangle');
+  /** A round goes through metal: one of the recordings, never the same twice running, each at a pitch of its own. */
+  private strike(kind: readonly File[], loud: number): void {
+    const now = this.ctx!.currentTime;
+    if (now < this.nextStrike) return;
+    this.nextStrike = now + STRIKE_GAP;
+    const fresh = kind.filter((file) => file !== this.lastStrike);
+    const file = fresh[Math.floor(Math.random() * fresh.length)]!;
+    this.lastStrike = file;
+    const source = this.play(file, this.strikes, loud * (0.85 + 0.3 * Math.random()));
+    if (source) source.playbackRate.value = 0.9 + 0.22 * Math.random();
   }
 
   private boom(loud: number, wait: number): void {

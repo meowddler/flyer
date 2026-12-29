@@ -1,4 +1,3 @@
-import { indicatedAirspeed } from '../sim/atmosphere';
 import type { FlightState } from '../sim/flight';
 import { rotate, rotateInverse, vec3, type Vec3 } from '../sim/math';
 
@@ -70,7 +69,7 @@ export function readInstruments(
   const heading = Math.atan2(forward.x, -forward.z);
   return {
     time: flight.time,
-    knots: indicatedAirspeed(flight.airspeed, position.y) * 1.943844,
+    knots: flight.airspeed * 1.943844,
     mach: flight.mach,
     feet: Math.max(0, position.y - parkedHeight) * 3.28084,
     feetPerMinute: flight.velocity.y * 196.85,

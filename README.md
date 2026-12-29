@@ -35,7 +35,7 @@ It leaves you alone on the ground and for the first seconds in the air. Shooting
 | Q / E | Rudder left / right. Steers the nose wheel on the ground |
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
-| Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Ten hits bring the enemy down |
+| Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Every jet has the same gun: 1,500 rounds, 75 a second. About half a second of hits brings the enemy down |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |

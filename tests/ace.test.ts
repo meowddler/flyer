@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { readSettings } from '../src/input/settings';
 import { Ace, type FightingLevel, type Level } from '../src/sim/ace';
-import { aimPoint, Combat } from '../src/sim/combat';
+import { aimPoint, Combat, GUN } from '../src/sim/combat';
 import { Drone } from '../src/sim/drone';
 import type { FlightState } from '../src/sim/flight';
 import { vec3 } from '../src/sim/math';
@@ -78,7 +78,7 @@ describe('the enemy pilot', () => {
       expect(combat.mood).toBe('practice');
     }
     expect(combat.me.health).toBe(100);
-    expect(combat.foe.ammo).toBe(400);
+    expect(combat.foe.ammo).toBe(GUN.rounds);
   });
 
   it('gives the same fight every time', () => {

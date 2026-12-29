@@ -40,6 +40,20 @@ describe.each(AIRCRAFT.map((spec) => ({ id: spec.id, spec })))('$id', ({ id, spe
     expect(topMach(spec, 0, spec.engine.afterburnerThreshold)).toBeLessThan(1);
   });
 
+  it('keeps its speed in a turn better than the real drag would let it, and flies level just the same', () => {
+    const real = { ...spec, handling: { ...spec.handling, turnDrag: 1 } };
+    const after = (jet: typeof spec): number => {
+      const s = createFlightState(jet, { position: vec3(0, 6000, 0), heading: 0, airspeed: 260, throttle: 1 });
+      for (let i = 0; i < 6 * STEP_RATE; i++) stepFlight(s, idle({ gear: false, throttle: 1, pitch: 1, roll: i < 60 ? 1 : 0 }), jet, STEP);
+      return s.airspeed ** 2 / 2 + GRAVITY * s.position.y;
+    };
+    expect(after(spec)).toBeGreaterThan(after(real) + 2000);
+    expect(sustainedTurn(spec, 1500).rate).toBeGreaterThan(sustainedTurn(real, 1500).rate + 1);
+    // Pulling hard without the afterburner still costs speed.
+    expect(sustainedTurn(spec, 1500, undefined, 0.9).rate).toBeLessThan(instantaneousTurn(spec, 1500).rate - 3);
+    for (const altitude of [0, 12192]) expect(Math.abs(topMach(spec, altitude) - topMach(real, altitude))).toBeLessThan(0.0051);
+  });
+
   it('stalls at a believable speed', () => {
     expect(stallSpeed * KNOTS).toBeGreaterThan(100);
     expect(stallSpeed * KNOTS).toBeLessThan(130);

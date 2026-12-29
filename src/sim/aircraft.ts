@@ -107,6 +107,8 @@ export interface AircraftSpec {
     yawResponse: number;
     /** Equivalent (sea-level) airspeed above which controls have full authority, m/s. */
     fullAuthoritySpeed: number;
+    /** How much of the real extra drag of a turn the jet feels, 0 to 1. Less keeps more speed in a fight. Level flight is not touched. */
+    turnDrag: number;
   };
   /** Where the gun's rounds leave the jet. */
   gunPort: Point;
@@ -315,6 +317,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       rollResponse: num(handling, 'handling.rollResponse', 0.1, 50),
       yawResponse: num(handling, 'handling.yawResponse', 0.1, 50),
       fullAuthoritySpeed: num(handling, 'handling.fullAuthoritySpeed', 10, 1000),
+      turnDrag: num(handling, 'handling.turnDrag', 0, 1),
     },
     gunPort: point(root['gunPort'], 'gunPort'),
     weapons: weapons as string[],

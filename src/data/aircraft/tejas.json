@@ -224,7 +224,8 @@
     "pitchResponse": 8,
     "rollResponse": 8,
     "yawResponse": 5,
-    "fullAuthoritySpeed": 118
+    "fullAuthoritySpeed": 118,
+    "turnDrag": 0.65
   },
   "hudGlass": [
     [-0.0725, -0.077, -0.362],
