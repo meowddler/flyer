@@ -29,6 +29,8 @@ export class Menu {
   private readonly mouse = element<HTMLInputElement>('mouse-stick');
   private readonly sensitivity = element<HTMLInputElement>('sensitivity');
   private readonly sensitivityValue = element('sensitivity-value');
+  private readonly volume = element<HTMLInputElement>('volume');
+  private readonly volumeValue = element('volume-value');
   private readonly invert = element<HTMLInputElement>('invert-y');
   private readonly places = [...document.querySelectorAll<HTMLInputElement>('input[name="start-from"]')];
   private readonly times = [...document.querySelectorAll<HTMLInputElement>('input[name="day-time"]')];
@@ -48,13 +50,15 @@ export class Menu {
       settings.mouseStick = this.mouse.checked;
       settings.mouseSensitivity = Number(this.sensitivity.value);
       settings.invertY = this.invert.checked;
+      if (Number(this.volume.value) !== settings.volume) settings.muted = false;
+      settings.volume = Number(this.volume.value);
       settings.start = this.places.find((p) => p.checked)?.value === 'air' ? 'air' : 'runway';
       settings.time = DAY_TIMES[this.times.findIndex((t) => t.checked)] ?? settings.time;
       settings.enemy = LEVELS.find((l) => l === this.enemies.find((e) => e.checked)?.value) ?? settings.enemy;
       this.refresh();
       on.change();
     };
-    for (const input of [this.mouse, this.sensitivity, this.invert, ...this.places, ...this.times, ...this.enemies]) input.addEventListener('input', changed);
+    for (const input of [this.mouse, this.sensitivity, this.volume, this.invert, ...this.places, ...this.times, ...this.enemies]) input.addEventListener('input', changed);
     // Up and down walk the page. Left and right still work the choices and the slider.
     this.root.addEventListener('keydown', (e) => {
       const items = this.items();
@@ -136,6 +140,8 @@ export class Menu {
     this.mouse.checked = this.settings.mouseStick;
     this.sensitivity.value = String(this.settings.mouseSensitivity);
     this.sensitivityValue.textContent = `${this.settings.mouseSensitivity.toFixed(1)}×`;
+    this.volume.value = String(this.settings.volume);
+    this.volumeValue.textContent = this.settings.muted ? 'off' : `${Math.round(this.settings.volume * 100)}%`;
     this.invert.checked = this.settings.invertY;
   }
 }

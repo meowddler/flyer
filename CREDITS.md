@@ -81,7 +81,25 @@ animated for this game by its owner.
 ### Changes
 
 The game changes the model when it loads it (`src/render/tejas.ts`, `src/render/animated.ts`): wheels cut free so they roll,
-the canopy closed, the gear bays closed with flush panels, the cockpit painted grey with a stick, throttle and working screens added, fixed pieces merged, and an afterburner flame added.
+the canopy closed, the gear bays closed with flush panels, the cockpit painted grey with a stick, throttle and working screens added, fixed pieces merged, an afterburner flame added, and a small gun added under the right air intake.
 From the pilot's seat, the front arch of the canopy is raised clear of the head-up display.
 
 The author does not endorse this game.
+
+## Sounds
+
+All in `public/sounds`. The recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
+required, and it is given with thanks. They were taken from the site's MP3 previews, cut, evened out and made into loops.
+
+- `gun.mp3`, `gun-end.mp3`: "M61A2 Minigun" by Seidhepriest, https://freesound.org/s/611449/. Laid over itself to double its rate of fire, with a deep
+  pulse made in code underneath.
+- `engine.mp3`: "F16 fighter jet start up" by ikbenraar, https://freesound.org/s/322178/
+- `engine-big.mp3`: "Idle F-22 Jet Plane" by qubodup, https://freesound.org/s/187734/, from a video by a US Government agency
+- `howl.mp3`: "Su-57 Howl" by FighterJet_Lover, https://freesound.org/s/682533/
+- `gear.mp3`: "Landing Gear" by 77Pacer, https://freesound.org/s/425273/
+- `burner.mp3`: "Afterburner sound" (an F-4 Phantom) by StoneyJ, https://freesound.org/s/104883/
+- `cabin.mp3`: "G10-07-Constant Jet Noise - Interior" by craigsmith, https://freesound.org/s/437922/
+- `voice-*.mp3`: computer speech made for this game with Piper and its voice "kristin", trained on public domain LibriVox recordings:
+  https://huggingface.co/rhasspy/piper-voices. Not a recording of any aircraft's warning system.
+
+Every other sound is made in code (`src/audio/sound.ts`).

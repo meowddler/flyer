@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { HOME_BASE } from '../src/data/airfields';
 import { aimPoint, Combat, GUN } from '../src/sim/combat';
-import { copyVec, DEG, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
+import { copyVec, DEG, rotate, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
 import { Simulation, STEP } from '../src/sim/simulation';
 import { idle } from './pilot';
 
@@ -60,6 +60,27 @@ describe('the gun', () => {
     player.respawn();
     combat.step(false);
     expect(combat.me.ammo).toBe(GUN.rounds);
+  });
+
+  it('fires out of its own opening, on the right side of the jet, however the jet flies', () => {
+    const place = Object.fromEntries(AIRCRAFT.map(({ id, gunPort }) => [id, gunPort]));
+    // On top of the nose; beside the cockpit; beside the right intake; under the right intake.
+    expect(place['fa-18e']![0]).toBe(0);
+    for (const id of ['su-30mki', 'rafale', 'tejas']) expect(place[id]![0]).toBeGreaterThan(0.4);
+    for (const spec of AIRCRAFT) {
+      const player = new Simulation(spec, { position: vec3(0, 1500, 0), heading: 1, airspeed: 200, throttle: 0.7 }, HOME_BASE);
+      const combat = new Combat(player, spec);
+      setFromHeadingPitchRoll(player.flight.orientation, 1, 0.3, 0.8);
+      combat.step(true);
+      const { position, velocity, way, age } = combat.rounds.find((r) => r.live)!;
+      const { flight } = player;
+      // Back along its way, as the jet sees it.
+      const from = vec3();
+      for (const k of ['x', 'y', 'z'] as const) from[k] = position[k] - flight.position[k] - way[k] * GUN.speed * age;
+      const port = rotate(vec3(), flight.orientation, vec3(...spec.gunPort));
+      expect(Math.hypot(from.x - port.x, from.y - port.y, from.z - port.z)).toBeLessThan(0.05);
+      expect(Math.hypot(velocity.x, velocity.y, velocity.z)).toBeGreaterThan(GUN.speed);
+    }
   });
 
   it('brings the jet down in ten hits when the nose is on the circle', () => {

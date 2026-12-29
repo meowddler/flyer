@@ -1,4 +1,4 @@
-import type { Object3D } from 'three';
+import { CylinderGeometry, Group, Mesh, MeshStandardMaterial, type Object3D, SphereGeometry } from 'three';
 import type { Point } from '../sim/aircraft';
 import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel } from './models';
@@ -55,4 +55,25 @@ const TEJAS: JetSpec = {
   nozzles: { names: ['Nozzle'], face: 0.38, flame: 0.3, length: 5 },
 };
 
-export const rigTejas = (scene: Object3D, wheels: readonly Point[]): JetModel => rigAnimated(TEJAS, scene, wheels);
+/** The twin-barrelled gun under the right air intake, in its bulge. The file has none. Its mouth is `gunPort` in the aircraft's file. */
+function createGun(): Group {
+  const gun = new Group();
+  const bulge = new Mesh(new SphereGeometry(1, 20, 12), new MeshStandardMaterial({ color: 0x4b4a35, roughness: 0.75 }));
+  bulge.scale.set(0.15, 0.15, 0.95);
+  bulge.position.set(0.5, -0.86, -1.3);
+  gun.add(bulge);
+  const steel = new MeshStandardMaterial({ color: 0x24262a, roughness: 0.5, metalness: 0.4 });
+  for (const side of [-1, 1]) {
+    const barrel = new Mesh(new CylinderGeometry(0.024, 0.024, 0.7, 10), steel);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0.5 + side * 0.032, -0.95, -2);
+    gun.add(barrel);
+  }
+  return gun;
+}
+
+export function rigTejas(scene: Object3D, wheels: readonly Point[]): JetModel {
+  const jet = rigAnimated(TEJAS, scene, wheels);
+  jet.root.add(createGun());
+  return jet;
+}

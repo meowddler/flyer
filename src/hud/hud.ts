@@ -100,6 +100,16 @@ export function wingWarning({ alpha, stalled }: Pick<FlightState, 'alpha' | 'sta
   return onGlass && alpha * DEG > relaxedAlphaDeg + 1 ? 'HIGH AOA' : null;
 }
 
+/** What to shout about the ground, if anything. */
+export function groundWarning(flight: Pick<FlightState, 'position' | 'velocity' | 'airspeed' | 'gear' | 'onGround' | 'crashed'>, { parkedHeight, maxSinkRate, gearDown }: Pick<HudFrame, 'parkedHeight' | 'maxSinkRate' | 'gearDown'>): 'GEAR UP' | 'PULL UP' | null {
+  if (flight.crashed) return null;
+  const height = flight.position.y - parkedHeight;
+  if (!gearDown && height < 250 && flight.airspeed < 110 && flight.velocity.y < -1) return 'GEAR UP';
+  // A normal approach also meets the ground in seconds, so with the wheels down only a hard one warns.
+  const tooFast = flight.gear < 1 || flight.velocity.y < -maxSinkRate * 1.5;
+  return !flight.onGround && tooFast && timeToGround(height, flight.velocity.y) < 4 ? 'PULL UP' : null;
+}
+
 /** Whether something that flashes is lit now. */
 const lit = ({ flight, paused }: Pick<HudFrame, 'flight' | 'paused'>): boolean => paused || flight.time % 0.4 < 0.27;
 
@@ -551,14 +561,8 @@ export class Hud {
       return;
     }
     const blink = lit(frame);
-    const height = flight.position.y - frame.parkedHeight;
-    // A normal approach also meets the ground in seconds, so with the wheels down only a hard one warns.
-    const tooFast = flight.gear < 1 || flight.velocity.y < -frame.maxSinkRate * 1.5;
-    const lowAndSlow = height < 250 && flight.airspeed < 110 && flight.velocity.y < -1;
-    if (blink && !frame.gearDown && lowAndSlow) this.text('GEAR UP', cx, cy - 150 * s, 30, 'center', RED);
-    else if (blink && !flight.onGround && tooFast && timeToGround(height, flight.velocity.y) < 4) {
-      this.text('PULL UP', cx, cy - 150 * s, 30, 'center', RED);
-    }
+    const ground = groundWarning(flight, frame);
+    if (blink && ground) this.text(ground, cx, cy - 150 * s, 30, 'center', RED);
     if (frame.gearNote) this.text(frame.gearNote, cx, cy - 116 * s, 15, 'center', AMBER);
     const landing = flight.touchdown;
     if (landing && flight.time - landing.time < 7) {

@@ -46,6 +46,7 @@ It leaves you alone on the ground and for the first seconds in the air. Shooting
 | V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with working screens and dials, and a stick that follows your controls |
 | Backspace | Start again |
 | H | Show / hide the controls list |
+| N | Sound on / off. The volume is in Settings |
 | P or Esc | Pause and settings (start place, time of day, mouse sensitivity, invert Y, keys) |
 | F3 | Frame rate |
 

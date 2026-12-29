@@ -5,7 +5,8 @@ import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
-import { Hud, type HudFrame, KNOTS } from './hud/hud';
+import { Sound } from './audio/sound';
+import { groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
 import { KeySettings } from './hud/key-settings';
 import { element, Menu } from './hud/menu';
 import { onEscape } from './hud/pages';
@@ -87,6 +88,10 @@ function startGame(): void {
   /** What the cockpit's screens can show: the runway, and the enemy while there is one. */
   const strip: Contact = { kind: 'runway', position: landmark, heading: 0, length: runway.maxZ - runway.minZ };
   const contacts: Contact[] = [strip];
+  const sound = new Sound();
+  const setVolume = (): void => sound.setVolume(settings.muted ? 0 : settings.volume);
+  setVolume();
+  let soundNote = -Infinity;
   let tracking: 'enemy' | 'runway' | null = null;
   /** The gun and the enemy. There is none until that jet has loaded. */
   let combat: Combat | null = null;
@@ -117,6 +122,7 @@ function startGame(): void {
   const resume = (): void => {
     paused = false;
     started = true;
+    sound.wake();
     menu.hide();
     input.setActive(true);
     // The player went to another window while the jet was loading or the screen was changing.
@@ -376,6 +382,12 @@ function startGame(): void {
       controlsList.show(settings.showControls);
       saveSettings(settings);
     },
+    sound: () => {
+      settings.muted = !settings.muted;
+      soundNote = simulation.flight.time;
+      setVolume();
+      saveSettings(settings);
+    },
     stats: () => { showStats = !showStats; },
     pause: () => {
       const step = onEscape({ opening: opening !== null || fading, choosing: chooser.open, page: menu.page, started });
@@ -403,6 +415,7 @@ function startGame(): void {
     retry: () => void pick((wanted ?? spec).id),
     change: () => {
       setTime();
+      setVolume();
       combat?.setLevel(settings.enemy);
       saveSettings(settings);
     },
@@ -455,11 +468,15 @@ function startGame(): void {
     };
   };
 
+  /** Where a jet's gun opens, as the jet is drawn. */
+  const muzzleOf = ({ gunPort }: AircraftSpec, at: Vector3, facing: Quaternion): Vector3 => new Vector3(...gunPort).applyQuaternion(facing).add(at);
+
   renderer.setAnimationLoop((now: number) => {
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
     smoothedFrame += (elapsed - smoothedFrame) * 0.05;
     const dt = paused ? 0 : Math.min(elapsed, 0.1);
+    if (paused) sound.hush();
 
     if (!paused) {
       // A new flight must not begin with the last one's throttle and gear.
@@ -515,6 +532,7 @@ function startGame(): void {
       rig.snap(orientation);
     }
 
+    const events = combat?.events.splice(0) ?? [];
     const foe = combat && rival && combat.enemy.flight;
     if (combat && rival && foe) {
       const { enemy } = combat;
@@ -532,8 +550,11 @@ function startGame(): void {
       const nose = new Vector3(0, 0, -1).applyQuaternion(root.quaternion);
       contacts.length = 1;
       if (!foe.crashed) contacts.push({ kind: 'enemy', position: rivalPosition, heading: Math.atan2(nose.x, -nose.z) });
-      effects.update(combat, (1 - t) * STEP, dt, [
+      effects.update(combat, events, (1 - t) * STEP, dt, [
         ...(!foe.crashed && combat.foe.health <= 50 ? [rivalPosition] : []), ...(!flight.crashed && combat.me.health <= 50 ? [position] : []),
+      ], [
+        { position: muzzleOf(spec, position, orientation), facing: orientation, sinceShot: flight.crashed ? Infinity : combat.me.sinceShot },
+        { position: muzzleOf(enemy.spec, rivalPosition, root.quaternion), facing: root.quaternion, sinceShot: foe.crashed ? Infinity : combat.foe.sinceShot },
       ], rig.camera.quaternion);
     } else contacts.length = 1;
     const target = tracking === 'runway' ? landmark : tracking === 'enemy' && foe ? rivalPosition : null;
@@ -548,6 +569,14 @@ function startGame(): void {
     }, { yaw: look.yaw, pitch: look.pitch, zoom: look.zoom, behind: input.lookBehind, target }, dt);
     environment.update(rig.camera.position);
     const seated = rig.mode === 'cockpit';
+    if (!paused) {
+      sound.update({
+        jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, sinceHurt: combat?.me.sinceHurt ?? Infinity,
+        sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false,
+        enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
+        ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),
+      });
+    }
     const body = seated ? jet.cockpit.view : jet.root;
     const place = seated ? seatScene : scene;
     if (body !== jet.root) jet.root.removeFromParent();
@@ -595,7 +624,7 @@ function startGame(): void {
       maxSinkRate: spec.gear.maxSinkRate,
       gearDown: controls.gear,
       wheelsBraked: wheelsBraked(flight, controls),
-      gearNote: flight.time - gearNote.at < 2.5 ? gearNote.text : null,
+      gearNote: Math.abs(flight.time - soundNote) < 1.5 ? (settings.muted ? 'SOUND OFF' : 'SOUND ON') : flight.time - gearNote.at < 2.5 ? gearNote.text : null,
       withJet: rig.mode !== 'flyby',
       glass: seated && jet.cockpit.panel ? spec.hudGlass : null,
       paused,
@@ -614,7 +643,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, apron, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, apron, sound, renderer, rig, input, settings, scene },
     });
   }
 }

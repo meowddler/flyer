@@ -4,7 +4,7 @@
  */
 export type Action =
   | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'mouseSteer'
-  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'stats';
+  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
 
 /** One or two codes for each action. */
 export type Bindings = Record<Action, readonly string[]>;
@@ -31,6 +31,7 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'respawn', label: 'Start again', keys: ['Backspace'] },
   { id: 'pause', label: 'Pause (Esc always works too)', keys: ['KeyP'] },
   { id: 'controls', label: 'Show or hide the controls list', keys: ['KeyH'] },
+  { id: 'sound', label: 'Sound on, off', keys: ['KeyN'] },
   { id: 'stats', label: 'Frame rate', keys: ['F3'] },
 ];
 
@@ -73,15 +74,20 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
   return next;
 }
 
+/** Actions that came after players had saved their keys, and what they take when their usual key has another job. */
+const ADDED: readonly Action[] = ['fire', 'sound'];
+const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
+
 /** Check saved bindings. Anything unusable brings back the defaults, all together so that no key ends up doing two jobs. */
 export function readBindings(saved: unknown): Bindings {
   if (typeof saved !== 'object' || saved === null) return defaultBindings();
   const from = saved as Record<string, unknown>;
   const seen = new Set<string>();
+  const taken = new Set(Object.values(from).flat());
   const result = defaultBindings() as Record<Action, readonly string[]>;
   for (const { id, keys } of ACTIONS) {
     // Saved before this action existed.
-    const codes = from[id] ?? keys;
+    const codes = from[id] ?? keys.map((key) => !ADDED.includes(id) ? key : [key, ...SPARE].find((k) => !taken.has(k) && !seen.has(k)) ?? key);
     if (!Array.isArray(codes) || codes.length !== keys.length) return defaultBindings();
     for (const code of codes) {
       if (typeof code !== 'string' || refusal(code) !== null || seen.has(code)) return defaultBindings();

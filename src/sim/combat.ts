@@ -47,6 +47,8 @@ export interface Round {
   age: number;
   position: Vec3;
   velocity: Vec3;
+  /** Which way it leaves the jet that fired it, as seen from that jet. */
+  way: Vec3;
 }
 
 export interface CombatEvent {
@@ -69,7 +71,7 @@ export interface Fighter {
 
 /** The player, one opponent and what their rounds do. Runs in fixed steps, like the flight. */
 export class Combat {
-  readonly rounds: Round[] = Array.from({ length: MOST_ROUNDS }, () => ({ live: false, hostile: false, age: 0, position: vec3(), velocity: vec3() }));
+  readonly rounds: Round[] = Array.from({ length: MOST_ROUNDS }, () => ({ live: false, hostile: false, age: 0, position: vec3(), velocity: vec3(), way: vec3() }));
   /** What has happened since the list was last emptied, for the effects. Old news is dropped. */
   readonly events: CombatEvent[] = [];
   readonly me: Fighter;
@@ -193,7 +195,10 @@ export class Combat {
     if (!round) return;
     const [x, y, z] = spec.gunPort;
     addScaled(copyVec(round.position, flight.position), rotate(vec3(), flight.orientation, vec3(x, y, z)), 1);
+    // It flies for the whole of this step, in which the jet has already moved.
+    addScaled(round.position, flight.velocity, -STEP);
     const way = normalize(rotate(vec3(), flight.orientation, vec3(-x, -y, -GUN.meet - z)));
+    copyVec(round.way, way);
     addScaled(copyVec(round.velocity, flight.velocity), way, GUN.speed);
     round.age = 0;
     round.live = true;

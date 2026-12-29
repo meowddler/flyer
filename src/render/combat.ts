@@ -2,13 +2,20 @@ import {
   AdditiveBlending, BoxGeometry, CanvasTexture, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion,
   type Scene, Vector3,
 } from 'three';
-import type { Combat } from '../sim/combat';
+import { type Combat, type CombatEvent, GUN } from '../sim/combat';
 import type { Vec3 } from '../sim/math';
 
 const PUFFS = 160;
+/** Glows at the guns: two for each of two jets. */
+const FLASHES = 4;
+/** How long a flash lasts after a round, s. */
+const FLASH_TIME = 0.06;
 /** Length of the streak a round leaves, m. */
 const STREAK = 16;
 const AHEAD = new Vector3(0, 0, -1);
+
+/** A gun, as it is drawn in this frame. */
+export interface Muzzle { position: Vector3; facing: Quaternion; sinceShot: number }
 
 interface Puff { age: number; life: number; size: number; glows: boolean; position: Vector3; velocity: Vector3 }
 
@@ -46,7 +53,7 @@ export class CombatEffects {
     const glow = (color: Color, map: CanvasTexture | null = null): MeshBasicMaterial => new MeshBasicMaterial({ color, map, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
     this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 1, 1)), rounds);
     this.smoke = new InstancedMesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ color: 0x55514d, map: soft, transparent: true, opacity: 0.6, depthWrite: false }), PUFFS);
-    this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS);
+    this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS + FLASHES);
     for (const mesh of [this.streaks, this.smoke, this.fire]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       // They are all over the sky, so one box round them means nothing.
@@ -62,8 +69,8 @@ export class CombatEffects {
   }
 
   /** `late` is how far this frame lags the latest step, s. `smoking` is where damaged jets trail smoke. */
-  update(combat: Combat, late: number, dt: number, smoking: readonly Vector3[], camera: Quaternion): void {
-    for (const { kind, position } of combat.events.splice(0)) {
+  update(combat: Combat, events: readonly CombatEvent[], late: number, dt: number, smoking: readonly Vector3[], muzzles: readonly Muzzle[], camera: Quaternion): void {
+    for (const { kind, position } of events) {
       if (kind === 'down') this.explode(position);
       else for (let i = 0; i < 4; i++) this.puff(position, 0.35, kind === 'hit' ? 1.6 : 1, kind === 'hit', 14, i);
     }
@@ -73,13 +80,14 @@ export class CombatEffects {
       for (const place of smoking) this.puff(place, 1.4, 2.2, false, 2, this.next);
     }
     let count = 0;
-    for (const { live, hostile, position, velocity } of combat.rounds) {
-      if (!live) continue;
-      this.way.copy(velocity);
-      this.at.copy(position).addScaledVector(this.way, -late);
-      this.turn.setFromUnitVectors(AHEAD, this.way.normalize());
+    for (const { live, hostile, age, position, velocity, way } of combat.rounds) {
+      // The streak grows out of the gun: it never reaches back past it, into the jet.
+      const long = Math.min(STREAK, (age - late) * GUN.speed);
+      if (!live || long <= 0) continue;
+      this.at.copy(position).addScaledVector(this.way.copy(velocity), -late).addScaledVector(this.way.copy(way), -long / 2);
+      this.turn.setFromUnitVectors(AHEAD, this.way);
       this.streaks.setColorAt(count, hostile ? this.theirs : this.ours);
-      this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.setScalar(1)));
+      this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(1, 1, long / STREAK)));
     }
     this.streaks.count = count;
     for (const { instanceColor } of [this.streaks, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
@@ -97,6 +105,16 @@ export class CombatEffects {
         this.fire.setColorAt(bright, this.heat.setRGB(1 - t * t, 0.55 * (1 - t) ** 1.5, 0.18 * (1 - t) ** 3));
         this.fire.setMatrixAt(bright++, this.matrix);
       } else this.smoke.setMatrixAt(dark++, this.matrix);
+    }
+    for (const { position, facing, sinceShot } of muzzles) {
+      if (sinceShot > FLASH_TIME) continue;
+      // It flickers with every round.
+      const strength = 1 - 0.6 * sinceShot / FLASH_TIME;
+      for (const [ahead, size] of [[0.15, 0.32], [0.75, 0.2]] as const) {
+        this.at.copy(AHEAD).applyQuaternion(facing).multiplyScalar(ahead).add(position);
+        this.fire.setColorAt(bright, this.heat.setRGB(strength, 0.7 * strength, 0.3 * strength));
+        this.fire.setMatrixAt(bright++, this.matrix.compose(this.at, camera, this.size.setScalar(size * strength)));
+      }
     }
     this.smoke.count = dark;
     this.fire.count = bright;

@@ -20,6 +20,7 @@ const ROWS: readonly (readonly [actions: readonly Action[], text: string])[] = [
   [['respawn'], 'Start again'],
   [['pause'], 'Pause and settings (or Esc)'],
   [['controls'], 'Show or hide this list'],
+  [['sound'], 'Sound on, off'],
   [['stats'], 'Frame rate'],
 ];
 
