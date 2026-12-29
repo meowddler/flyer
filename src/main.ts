@@ -12,7 +12,7 @@ import { element, Menu } from './hud/menu';
 import { onEscape } from './hud/pages';
 import { keyName } from './input/bindings';
 import { type Command, InputController } from './input/controller';
-import { loadSettings, saveSettings } from './input/settings';
+import { loadSettings, type Mode, saveSettings } from './input/settings';
 import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
@@ -210,7 +210,7 @@ function startGame(): void {
     if (chooser.open) apron.show(next.model.root, parkedHeight(next.spec));
     else {
       setScene();
-      void readyRival(next.spec);
+      if (settings.mode !== 'free') void readyRival(next.spec);
     }
     if (next.whole) {
       chooser.ready();
@@ -315,13 +315,24 @@ function startGame(): void {
     rivalLoad = mine;
     return mine.done = load();
   };
-  /** Bring in the enemy. The player never waits for it. */
+  /** Bring in the enemy, unless this is a free flight. The player never waits for it. */
   const meetRival = async (): Promise<void> => {
+    if (settings.mode === 'free') return;
     const own = simulation;
     await readyRival(spec);
-    // The player has gone back to the main screen meanwhile, or flies another jet.
-    if (simulation !== own || !flown || !rival || rival.spec === spec) return;
+    // The player has gone back to the main screen meanwhile, flies another jet or has changed the mode, or this was asked for twice.
+    if (simulation !== own || !flown || !rival || rival.spec === spec || combat || modeNow() === 'free') return;
     combat = new Combat(simulation, rival.spec, settings.enemy);
+  };
+  const modeNow = (): Mode => settings.mode;
+  /** The player has picked a mode, on the main screen or in the middle of a flight. */
+  const setMode = (): void => {
+    if (settings.mode === 'free') {
+      if (combat) endCombat();
+      if (tracking === 'enemy') tracking = null;
+    } else if (flown) {
+      if (!combat) void meetRival();
+    } else if (shown) void readyRival(shown.spec);
   };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet): void => {
@@ -475,6 +486,7 @@ function startGame(): void {
       moveScene();
       setTime();
       setVolume();
+      setMode();
       combat?.setLevel(settings.enemy);
       saveSettings(settings);
     },

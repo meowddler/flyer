@@ -1,5 +1,5 @@
 import { LEVELS } from '../sim/ace';
-import { DAY_TIMES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
+import { DAY_TIMES, MODES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
 import { stepTo } from './pages';
 
 export interface MenuActions {
@@ -34,6 +34,7 @@ export class Menu {
   private readonly invert = element<HTMLInputElement>('invert-y');
   private readonly places = [...document.querySelectorAll<HTMLInputElement>('input[name="start-from"]')];
   private readonly times = [...document.querySelectorAll<HTMLInputElement>('input[name="day-time"]')];
+  private readonly modes = [...document.querySelectorAll<HTMLInputElement>('input[name="mode"]')];
   private readonly enemies = [...document.querySelectorAll<HTMLInputElement>('input[name="enemy"]')];
 
   constructor(private readonly settings: Settings, on: MenuActions) {
@@ -54,11 +55,12 @@ export class Menu {
       settings.volume = Number(this.volume.value);
       settings.start = this.places.find((p) => p.checked)?.value === 'air' ? 'air' : 'runway';
       settings.time = DAY_TIMES[this.times.findIndex((t) => t.checked)] ?? settings.time;
+      settings.mode = MODES.find((m) => m === this.modes.find((e) => e.checked)?.value) ?? settings.mode;
       settings.enemy = LEVELS.find((l) => l === this.enemies.find((e) => e.checked)?.value) ?? settings.enemy;
       this.refresh();
       on.change();
     };
-    for (const input of [this.mouse, this.sensitivity, this.volume, this.invert, ...this.places, ...this.times, ...this.enemies]) input.addEventListener('input', changed);
+    for (const input of [this.mouse, this.sensitivity, this.volume, this.invert, ...this.places, ...this.times, ...this.modes, ...this.enemies]) input.addEventListener('input', changed);
     // Up and down walk the page. Left and right still work the choices and the slider.
     this.root.addEventListener('keydown', (e) => {
       const items = this.items();
@@ -136,6 +138,9 @@ export class Menu {
   private refresh(): void {
     for (const place of this.places) place.checked = place.value === this.settings.start;
     for (const time of this.times) time.checked = time.value === this.settings.time;
+    for (const mode of this.modes) mode.checked = mode.value === this.settings.mode;
+    element('enemy').hidden = this.settings.mode === 'free';
+    element('no-enemy').hidden = this.settings.mode !== 'free';
     for (const enemy of this.enemies) enemy.checked = enemy.value === this.settings.enemy;
     this.mouse.checked = this.settings.mouseStick;
     this.sensitivity.value = String(this.settings.mouseSensitivity);

@@ -93,5 +93,8 @@ describe('the enemy pilot', () => {
     expect(readSettings(null).enemy).toBe('easy');
     expect(readSettings('{"enemy":"hard"}').enemy).toBe('hard');
     expect(readSettings('{"enemy":"cheat"}').enemy).toBe('easy');
+    expect(readSettings('{"enemy":"hard"}').mode).toBe('practice');
+    expect(readSettings('{"mode":"free","enemy":"hard"}')).toMatchObject({ mode: 'free', enemy: 'hard' });
+    expect(readSettings('{"mode":"war"}').mode).toBe('practice');
   });
 });

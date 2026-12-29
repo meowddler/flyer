@@ -23,6 +23,15 @@ describe('the sound mix', () => {
     expect([engine, wind, burner]).toEqual([0, 0, 0]);
   });
 
+  it('rattles as soon as the jet shakes, more the harder it does, and not from the speed brake', () => {
+    const [calm, some, most] = [0, 0.3, 1].map((shaking) => mixOf({ ...jet, speedBrake: 1 }, shaking));
+    expect(calm!.rattle).toBe(0);
+    expect(some!.rattle).toBeGreaterThan(0.4);
+    expect(most!.rattle).toBe(1);
+    expect(most!.rattlePitch).toBeGreaterThan(some!.rattlePitch);
+    expect(mixOf({ ...jet, crashed: true }, 1).rattle).toBe(0);
+  });
+
   it('fades with distance, and comes a little late', () => {
     expect(loudnessAt(0)).toBe(1);
     expect(loudnessAt(500)).toBeLessThan(0.2);

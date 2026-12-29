@@ -29,7 +29,8 @@ Feel is believable but forgiving, not a strict simulator.
   not in the menu, by the user's choice.
 - The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`). Behind them the chosen jet stands on
   the runway or, for a start in the air, circles the airbase (`src/render/patrol.ts`): `src/render/title.ts` holds the drifting camera and its swing into
-  the flight, which starts exactly where the jet is by then. The enemy's jet loads behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded. Add Missions and Multiplayer only when they work.
+  the flight, which starts exactly where the jet is by then. The enemy's jet loads behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded. The modes stand above Fly: Free flight (no enemy, no gun) and Practice
+  (Harmless, Easy, Medium, Hard; `practice` and `normal` in the code), and can be changed in a paused flight. Add Missions and Multiplayer there only when they work.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
   Ace Combat; short words appear only while something is out or changing. STALL flashes in the middle, above the jet; HIGH AOA is
@@ -78,6 +79,7 @@ Feel is believable but forgiving, not a strict simulator.
    Tejas under the right intake, where `tejas.ts` adds the gun); streaks grow out of it and never reach back into the jet. Each jet has its own engines in `src/audio/engines.ts`, deeper for bigger ones: Tejas, Rafale, F/A-18E, Su-30.
    A new jet needs an entry there (a test checks). Hits are bullets going through metal, never electronic sounds, by the user's choice: `hull-*` in the
    player's own jet, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
+   The jet rattles like loose metal (`rattle`) while it shakes at a high angle of attack, by the user's choice.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

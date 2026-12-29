@@ -21,9 +21,16 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | `npm run typecheck` | Type check, including the simulation without browser types |
 | `npm run build` | Production build in `dist/` |
 
+## Modes
+
+Chosen on the main screen, or in the pause menu during a flight:
+
+- **Free flight**: no enemy and no gun, just flying.
+- **Practice**: one enemy, on the level you choose.
+
 ## The enemy
 
-Chosen on the main screen: **Practice** only flies and turns, **Easy**, **Normal** and **Hard** fight back. It has the same controls and limits as you.
+**Harmless** only flies and turns, **Easy**, **Medium** and **Hard** fight back. It has the same controls and limits as you.
 It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun.
 
 ## Controls

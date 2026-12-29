@@ -12,13 +12,16 @@ export interface Mix {
   windPitch: number;
   /** Shaking near the stall, and the brake standing in the air. */
   buffet: number;
+  /** Loose metal in the shaking jet, and how fast its recording runs. */
+  rattle: number;
+  rattlePitch: number;
   /** Wheels on the ground, and moving gear. */
   rolling: number;
   gear: number;
 }
 
 export function mixOf(f: Pick<FlightState, 'power' | 'afterburner' | 'airspeed' | 'speedBrake' | 'onGround' | 'gear' | 'crashed'>, shaking: number): Mix {
-  if (f.crashed) return { engine: 0, enginePitch: 0.8, burner: 0, wind: 0, windPitch: 400, buffet: 0, rolling: 0, gear: 0 };
+  if (f.crashed) return { engine: 0, enginePitch: 0.8, burner: 0, wind: 0, windPitch: 400, buffet: 0, rattle: 0, rattlePitch: 1, rolling: 0, gear: 0 };
   const speed = clamp(f.airspeed / 340, 0, 1.2);
   return {
     engine: 0.4 + 0.6 * f.power,
@@ -27,6 +30,9 @@ export function mixOf(f: Pick<FlightState, 'power' | 'afterburner' | 'airspeed' 
     wind: clamp(speed ** 2, 0, 1),
     windPitch: 350 + 1100 * speed,
     buffet: clamp(shaking * 0.8 + f.speedBrake * Math.min(1, speed) * 0.6, 0, 1),
+    // Heard as soon as the shaking can be seen.
+    rattle: Math.sqrt(clamp(shaking, 0, 1)),
+    rattlePitch: 0.9 + 0.25 * clamp(shaking, 0, 1),
     rolling: f.onGround ? clamp(f.airspeed / 80, 0, 1) : 0,
     gear: f.gear > 0 && f.gear < 1 ? 1 : 0,
   };

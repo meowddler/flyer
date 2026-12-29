@@ -12,6 +12,8 @@ export interface Settings {
   muted: boolean;
   start: StartPlace;
   time: DayTime;
+  /** With an enemy or without. */
+  mode: Mode;
   /** How the enemy fights. */
   enemy: Level;
   /** Id of the chosen aircraft. Empty means the first. */
@@ -21,13 +23,15 @@ export interface Settings {
   keys: Bindings;
 }
 
+export const MODES = ['free', 'practice'] as const;
+export type Mode = (typeof MODES)[number];
 export type StartPlace = 'runway' | 'air';
 export const DAY_TIMES = ['morning', 'afternoon', 'evening'] as const;
 export type DayTime = (typeof DAY_TIMES)[number];
 
 export const SENSITIVITY_RANGE = { min: 0.2, max: 3 } as const;
 const KEY = 'flyer.settings';
-const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, volume: 0.7, muted: false, start: 'runway', time: 'evening', enemy: 'easy', jet: '', showControls: true };
+const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, volume: 0.7, muted: false, start: 'runway', time: 'evening', mode: 'practice', enemy: 'easy', jet: '', showControls: true };
 
 /** Merge saved JSON over the defaults, ignoring anything malformed. */
 export function readSettings(json: string | null): Settings {
@@ -50,6 +54,7 @@ export function readSettings(json: string | null): Settings {
     jet: typeof saved.jet === 'string' ? saved.jet : DEFAULTS.jet,
     start: saved.start === 'air' || saved.start === 'runway' ? saved.start : DEFAULTS.start,
     time: DAY_TIMES.find((t) => t === saved.time) ?? DEFAULTS.time,
+    mode: MODES.find((m) => m === saved.mode) ?? DEFAULTS.mode,
     enemy: LEVELS.find((l) => l === saved.enemy) ?? DEFAULTS.enemy,
     showControls: typeof saved.showControls === 'boolean' ? saved.showControls : DEFAULTS.showControls,
     keys: readBindings(saved.keys),

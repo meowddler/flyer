@@ -21,23 +21,28 @@
           <p id="menu-status" role="status"></p>
           <button id="menu-retry" type="button" class="quiet" hidden>Try again</button>
         </div>
+        <div id="mode" class="choice" role="radiogroup" aria-label="Mode">
+          <label><input type="radio" name="mode" value="free" /><span>Free flight</span></label>
+          <label><input type="radio" name="mode" value="practice" /><span>Practice</span></label>
+        </div>
         <button id="start" type="button" class="item">Fly</button>
         <button id="restart" type="button" class="item" hidden>Restart</button>
-        <div id="start-from" class="choice" role="radiogroup" aria-label="Start from">
+        <div id="start-from" class="choice" data-name="Start" role="radiogroup" aria-label="Start from">
           <label><input type="radio" name="start-from" value="runway" /><span>Runway</span></label>
           <label><input type="radio" name="start-from" value="air" /><span>In the air</span></label>
         </div>
-        <div id="day-time" class="choice" role="radiogroup" aria-label="Time of day">
+        <div id="day-time" class="choice" data-name="Time" role="radiogroup" aria-label="Time of day">
           <label><input type="radio" name="day-time" value="morning" /><span>Morning</span></label>
           <label><input type="radio" name="day-time" value="afternoon" /><span>Afternoon</span></label>
           <label><input type="radio" name="day-time" value="evening" /><span>Evening</span></label>
         </div>
-        <div id="enemy" class="choice" role="radiogroup" aria-label="Enemy">
-          <label><input type="radio" name="enemy" value="practice" /><span>Practice</span></label>
+        <div id="enemy" class="choice" data-name="Enemy" role="radiogroup" aria-label="Enemy">
+          <label><input type="radio" name="enemy" value="practice" /><span>Harmless</span></label>
           <label><input type="radio" name="enemy" value="easy" /><span>Easy</span></label>
-          <label><input type="radio" name="enemy" value="normal" /><span>Normal</span></label>
+          <label><input type="radio" name="enemy" value="normal" /><span>Medium</span></label>
           <label><input type="radio" name="enemy" value="hard" /><span>Hard</span></label>
         </div>
+        <p id="no-enemy" class="choice" data-name="Enemy">None. The sky is yours.</p>
         <button id="change-jet" type="button" class="item">Choose jet</button>
         <button id="open-settings" type="button" class="item">Settings</button>
         <button id="open-keys" type="button" class="item">Controls</button>
