@@ -4,7 +4,8 @@
   "model": "placeholder-delta",
   "mass": 11340,
   "wingArea": 27.87,
-  "groundClearance": 1.6,
+  "wingSpan": 9.96,
+  "inertia": { "pitch": 75674, "yaw": 85552, "roll": 12875 },
   "engine": {
     "machs": [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.6, 2],
     "altitudes": [0, 3048, 6096, 9144, 12192, 15240],
@@ -52,9 +53,38 @@
       [1.6, 0.0275], [2, 0.0265]
     ],
     "sideForceSlope": 1.1,
-    "speedBrakeDrag": 0.06
+    "speedBrakeDrag": [
+      [0, 0.01], [5, 0.059], [10, 0.13], [15, 0.228], [20, 0.243], [25, 0.212],
+      [30, 0.15], [35, 0.11], [40, 0.143], [45, 0.125], [60, 0.065], [90, 0.037]
+    ]
   },
   "speedBrakeTime": 1,
+  "gear": {
+    "travelTime": 4,
+    "drag": 0.022,
+    "wheels": [
+      { "position": [0, -2.476, -3.76], "stiffness": 150000, "damping": 30000, "travel": 0.28 },
+      { "position": [-1.185, -2.55, 0.24], "stiffness": 430000, "damping": 49000, "travel": 0.28 },
+      { "position": [1.185, -2.55, 0.24], "stiffness": 430000, "damping": 49000, "travel": 0.28 }
+    ],
+    "maxSteer": 32,
+    "maxGroundAlpha": 12,
+    "maxSinkRate": 6,
+    "paved": { "rollingDrag": 0.025, "brakeGrip": 0.5, "grip": 0.8 },
+    "grass": { "rollingDrag": 0.12, "brakeGrip": 0.25, "grip": 0.5 }
+  },
+  "flaps": { "travelTime": 3, "lift": 0.14, "drag": 0.02, "fullBelow": 123, "upAbove": 190 },
+  "autoRotate": { "speed": 77, "pitch": 8, "rate": 12, "minThrottle": 0.7 },
+  "hardPoints": [
+    { "name": "TAIL STRIKE", "position": [0, -0.6, 7.3] },
+    { "name": "WINGTIP STRIKE", "position": [-5, 0, 3.2] },
+    { "name": "WINGTIP STRIKE", "position": [5, 0, 3.2] },
+    { "name": "NOSE STRIKE", "position": [0, -0.2, -8] },
+    { "name": "HIT THE GROUND", "position": [0, -0.9, -2] },
+    { "name": "HIT THE GROUND", "position": [0, -0.9, 3] },
+    { "name": "HIT THE GROUND", "position": [0, 1.2, -3.5] },
+    { "name": "HIT THE GROUND", "position": [0, 2.6, 5.5] }
+  ],
   "stallAngle": 25,
   "limits": {
     "maxG": 9,

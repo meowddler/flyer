@@ -1,7 +1,7 @@
 # Flyer
 
 A browser-based 3D jet dogfighting game built with Three.js, TypeScript and Vite.
-It is built in layers. Layer 1 (flight) is ready to fly: one jet over flat ground.
+It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: one jet, a runway, take-off and landing.
 
 ## Run it
 
@@ -26,22 +26,44 @@ Open the address it prints, normally http://localhost:5173, and press **Fly**.
 | --- | --- |
 | S / W, or Down / Up | Nose up / nose down |
 | A / D, or Left / Right | Roll left / right |
-| Q / E | Rudder left / right |
+| Q / E | Rudder left / right. Steers the nose wheel on the ground |
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
-| B (hold) | Speed brake: opens while held, shuts on release |
+| G | Landing gear up / down. Flaps follow. Locked on the ground |
+| B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |
 | M | Mouse steering on / off |
-| V | Chase / cockpit view |
+| Hold right mouse button | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
+| X (hold) | Look behind |
+| T | Track the runway: keeps it in view, with an arrow when it is out of sight. Enemy jets later |
+| V | Chase / cockpit / fly-by view |
 | Backspace | Start again |
-| P or Esc | Pause and settings (mouse sensitivity, invert Y) |
+| H | Show / hide the controls list |
+| P or Esc | Pause and settings (start place, mouse sensitivity, invert Y, keys) |
 | F3 | Frame rate |
+
+These are the defaults. To change a key, open the menu and press **Controls**. Your keys are saved in the browser.
 
 ## Reading the HUD
 
 `KIAS` is indicated airspeed, as in a real cockpit. It reads lower than true speed when you are high, and the jet
 stalls near 125 on it at any height in level flight. A flight computer limits hard pulls to 9 G and stops them short
 of the stall, so expect a `STALL` warning only when you get slow.
+
+## Take-off and landing
+
+**Take-off:** hold R for full throttle, and steer with Q and E. From about 150 knots the flight computer raises the
+nose, and the jet lifts off by itself near 180. Pull gently (S) at about 130 to leave sooner, or hold W to stay down.
+Press G for gear up. The helper works only above 70% throttle.
+
+**Landing:** slow below 200 knots, press G, and line up with the runway from several miles out. Aim for about 150
+knots with 11 to 13 degrees AOA. Use the throttle to control how fast you sink and the stick to hold the nose. Put the
+dashed 3 degree line and the circle on the start of the runway. Beside it, four lights show your height: two red and
+two white is right, more red is too low, more white is too high. Just before touchdown, close the throttle and raise
+the nose slightly. On the ground, hold B.
+
+You crash if you touch down faster than about 1,200 feet per minute, with the wheels up, or on the tail or a wingtip.
+Grass is safe but slow. With the throttle closed and the jet nearly stopped, the brakes hold it.
 
 ## Adding an aircraft
 

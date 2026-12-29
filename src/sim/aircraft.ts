@@ -13,8 +13,10 @@ export interface AircraftSpec {
   mass: number;
   /** m^2 */
   wingArea: number;
-  /** Height of the aircraft origin above the ground at contact, m. */
-  groundClearance: number;
+  /** m */
+  wingSpan: number;
+  /** Resistance to turning about each body axis, kg m^2. Only the wheels use it. */
+  inertia: { pitch: number; yaw: number; roll: number };
   engine: {
     /** Net thrust tables in N: one row per altitude (m), one column per Mach number. */
     machs: readonly number[];
@@ -43,11 +45,36 @@ export interface AircraftSpec {
     waveDragCurve: Curve;
     /** Side-force coefficient per radian of sideslip. */
     sideForceSlope: number;
-    /** Extra drag coefficient with the speed brake fully open. */
-    speedBrakeDrag: number;
+    /** Extra drag coefficient with the speed brake fully open, by angle of attack in degrees. */
+    speedBrakeDrag: Curve;
   };
   /** Seconds for the speed brake to travel fully open or shut. */
   speedBrakeTime: number;
+  gear: {
+    /** Seconds to raise or lower. The wheels carry weight only when fully down. */
+    travelTime: number;
+    /** Extra drag coefficient when down. */
+    drag: number;
+    /** Nose wheel, then left and right main wheels. The nose wheel steers, the main wheels brake. */
+    wheels: readonly WheelSpec[];
+    /** Nose-wheel angle at a standstill, degrees. */
+    maxSteer: number;
+    /** The flight computer holds the nose below this with weight on the wheels, to protect the tail, degrees. */
+    maxGroundAlpha: number;
+    /** Touching down faster than this breaks the gear, m/s. */
+    maxSinkRate: number;
+    paved: SurfaceGrip;
+    grass: SurfaceGrip;
+  };
+  /** Flaps follow the gear. They fold away with speed: fully out below `fullBelow`, in above `upAbove`, m/s. */
+  flaps: { travelTime: number; lift: number; drag: number; fullBelow: number; upAbove: number };
+  /**
+   * Taking off with the stick centred, the flight computer raises the nose to `pitch` degrees, asking for up to `rate`
+   * degrees per second (the weight on the nose wheel holds it to about half that), from `speed` in m/s, and the jet flies itself off. Needs flaps and at least this throttle.
+   */
+  autoRotate: { speed: number; pitch: number; rate: number; minThrottle: number };
+  /** Solid parts of the airframe. Any of them touching the ground is a crash. */
+  hardPoints: readonly { name: string; position: Point }[];
   /** Angle of attack of peak lift, degrees. */
   stallAngle: number;
   limits: {
@@ -76,6 +103,28 @@ export interface AircraftSpec {
   };
   /** Weapon ids. Unused until the combat layer. */
   weapons: readonly string[];
+}
+
+/** [right, up, back] from the aircraft origin, m. */
+export type Point = readonly [number, number, number];
+
+export interface WheelSpec {
+  /** Bottom of the tyre with the strut fully extended. */
+  position: Point;
+  /** N/m */
+  stiffness: number;
+  /** N s/m */
+  damping: number;
+  /** Strut travel, m. */
+  travel: number;
+}
+
+/** Friction as a fraction of the weight on a wheel. */
+export interface SurfaceGrip {
+  rollingDrag: number;
+  brakeGrip: number;
+  /** Most the tyre can hold in any direction. */
+  grip: number;
 }
 
 export type ThrustTable = readonly (readonly number[])[];
@@ -139,6 +188,38 @@ export function parseAircraft(raw: unknown): AircraftSpec {
   const aero = section('aero');
   const limits = section('limits');
   const handling = section('handling');
+  const inertia = section('inertia');
+  const gear = section('gear');
+  const flaps = section('flaps');
+  const autoRotate = section('autoRotate');
+  const point = (v: unknown, path: string): Point => {
+    if (isNumbers(v) && v.length === 3) return v as unknown as Point;
+    problems.push(`${path} must be [right, up, back]`);
+    return [0, 0, 0];
+  };
+  const list = (v: unknown, path: string): Json[] => {
+    if (Array.isArray(v) && v.length > 0 && v.every(isObject)) return v;
+    problems.push(`${path} must be a list of objects`);
+    return [];
+  };
+  const surface = (key: 'paved' | 'grass'): SurfaceGrip => {
+    const v = gear[key];
+    const from: Json = isObject(v) ? v : {};
+    return {
+      rollingDrag: num(from, `gear.${key}.rollingDrag`, 0, 1),
+      brakeGrip: num(from, `gear.${key}.brakeGrip`, 0, 2),
+      grip: num(from, `gear.${key}.grip`, 0.05, 2),
+    };
+  };
+  const wheels = list(gear['wheels'], 'gear.wheels').map((w, i): WheelSpec => ({
+    position: point(w['position'], `gear.wheels.${i}.position`),
+    stiffness: num(w, `gear.wheels.${i}.stiffness`, 1000, 1e8),
+    damping: num(w, `gear.wheels.${i}.damping`, 0, 1e7),
+    travel: num(w, `gear.wheels.${i}.travel`, 0.02, 2),
+  }));
+  if (wheels.length !== 3 || !(wheels[0]!.position[2] < 0 && wheels[1]!.position[2] > 0 && wheels[2]!.position[2] > 0)) {
+    problems.push('gear.wheels must be a nose wheel ahead of the origin, then two main wheels behind it');
+  }
   const weapons = root['weapons'];
   if (!Array.isArray(weapons) || !weapons.every((w) => typeof w === 'string')) problems.push('weapons must be a list of ids');
 
@@ -148,7 +229,12 @@ export function parseAircraft(raw: unknown): AircraftSpec {
     model: text('model'),
     mass: num(root, 'mass', 500, 100000),
     wingArea: num(root, 'wingArea', 5, 300),
-    groundClearance: num(root, 'groundClearance', 0, 10),
+    wingSpan: num(root, 'wingSpan', 2, 100),
+    inertia: {
+      pitch: num(inertia, 'inertia.pitch', 100, 1e8),
+      yaw: num(inertia, 'inertia.yaw', 100, 1e8),
+      roll: num(inertia, 'inertia.roll', 100, 1e8),
+    },
     engine: {
       machs,
       altitudes,
@@ -165,9 +251,36 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       inducedDragCurve: curve(aero, 'aero.inducedDragCurve', false),
       waveDragCurve: curve(aero, 'aero.waveDragCurve', false),
       sideForceSlope: num(aero, 'aero.sideForceSlope', 0, 10),
-      speedBrakeDrag: num(aero, 'aero.speedBrakeDrag', 0, 1),
+      speedBrakeDrag: curve(aero, 'aero.speedBrakeDrag', false),
     },
     speedBrakeTime: num(root, 'speedBrakeTime', 0.05, 20),
+    gear: {
+      travelTime: num(gear, 'gear.travelTime', 0.05, 60),
+      drag: num(gear, 'gear.drag', 0, 1),
+      wheels,
+      maxSteer: num(gear, 'gear.maxSteer', 1, 80),
+      maxGroundAlpha: num(gear, 'gear.maxGroundAlpha', 1, 45),
+      maxSinkRate: num(gear, 'gear.maxSinkRate', 0.5, 30),
+      paved: surface('paved'),
+      grass: surface('grass'),
+    },
+    flaps: {
+      travelTime: num(flaps, 'flaps.travelTime', 0.05, 60),
+      lift: num(flaps, 'flaps.lift', 0, 3),
+      drag: num(flaps, 'flaps.drag', 0, 1),
+      fullBelow: num(flaps, 'flaps.fullBelow', 1, 1000),
+      upAbove: num(flaps, 'flaps.upAbove', 1, 1000),
+    },
+    autoRotate: {
+      speed: num(autoRotate, 'autoRotate.speed', 5, 500),
+      pitch: num(autoRotate, 'autoRotate.pitch', 0, 30),
+      rate: num(autoRotate, 'autoRotate.rate', 0.1, 60),
+      minThrottle: num(autoRotate, 'autoRotate.minThrottle', 0, 1),
+    },
+    hardPoints: list(root['hardPoints'], 'hardPoints').map((p, i) => {
+      if (typeof p['name'] !== 'string') problems.push(`hardPoints.${i}.name must be a string`);
+      return { name: String(p['name']), position: point(p['position'], `hardPoints.${i}.position`) };
+    }),
     stallAngle: num(root, 'stallAngle', 5, 60),
     limits: {
       maxG: num(limits, 'limits.maxG', 1, 20),
@@ -190,6 +303,8 @@ export function parseAircraft(raw: unknown): AircraftSpec {
     weapons: weapons as string[],
   };
   if (spec.limits.relaxedAlpha >= spec.stallAngle) problems.push('limits.relaxedAlpha must be below stallAngle');
+
+  if (spec.flaps.fullBelow >= spec.flaps.upAbove) problems.push('flaps.fullBelow must be below upAbove');
 
   if (problems.length > 0) {
     const id = typeof root['id'] === 'string' ? root['id'] : 'unknown';

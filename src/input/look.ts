@@ -1,0 +1,43 @@
+const RADIANS_PER_PIXEL = 0.0035;
+const MAX_EVENT_PIXELS = 150;
+const MAX_PITCH = 1.45;
+/** How quickly the view swings back when let go, 1/s. */
+const RETURN = 7;
+const ZOOM_STEP = 1.12;
+
+/** Where the player is looking, away from the camera's own direction. */
+export class FreeLook {
+  /** Radians, positive looks right. */
+  yaw = 0;
+  /** Radians, positive looks up. */
+  pitch = 0;
+  /** Distance or lens factor, 1 is normal, less is closer. */
+  zoom = 1;
+  held = false;
+
+  move(dx: number, dy: number, sensitivity: number): void {
+    if (!this.held) return;
+    const limit = (v: number): number => Math.max(-MAX_EVENT_PIXELS, Math.min(MAX_EVENT_PIXELS, v)) * RADIANS_PER_PIXEL * sensitivity;
+    // Kept within half a turn, so letting go always swings back the short way.
+    this.yaw = Math.atan2(Math.sin(this.yaw + limit(dx)), Math.cos(this.yaw + limit(dx)));
+    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - limit(dy)));
+  }
+
+  scroll(direction: number): void {
+    if (this.held) this.zoom = Math.max(0.4, Math.min(4, this.zoom * ZOOM_STEP ** Math.sign(direction)));
+  }
+
+  update(dt: number): void {
+    if (this.held) return;
+    const left = Math.exp(-RETURN * dt);
+    this.yaw = Math.abs(this.yaw) < 1e-3 ? 0 : this.yaw * left;
+    this.pitch = Math.abs(this.pitch) < 1e-3 ? 0 : this.pitch * left;
+    this.zoom = Math.abs(this.zoom - 1) < 1e-3 ? 1 : 1 + (this.zoom - 1) * left;
+  }
+
+  reset(): void {
+    this.yaw = this.pitch = 0;
+    this.zoom = 1;
+    this.held = false;
+  }
+}

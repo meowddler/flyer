@@ -1,5 +1,7 @@
 import type { AircraftSpec, ThrustTable } from './aircraft';
+import type { Airfield } from './airfield';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY, speedOfSound } from './atmosphere';
+import { createWheel, groundStrike, parkedHeight, wheelForces, type WheelState } from './gear';
 import {
   addScaled, clamp, copyVec, cross, type Curve, DEG, dot, integrateBodyRates, length, lerp, normalize,
   type Quat, quat, rotate, rotateInverse, sampleCurve, setFromHeadingPitchRoll, type Vec3, vec3,
@@ -14,8 +16,10 @@ export interface FlightInputs {
   /** Positive yaws right. */
   yaw: number;
   throttle: number;
-  /** True asks for the speed brake open. */
+  /** True asks for the speed brake open, and for the wheel brakes when on the ground. */
   speedBrake: boolean;
+  /** True asks for the wheels down. The flaps follow. */
+  gear: boolean;
 }
 
 export interface FlightState {
@@ -29,8 +33,22 @@ export interface FlightState {
   power: number;
   /** Speed brake opening, 0 shut to 1 fully open. */
   speedBrake: number;
+  /** 0 up to 1 down and locked. */
+  gear: number;
+  /** 0 in to 1 fully out. */
+  flaps: number;
+  /** Nose, left main, right main. */
+  wheels: WheelState[];
+  /** Main wheels are carrying weight. */
+  onGround: boolean;
+  /** Seconds since the wheels last carried weight. */
+  airborneTime: number;
+  /** The latest landing. */
+  touchdown: { time: number; sinkRate: number; airspeed: number } | null;
   time: number;
   crashed: boolean;
+  /** Why, in capitals for the display. */
+  crashReason: string;
 
   // Derived each step, for instruments, cameras and effects.
   airspeed: number;
@@ -52,6 +70,8 @@ export interface Spawn {
   heading: number;
   airspeed: number;
   throttle: number;
+  /** Parked on its wheels. The height in `position` is then ignored. */
+  onGround?: boolean;
 }
 
 /** How hard the limiter pulls the angle of attack back to its bound, 1/s. */
@@ -60,13 +80,28 @@ const LIMITER_GAIN = 4;
 const LIMITER_MIN_G = 1.3;
 /** Full stick asks for more rate than needed, so the limiter sets the turn. */
 const PULL_MARGIN = 1.3;
+/** With weight on the wheels, how much of the roll and rudder commands remain. */
+const GROUND_ROLL = 0.25;
+const GROUND_RUDDER = 0.15;
+/** Rolling with the stick centred, the nose comes down this fast, rad/s. Holding the stick back keeps it up. */
+const NOSE_LOWERING = 4 * DEG;
+/** Extra angle of attack allowed per metre off the ground with the wheels down, degrees. */
+const TAIL_ROOM = 8;
+/** The take-off helper sees the jet safely off the ground for this long, s. */
+const AUTO_ROTATE_TIME = 2;
+/** Pushing at least this much on the stick keeps the wheels down. */
+const AUTO_ROTATE_PUSH = -0.05;
+/** A hop shorter than this is a bounce, not a new landing, s. */
+const BOUNCE_TIME = 3;
 /** Below this the direction of flight is meaningless, m/s. */
 const MIN_AIRSPEED = 1;
 
 export function createFlightState(spec: AircraftSpec, spawn: Spawn): FlightState {
+  const parked = spawn.onGround === true;
   const pressure = 0.5 * airDensity(spawn.position.y) * spawn.airspeed ** 2;
   const levelLift = (spec.mass * GRAVITY) / Math.max(1, pressure * spec.wingArea);
-  const alpha = Math.min(alphaForLift(spec.aero.liftCurve, levelLift, spec.stallAngle), spec.limits.relaxedAlpha) * DEG;
+  const alpha = parked ? 0
+    : Math.min(alphaForLift(spec.aero.liftCurve, levelLift, spec.stallAngle), spec.limits.relaxedAlpha) * DEG;
   const state: FlightState = {
     position: copyVec(vec3(), spawn.position),
     velocity: vec3(Math.sin(spawn.heading) * spawn.airspeed, 0, -Math.cos(spawn.heading) * spawn.airspeed),
@@ -74,8 +109,15 @@ export function createFlightState(spec: AircraftSpec, spawn: Spawn): FlightState
     rates: vec3(),
     power: spawn.throttle,
     speedBrake: 0,
+    gear: parked ? 1 : 0,
+    flaps: parked ? 1 : 0,
+    wheels: [createWheel(), createWheel(), createWheel()],
+    onGround: parked,
+    airborneTime: 0,
+    touchdown: null,
     time: 0,
     crashed: false,
+    crashReason: '',
     airspeed: spawn.airspeed,
     mach: spawn.airspeed / speedOfSound(spawn.position.y),
     alpha,
@@ -84,6 +126,7 @@ export function createFlightState(spec: AircraftSpec, spawn: Spawn): FlightState
     stalled: false,
     afterburner: 0,
   };
+  if (parked) state.position.y = parkedHeight(spec);
   return state;
 }
 
@@ -163,9 +206,20 @@ export function dragCoefficient(spec: AircraftSpec, alphaDeg: number, cl: number
   const { aero } = spec;
   return (
     sampleCurve(aero.dragCurve, alphaDeg) + sampleCurve(aero.inducedDragCurve, mach) * cl * cl +
-    sampleCurve(aero.waveDragCurve, mach) + aero.speedBrakeDrag * brake
+    sampleCurve(aero.waveDragCurve, mach) + sampleCurve(aero.speedBrakeDrag, alphaDeg) * brake
   );
 }
+
+/**
+ * How much of the induced drag is left this close to the ground, for a wing
+ * `height` up: McCormick's formula. 1 well clear of the ground.
+ */
+export function groundEffect(height: number, span: number): number {
+  const r = ((16 * Math.max(0, height)) / span) ** 2;
+  return r / (1 + r);
+}
+
+const travel = (now: number, target: number, step: number): number => now + clamp(target - now, -step, step);
 
 // Scratch vectors, so a step allocates nothing.
 const bodyVelocity = vec3();
@@ -176,14 +230,16 @@ const forward = vec3();
 const liftAxis = vec3();
 const force = vec3();
 const acceleration = vec3();
+const torque = vec3();
 
 /**
  * Advance one aircraft by `dt`.
  *
  * Forces come from aerodynamics. Rotation goes through a simple fly-by-wire:
  * the stick asks for rates, limited by G, angle of attack and airspeed.
+ * On the ground the wheels push back. `field` says where it is paved.
  */
-export function stepFlight(state: FlightState, input: FlightInputs, spec: AircraftSpec, dt: number): void {
+export function stepFlight(state: FlightState, input: FlightInputs, spec: AircraftSpec, dt: number, field: Airfield | null = null): void {
   if (state.crashed) return;
   const { aero, limits, handling } = spec;
   const { position, velocity, orientation, rates } = state;
@@ -195,6 +251,9 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
 
   const brakeTravel = dt / spec.speedBrakeTime;
   state.speedBrake = clamp(state.speedBrake + (input.speedBrake ? brakeTravel : -brakeTravel), 0, 1);
+
+  // The wheels cannot fold with weight on them.
+  state.gear = travel(state.gear, input.gear || state.onGround ? 1 : 0, dt / spec.gear.travelTime);
 
   // Airflow
   rotate(right, orientation, vec3Into(right, 1, 0, 0));
@@ -210,10 +269,17 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const mach = speed / speedOfSound(position.y);
   const pressureArea = 0.5 * airDensity(position.y) * speed * speed * spec.wingArea;
 
+  const { flaps } = spec;
+  const flapSetting = clamp((flaps.upAbove - speed) / (flaps.upAbove - flaps.fullBelow), 0, 1);
+  state.flaps = travel(state.flaps, input.gear || state.onGround ? flapSetting : 0, dt / flaps.travelTime);
+
   // Forces
-  const cl = sampleCurve(aero.liftCurve, alphaDeg);
+  const flapLift = flaps.lift * state.flaps * Math.max(0, Math.cos(alpha));
+  const cl = sampleCurve(aero.liftCurve, alphaDeg) + flapLift;
+  const cushion = 1 - groundEffect(position.y, spec.wingSpan);
   const cd =
-    dragCoefficient(spec, alphaDeg, cl, mach, state.speedBrake) + aero.sideForceSlope * Math.sin(beta) ** 2;
+    dragCoefficient(spec, alphaDeg, cl, mach, state.speedBrake) + aero.sideForceSlope * Math.sin(beta) ** 2 +
+    spec.gear.drag * state.gear + flaps.drag * state.flaps - cushion * sampleCurve(aero.inducedDragCurve, mach) * cl * cl;
   normalize(cross(liftAxis, right, flow));
   vec3Into(force, 0, 0, 0);
   addScaled(force, liftAxis, cl * pressureArea);
@@ -235,17 +301,34 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const minLift = (limits.minG * weight) / Math.max(1, pressureArea);
   const pullLimit = lerp(limits.relaxedAlpha, limits.maxAlpha, Math.max(0, stickPitch));
   // The limiter stops a pull short of the stall, until the jet is too slow to hold much over 1 g.
-  const peakG = (sampleCurve(aero.liftCurve, spec.stallAngle) * pressureArea) / weight;
+  const peakG = ((sampleCurve(aero.liftCurve, spec.stallAngle) + flapLift) * pressureArea) / weight;
   const tooSlow = clamp((LIMITER_MIN_G - peakG) / (LIMITER_MIN_G - 1), 0, 1);
-  const maxAlpha = Math.min(lerp(limiterAlpha(spec, pressureArea / weight), limits.maxAlpha, tooSlow), pullLimit);
+  const maxAlpha = Math.min(
+    lerp(limiterAlpha(spec, pressureArea / weight), limits.maxAlpha, tooSlow), pullLimit,
+    // Wheels down and close to the ground: leave room for the tail.
+    state.gear > 0 ? spec.gear.maxGroundAlpha + TAIL_ROOM * Math.max(0, position.y - parkedHeight(spec)) : Infinity,
+  );
   const minAlpha = alphaForLift(aero.liftCurve, minLift, limits.minAlpha);
-  const pathRate = dot(acceleration, liftAxis) / safeSpeed;
+  // On the wheels the path is the ground, whatever the wing is doing.
+  const pathRate = state.onGround ? 0 : dot(acceleration, liftAxis) / safeSpeed;
+  const sideRate = state.onGround ? 0 : dot(acceleration, right) / safeSpeed;
   // Scaled from peak lift: past the stall lift drops, and the stick would lose its reach.
-  const targetAlpha = stickPitch >= 0 ? Math.min(maxAlpha, spec.stallAngle) : minAlpha;
+  const targetAlpha = stickPitch >= 0 ? Math.min(state.onGround ? spec.stallAngle : maxAlpha, spec.stallAngle) : minAlpha;
   const turnRate = Math.abs(sampleCurve(aero.liftCurve, targetAlpha) * pressureArea) / spec.mass / safeSpeed;
   const pitchLimit = handling.maxPitchRate * DEG;
+  const noseHigh = state.onGround && state.wheels[0]!.compression === 0;
+  const lowering = noseHigh ? NOSE_LOWERING * (1 - Math.max(0, stickPitch)) : 0;
+  let stickRate = -lowering + stickPitch * Math.max(turnRate * PULL_MARGIN, 10 * DEG * authority);
+  const { autoRotate } = spec;
+  if (
+    speed > autoRotate.speed && input.throttle >= autoRotate.minThrottle && stickPitch > AUTO_ROTATE_PUSH &&
+    state.gear === 1 && state.flaps > 0.3 && (state.onGround || state.airborneTime < AUTO_ROTATE_TIME)
+  ) {
+    const short = autoRotate.pitch * DEG - Math.asin(clamp(forward.y, -1, 1));
+    stickRate = Math.max(stickRate, Math.min(2 * short, autoRotate.rate * DEG));
+  }
   const pitchCommand = clamp(
-    stickPitch * Math.max(turnRate * PULL_MARGIN, 10 * DEG * authority),
+    stickRate,
     pathRate + LIMITER_GAIN * (minAlpha * DEG - alpha),
     pathRate + LIMITER_GAIN * (maxAlpha * DEG - alpha),
   );
@@ -253,14 +336,15 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   // Roll: slower when slow or at high alpha. A stalled wing rocks.
   const rollAuthority = clamp(speedRatio, 0.15, 1) * (1 - 0.5 * clamp(Math.abs(alphaDeg) / spec.stallAngle, 0, 1));
   const wingRock = Math.sin(state.time * 2.3) * 35 * DEG * stallDepth * Math.min(1, speedRatio);
-  const rollCommand = -stickRoll * handling.maxRollRate * DEG * rollAuthority * (1 - 0.6 * stallDepth) + wingRock;
+  const rollCommand = -stickRoll * handling.maxRollRate * DEG * rollAuthority * (1 - 0.6 * stallDepth) *
+    (state.onGround ? GROUND_ROLL : 1) + wingRock;
 
   // Yaw: coordinate the turn, holding the sideslip the rudder asks for.
-  const targetBeta = -stickYaw * limits.maxSideslip * DEG * (1 - 0.7 * stallDepth);
+  const targetBeta = -stickYaw * limits.maxSideslip * DEG * (1 - 0.7 * stallDepth) * (state.onGround ? GROUND_RUDDER : 1);
   const yawLimit = handling.maxYawRate * DEG + Math.abs(rates.z * Math.sin(alpha));
   const alongBody = Math.min(bodyVelocity.z, -0.2);
   const yawCommand = clamp(
-    (dot(acceleration, right) / safeSpeed + rates.z * bodyVelocity.y - 3 * (targetBeta - beta)) / alongBody,
+    (sideRate + rates.z * bodyVelocity.y - 3 * (targetBeta - beta)) / alongBody,
     -yawLimit,
     yawLimit,
   );
@@ -269,6 +353,23 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   rates.x += (clamp(pitchCommand, -pitchLimit, pitchLimit) - rates.x) * follow(handling.pitchResponse);
   rates.y += (yawCommand - rates.y) * follow(handling.yawResponse);
   rates.z += (rollCommand - rates.z) * follow(handling.rollResponse);
+
+  // The ground pushes back through the wheels, with real leverage.
+  const wasAirborne = !state.onGround;
+  const sinkRate = -velocity.y;
+  vec3Into(torque, 0, 0, 0);
+  const aeroUp = dot(force, up);
+  vec3Into(force, 0, 0, 0);
+  state.onGround = wheelForces(state, input, spec, field, dt, force, torque) > 0;
+  addScaled(acceleration, force, 1 / spec.mass);
+  rates.x += (torque.x / spec.inertia.pitch) * dt;
+  rates.y += (torque.y / spec.inertia.yaw) * dt;
+  rates.z += (torque.z / spec.inertia.roll) * dt;
+  const touching = state.wheels.some((w) => w.compression > 0);
+  if (state.onGround && wasAirborne && state.airborneTime > BOUNCE_TIME) {
+    state.touchdown = { time: state.time, sinkRate, airspeed: speed };
+  }
+  state.airborneTime = state.onGround ? 0 : state.airborneTime + dt;
 
   // Integrate, velocity first so energy stays stable.
   addScaled(velocity, acceleration, dt);
@@ -280,18 +381,21 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   state.mach = mach;
   state.alpha = alpha;
   state.beta = beta;
-  state.g = dot(force, up) / weight;
+  state.g = (aeroUp + dot(force, up)) / weight;
   // Hysteresis stops the warning flickering at the boundary.
-  state.stalled = Math.abs(alphaDeg) > spec.stallAngle - (state.stalled ? 2 : 0);
+  state.stalled = !touching && Math.abs(alphaDeg) > spec.stallAngle - (state.stalled ? 2 : 0);
   const threshold = spec.engine.afterburnerThreshold;
   state.afterburner = clamp((state.power - threshold) / (1 - threshold), 0, 1);
 
-  if (position.y <= spec.groundClearance) {
-    position.y = spec.groundClearance;
+  const strike = touching && sinkRate > spec.gear.maxSinkRate ? 'LANDED TOO HARD' : groundStrike(state, spec);
+  if (strike) {
+    // Never sink out of sight at high speed.
+    position.y = Math.max(position.y, 0.9);
     vec3Into(velocity, 0, 0, 0);
     vec3Into(rates, 0, 0, 0);
     state.airspeed = 0;
     state.crashed = true;
+    state.crashReason = strike;
   }
 }
 

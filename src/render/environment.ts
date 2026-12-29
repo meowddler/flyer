@@ -4,6 +4,9 @@ import {
   Vector2, Vector3,
 } from 'three';
 
+import type { Airfield } from '../sim/airfield';
+import { Airbase } from './airbase';
+
 const HORIZON = new Color(0xb9cfdf);
 const ZENITH = new Color(0x2f6cae);
 const SUN = new Vector3(0.45, 0.62, -0.5).normalize();
@@ -81,6 +84,8 @@ function createGround(): { mesh: Mesh; offset: Vector2 } {
   });
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
+  // Before the runway paint and everything standing on it.
+  mesh.renderOrder = -0.9;
   return { mesh, offset };
 }
 
@@ -129,7 +134,8 @@ class Markers {
   private cellX = NaN;
   private cellZ = NaN;
 
-  constructor() {
+  /** `clear` keeps scenery off the airbase. */
+  constructor(private readonly clear: (x: number, z: number) => boolean) {
     const count = (CELL_REACH * 2 + 1) ** 2 * PER_CELL;
     const make = (geometry: BufferGeometry, color: number): InstancedMesh => {
       const mesh = new InstancedMesh(geometry, new MeshLambertMaterial({ color }), count);
@@ -155,6 +161,7 @@ class Markers {
         for (let k = 0; k < PER_CELL; k++) {
           const h = hash(cx + i, cz + j, k);
           const position = scratchPosition.set((i + (h & 255) / 255 - 0.5) * CELL, 0, (j + ((h >>> 8) & 255) / 255 - 0.5) * CELL);
+          if (this.clear(cx * CELL + position.x, cz * CELL + position.z)) continue;
           const size = 9 + ((h >>> 16) & 15);
           scratchTurn.setFromAxisAngle(UP, (h >>> 20) & 7);
           scratchMatrix.compose(position, scratchTurn, scratchScale.setScalar(size));
@@ -186,13 +193,19 @@ function hash(x: number, z: number, k: number): number {
 export class Environment {
   private readonly ground = createGround();
   private readonly sky = createSky();
-  private readonly markers = new Markers();
+  private readonly markers: Markers;
+  private readonly airbase: Airbase;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, field: Airfield) {
+    const { runway } = field;
+    const east = Math.max(...field.buildings.map((b) => b.x + b.width));
+    this.markers = new Markers((x, z) =>
+      x > runway.minX - 150 && x < east + 60 && z > runway.minZ - 1500 && z < runway.maxZ + 1500);
+    this.airbase = new Airbase(field);
     scene.fog = new FogExp2(HORIZON, FOG_DENSITY);
     const sun = new DirectionalLight(0xfff1dc, 2.6);
     sun.position.copy(SUN);
-    scene.add(this.ground.mesh, this.sky, this.markers.root, sun, new HemisphereLight(0xbfd8ee, 0x5a6045, 1.5));
+    scene.add(this.ground.mesh, this.sky, this.markers.root, this.airbase.root, sun, new HemisphereLight(0xbfd8ee, 0x5a6045, 1.5));
   }
 
   /** Keep the endless scenery centred on the camera. */
@@ -203,5 +216,6 @@ export class Environment {
     this.ground.mesh.position.set(x, 0, z);
     this.ground.offset.set(x, z);
     this.markers.update(camera.x, camera.z);
+    this.airbase.update(camera);
   }
 }

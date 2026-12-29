@@ -1,4 +1,5 @@
 import type { AircraftSpec } from './aircraft';
+import type { Airfield } from './airfield';
 import { createFlightState, type FlightInputs, type FlightState, type Spawn, stepFlight } from './flight';
 import { copyQuat, copyVec, type Quat, quat, type Vec3, vec3 } from './math';
 
@@ -19,7 +20,9 @@ export class Simulation {
 
   constructor(
     readonly spec: AircraftSpec,
-    readonly spawn: Spawn,
+    /** Where the next respawn happens. */
+    public spawn: Spawn,
+    readonly field: Airfield | null = null,
   ) {
     this.flight = createFlightState(spec, spawn);
     this.respawn();
@@ -35,7 +38,7 @@ export class Simulation {
   /** Advance exactly one fixed step. */
   step(input: FlightInputs): void {
     this.rememberPose();
-    stepFlight(this.flight, input, this.spec, STEP);
+    stepFlight(this.flight, input, this.spec, STEP, this.field);
     if (this.flight.crashed) {
       this.crashTime += STEP;
       if (this.crashTime >= RESPAWN_DELAY) this.respawn();

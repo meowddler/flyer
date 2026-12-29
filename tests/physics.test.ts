@@ -18,7 +18,7 @@ const near = (actual: number, real: number, percent: number): void => {
 };
 const start = (airspeed: number, altitude: number, throttle: number): FlightState =>
   createFlightState(spec, { position: vec3(0, altitude, 0), heading: 0, airspeed, throttle });
-const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0, speedBrake: false, ...over });
+const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0, speedBrake: false, gear: false, ...over });
 const fly = (s: FlightState, seconds: number, input: FlightInputs, each?: (s: FlightState) => void): FlightState => {
   for (let i = 0; i < Math.round(seconds * STEP_RATE); i++) {
     stepFlight(s, input, spec, STEP);
@@ -161,15 +161,31 @@ describe('speed brake', () => {
   });
 
   it('adds drag in proportion to air density and speed squared', () => {
-    const drag = (altitude: number, v: number): number =>
-      excessThrust(spec, altitude, v, 1, 0) - excessThrust(spec, altitude, v, 1, 0, 1);
-    near(drag(0, 240) / drag(0, 120), 4, 1);
-    near(drag(0, 200) / drag(6096, 200), 1.225 / 0.6527, 1);
+    // The coefficient depends only on angle of attack, so at one angle the force follows density and speed squared.
+    const extra = (mach: number): number => dragCoefficient(spec, 5, 0.36, mach, 1) - dragCoefficient(spec, 5, 0.36, mach);
+    near(extra(0.7) / extra(0.2), 1, 0.1);
+  });
+
+  it("matches NASA's table at every angle of attack", () => {
+    // TP-1538 table III, 60 degrees of brake: body-axis force increments, turned into drag here.
+    const table: [alpha: number, x: number, z: number][] = [
+      [0, -0.0101, -0.3858], [5, -0.0358, -0.2685], [10, -0.079, -0.3021], [15, -0.1227, -0.4248], [20, -0.1827, -0.2094],
+      [25, -0.1892, -0.0969], [30, -0.1988, 0.0438], [35, -0.2, 0.0947], [45, -0.1673, -0.0097],
+    ];
+    for (const [alpha, x, z] of table) {
+      const drag = -x * Math.cos(alpha * DEG) - z * Math.sin(alpha * DEG);
+      expect(Math.abs(dragCoefficient(spec, alpha, 0, 0.3, 1) - dragCoefficient(spec, alpha, 0, 0.3) - drag), `${alpha}`).toBeLessThan(0.001);
+    }
   });
 
   it('slows the jet much faster than closing the throttle alone', () => {
-    const loss = (speedBrake: boolean): number => 250 - fly(start(250, 1000, 0), 5, stick({ speedBrake })).airspeed;
-    expect(loss(true)).toBeGreaterThan(loss(false) * 2);
+    const gain = (v: number): number => {
+      const loss = (speedBrake: boolean): number => v - fly(start(v, 1000, 0), 5, stick({ speedBrake })).airspeed;
+      return loss(true) / loss(false);
+    };
+    // Fast, the nose is low and NASA's brake adds less.
+    expect(gain(250)).toBeGreaterThan(1.6);
+    expect(gain(130)).toBeGreaterThan(2);
   });
 });
 

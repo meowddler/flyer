@@ -9,32 +9,42 @@
   <body>
     <canvas id="view"></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
+    <aside id="controls" aria-label="Controls" hidden>
+      <dl id="controls-list"></dl>
+    </aside>
     <main id="menu">
       <div class="panel">
-        <h1>Flyer</h1>
-        <button id="start" type="button">Fly</button>
-        <fieldset>
-          <legend>Mouse</legend>
-          <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding the left button</label>
-          <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
-          <label class="range">
-            <span>Sensitivity <output id="sensitivity-value"></output></span>
-            <input id="sensitivity" type="range" step="0.1" />
-          </label>
-        </fieldset>
-        <dl>
-          <div><dt><kbd>S</kbd> <kbd>W</kbd></dt><dd>Nose up, nose down</dd></div>
-          <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Roll left, right</dd></div>
-          <div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Rudder left, right</dd></div>
-          <div><dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Throttle up, down (or wheel)</dd></div>
-          <div><dt><kbd>B</kbd></dt><dd>Speed brake (hold)</dd></div>
-          <div><dt><kbd>V</kbd></dt><dd>Chase or cockpit view</dd></div>
-          <div><dt><kbd>M</kbd></dt><dd>Mouse steering on, off</dd></div>
-          <div><dt><kbd>C</kbd></dt><dd>Recentre the mouse stick</dd></div>
-          <div><dt><kbd>Backspace</kbd></dt><dd>Start again</dd></div>
-          <div><dt><kbd>P</kbd> <kbd>Esc</kbd></dt><dd>Pause</dd></div>
-          <div><dt><kbd>F3</kbd></dt><dd>Frame rate</dd></div>
-        </dl>
+        <div id="menu-main">
+          <h1>Flyer</h1>
+          <button id="start" type="button">Fly</button>
+          <fieldset>
+            <legend>Start from</legend>
+            <label><input type="radio" name="start-from" value="runway" /> Runway</label>
+            <label><input type="radio" name="start-from" value="air" /> In the air</label>
+          </fieldset>
+          <fieldset>
+            <legend>Mouse</legend>
+            <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding <span id="steer-key"></span></label>
+            <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
+            <label class="range">
+              <span>Sensitivity <output id="sensitivity-value"></output></span>
+              <input id="sensitivity" type="range" step="0.1" />
+            </label>
+          </fieldset>
+          <button id="open-keys" type="button" class="quiet">Controls</button>
+        </div>
+        <section id="menu-keys" aria-label="Controls" hidden>
+          <h2>Controls</h2>
+          <div id="key-status">
+            <p id="key-message" role="status"></p>
+            <button id="key-swap" type="button" hidden>Swap them</button>
+          </div>
+          <div id="key-list"></div>
+          <div class="row">
+            <button id="reset-keys" type="button" class="quiet">Reset to defaults</button>
+            <button id="close-keys" type="button">Done</button>
+          </div>
+        </section>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

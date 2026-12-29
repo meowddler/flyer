@@ -1,7 +1,10 @@
 import {
-  AdditiveBlending, type BufferGeometry, CircleGeometry, Color, ConeGeometry, DoubleSide, ExtrudeGeometry, Group, LatheGeometry,
+  AdditiveBlending, BoxGeometry, type BufferGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Group, LatheGeometry,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Shape, SphereGeometry, TorusGeometry, Vector2,
 } from 'three';
+import type { Point } from '../sim/aircraft';
+
+export const WHEEL_RADIUS = 0.35;
 
 export interface JetPose {
   pitch: number;
@@ -10,6 +13,16 @@ export interface JetPose {
   afterburner: number;
   /** 0 shut to 1 open. */
   speedBrake: number;
+  /** 0 up to 1 down. */
+  gear: number;
+  /** 0 in to 1 out. */
+  flaps: number;
+  /** Strut compression of the nose, left and right wheels, m. */
+  compression: readonly [number, number, number];
+  /** Nose-wheel angle, rad, positive right. */
+  steer: number;
+  /** How far the wheels have turned, rad. */
+  wheelAngle: number;
   time: number;
 }
 
@@ -20,12 +33,12 @@ export interface JetModel {
 }
 
 /** Models by the key aircraft files use. Placeholders until licensed glTF files arrive. */
-const MODELS: Record<string, () => JetModel> = { 'placeholder-delta': buildDelta };
+const MODELS: Record<string, (wheels: readonly Point[]) => JetModel> = { 'placeholder-delta': buildDelta };
 
-export function createJetModel(key: string): JetModel {
+export function createJetModel(key: string, wheels: readonly Point[]): JetModel {
   const build = MODELS[key];
   if (!build) throw new Error(`Unknown aircraft model "${key}"`);
-  return build();
+  return build(wheels);
 }
 
 /** A flat panel from [right, forward] points, lying level. */
@@ -45,7 +58,7 @@ function slab(points: [number, number][], thickness: number): BufferGeometry {
 
 const mirror = (points: [number, number][]): [number, number][] => points.map(([x, y]): [number, number] => [-x, y]);
 
-function buildDelta(): JetModel {
+function buildDelta(wheels: readonly Point[]): JetModel {
   const root = new Group();
   const skin = new MeshStandardMaterial({ color: 0x8b98a5, roughness: 0.55, metalness: 0.25 });
   const accent = new MeshStandardMaterial({ color: 0x46535f, roughness: 0.6, metalness: 0.25 });
@@ -96,6 +109,36 @@ function buildDelta(): JetModel {
     return { mesh, face };
   }));
 
+  // Flaps along the back of the wing, hinged at their front edge.
+  const flapPanel: [number, number][] = [[1, 0], [3.5, 0], [3.5, -0.75], [1, -0.75]];
+  const flapPanels = [flapPanel, mirror(flapPanel)].map((shape) => add(panel(shape, 0.1), accent, 0, -0.02, 3.85));
+
+  // Landing gear: each leg swings forward and up into the body, and slides on its strut.
+  const strut = new MeshStandardMaterial({ color: 0xd5dade, roughness: 0.4, metalness: 0.4 });
+  const rubber = new MeshStandardMaterial({ color: 0x17191b, roughness: 0.9 });
+  const tyre = new CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.24, 18).rotateZ(Math.PI / 2);
+  const hub = new BoxGeometry(0.26, 0.4, 0.09);
+  const legs = wheels.map(([x, y, z], i) => {
+    const top = -0.55;
+    const pivot = new Group();
+    pivot.position.set(i === 0 ? x : x * 0.72, top, z);
+    const slide = new Group();
+    const reach = y + WHEEL_RADIUS - top;
+    const lean = x - pivot.position.x;
+    const leg = new Mesh(new CylinderGeometry(0.07, 0.09, Math.hypot(reach, lean), 10), strut);
+    leg.position.set(lean / 2 - Math.sign(lean) * 0.08, reach / 2, 0);
+    leg.rotation.z = Math.atan2(lean, -reach);
+    const axle = new Group();
+    axle.position.set(lean, reach, 0);
+    const wheel = new Group().add(new Mesh(tyre, rubber), new Mesh(hub, strut));
+    axle.add(wheel);
+    slide.add(leg, axle);
+    pivot.add(slide);
+    pivot.name = 'landing-gear';
+    root.add(pivot);
+    return { pivot, slide, axle, wheel };
+  });
+
   const nozzle = new LatheGeometry([new Vector2(0.66, 0), new Vector2(0.5, 1)], 20, 0, Math.PI * 2).rotateX(Math.PI / 2);
   add(nozzle, dark, 0, 0, 6.5);
   // The turbine face closes the tail and glows with the afterburner.
@@ -115,10 +158,18 @@ function buildDelta(): JetModel {
 
   return {
     root,
-    update({ pitch, roll, yaw, afterburner, speedBrake, time }) {
+    update({ pitch, roll, yaw, afterburner, speedBrake, gear, flaps, compression, steer, wheelAngle, time }) {
       stabs.forEach((mesh, i) => { mesh.rotation.x = pitch * 0.3 + (i === 0 ? 1 : -1) * -roll * 0.15; });
       rudders.forEach((mesh) => { mesh.rotation.y = -yaw * 0.12; });
       for (const { mesh, face } of brakes) mesh.rotation.x = face * (0.06 - speedBrake * 1.05);
+      for (const mesh of flapPanels) mesh.rotation.x = flaps * 0.35;
+      legs.forEach(({ pivot, slide, axle, wheel }, i) => {
+        pivot.visible = gear > 0;
+        pivot.rotation.x = (1 - gear) * 1.5;
+        slide.position.y = compression[i]!;
+        axle.rotation.y = i === 0 ? -steer : 0;
+        wheel.rotation.x = -wheelAngle;
+      });
       hot.emissiveIntensity = 0.08 + afterburner * 1.6;
       const flicker = 0.92 + 0.08 * Math.sin(time * 70);
       for (const mesh of flames) {

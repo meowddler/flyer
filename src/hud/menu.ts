@@ -1,4 +1,4 @@
-import { SENSITIVITY_RANGE, type Settings } from '../input/settings';
+import { SENSITIVITY_RANGE, type Settings, type StartPlace } from '../input/settings';
 
 /** The start, pause and settings panel. */
 export class Menu {
@@ -8,9 +8,13 @@ export class Menu {
   private readonly sensitivity = element<HTMLInputElement>('sensitivity');
   private readonly sensitivityValue = element('sensitivity-value');
   private readonly invert = element<HTMLInputElement>('invert-y');
+  private readonly places = [...document.querySelectorAll<HTMLInputElement>('input[name="start-from"]')];
+  private startLabel = '';
 
   constructor(
     private readonly settings: Settings,
+    /** Where the current flight began, or null before the first one. */
+    private readonly flying: () => StartPlace | null,
     onStart: () => void,
     onChange: () => void,
   ) {
@@ -21,10 +25,11 @@ export class Menu {
       settings.mouseStick = this.mouse.checked;
       settings.mouseSensitivity = Number(this.sensitivity.value);
       settings.invertY = this.invert.checked;
+      settings.start = this.places.find((p) => p.checked)?.value === 'air' ? 'air' : 'runway';
       this.refresh();
       onChange();
     };
-    for (const input of [this.mouse, this.sensitivity, this.invert]) input.addEventListener('input', changed);
+    for (const input of [this.mouse, this.sensitivity, this.invert, ...this.places]) input.addEventListener('input', changed);
     this.refresh();
   }
 
@@ -33,7 +38,7 @@ export class Menu {
   }
 
   show(startLabel: string): void {
-    this.start.textContent = startLabel;
+    this.startLabel = startLabel;
     this.refresh();
     this.root.hidden = false;
     this.start.focus();
@@ -45,6 +50,10 @@ export class Menu {
   }
 
   private refresh(): void {
+    const from = this.flying();
+    const moving = from !== null && from !== this.settings.start;
+    this.start.textContent = moving ? `Start again ${this.settings.start === 'air' ? 'in the air' : 'on the runway'}` : this.startLabel;
+    for (const place of this.places) place.checked = place.value === this.settings.start;
     this.mouse.checked = this.settings.mouseStick;
     this.sensitivity.value = String(this.settings.mouseSensitivity);
     this.sensitivityValue.textContent = `${this.settings.mouseSensitivity.toFixed(1)}×`;

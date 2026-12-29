@@ -1,0 +1,103 @@
+/**
+ * Which key or mouse button does what. Codes are `KeyboardEvent.code` values, or
+ * `Mouse0`, `Mouse1`, `Mouse2` for the left, middle and right buttons.
+ */
+export type Action =
+  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'mouseSteer'
+  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'stats';
+
+/** One or two codes for each action. */
+export type Bindings = Record<Action, readonly string[]>;
+
+export const ACTIONS: readonly { id: Action; label: string; keys: readonly string[] }[] = [
+  { id: 'up', label: 'Nose up', keys: ['KeyS', 'ArrowDown'] },
+  { id: 'down', label: 'Nose down', keys: ['KeyW', 'ArrowUp'] },
+  { id: 'left', label: 'Roll left', keys: ['KeyA', 'ArrowLeft'] },
+  { id: 'right', label: 'Roll right', keys: ['KeyD', 'ArrowRight'] },
+  { id: 'yawLeft', label: 'Rudder and ground steering left', keys: ['KeyQ'] },
+  { id: 'yawRight', label: 'Rudder and ground steering right', keys: ['KeyE'] },
+  { id: 'throttleUp', label: 'Throttle up', keys: ['KeyR'] },
+  { id: 'throttleDown', label: 'Throttle down', keys: ['KeyF'] },
+  { id: 'speedBrake', label: 'Speed and wheel brakes (hold)', keys: ['KeyB'] },
+  { id: 'gear', label: 'Landing gear', keys: ['KeyG'] },
+  { id: 'mouseSteer', label: 'Steer with the mouse (hold)', keys: ['Mouse0'] },
+  { id: 'look', label: 'Look around (hold)', keys: ['Mouse2'] },
+  { id: 'lookBehind', label: 'Look behind (hold)', keys: ['KeyX'] },
+  { id: 'track', label: 'Track a target', keys: ['KeyT'] },
+  { id: 'camera', label: 'Next camera', keys: ['KeyV'] },
+  { id: 'recentre', label: 'Recentre the mouse stick', keys: ['KeyC'] },
+  { id: 'mouse', label: 'Mouse steering on, off', keys: ['KeyM'] },
+  { id: 'respawn', label: 'Start again', keys: ['Backspace'] },
+  { id: 'pause', label: 'Pause (Esc always works too)', keys: ['KeyP'] },
+  { id: 'controls', label: 'Show or hide the controls list', keys: ['KeyH'] },
+  { id: 'stats', label: 'Frame rate', keys: ['F3'] },
+];
+
+export const defaultBindings = (): Bindings =>
+  Object.fromEntries(ACTIONS.map(({ id, keys }) => [id, [...keys]])) as unknown as Bindings;
+
+/** Why a code cannot be used, or null when it can. */
+export function refusal(code: string): string | null {
+  if (/^Control/.test(code)) return 'Ctrl can close the tab when pressed with other keys.';
+  if (/^Shift/.test(code)) return 'Shift opens a Windows prompt when held or tapped.';
+  if (/^(Alt|Meta|OS|ContextMenu|PrintScreen)/.test(code)) return 'Windows uses that key.';
+  if (/^(Tab|CapsLock|NumLock|ScrollLock|F1|F5|F6|F7|F11|F12|Browser\w*)$/.test(code)) return 'The browser or Windows uses that key.';
+  if (code === 'Escape') return 'Esc always pauses.';
+  if (code === 'Space') return 'Space is kept for the guns.';
+  if (/^Mouse/.test(code) && !/^Mouse[012]$/.test(code)) return 'The browser uses that button to go back and forward.';
+  if (code === '' || code === 'Unidentified') return 'The browser does not name that key.';
+  return null;
+}
+
+export interface Slot {
+  action: Action;
+  index: number;
+}
+
+/** Where a code is used, or null. */
+export function findSlot(bindings: Bindings, code: string): Slot | null {
+  for (const { id } of ACTIONS) {
+    const index = bindings[id].indexOf(code);
+    if (index >= 0) return { action: id, index };
+  }
+  return null;
+}
+
+/** Put `code` in a slot. Whatever held it takes the old code, so nothing is ever left without a key. */
+export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
+  const next = Object.fromEntries(ACTIONS.map(({ id }) => [id, [...bindings[id]]])) as Record<Action, string[]>;
+  const other = findSlot(bindings, code);
+  const old = bindings[slot.action][slot.index]!;
+  if (other) next[other.action][other.index] = old;
+  next[slot.action][slot.index] = code;
+  return next;
+}
+
+/** Check saved bindings. Anything unusable brings back the defaults, all together so that no key ends up doing two jobs. */
+export function readBindings(saved: unknown): Bindings {
+  if (typeof saved !== 'object' || saved === null) return defaultBindings();
+  const from = saved as Record<string, unknown>;
+  const seen = new Set<string>();
+  const result = defaultBindings() as Record<Action, readonly string[]>;
+  for (const { id, keys } of ACTIONS) {
+    // Saved before this action existed.
+    const codes = from[id] ?? keys;
+    if (!Array.isArray(codes) || codes.length !== keys.length) return defaultBindings();
+    for (const code of codes) {
+      if (typeof code !== 'string' || refusal(code) !== null || seen.has(code)) return defaultBindings();
+      seen.add(code);
+    }
+    result[id] = [...(codes as string[])];
+  }
+  return result;
+}
+
+const NAMES: Record<string, string> = {
+  Mouse0: 'Left mouse', Mouse1: 'Middle mouse', Mouse2: 'Right mouse', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+  Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\',
+  Comma: ',', Period: '.', Slash: '/', IntlBackslash: '\\ (left)',
+};
+
+/** What a code is called on the keyboard. */
+export const keyName = (code: string): string =>
+  NAMES[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ').replace(/([a-z])([A-Z])/g, '$1 $2');

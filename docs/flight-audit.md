@@ -157,22 +157,22 @@ Sources marked forum or secondary are weak: PASS there means only that we agree 
 | response | 30k time 1 to 7G 450KIAS | - | none | 1.27 |  | UNVERIFIED |
 | response | 30k loop at 450KIAS | completes, no sideways drift | design | 53s min 147KIAS dalt -1788ft drift 0.0m |  | PASS |
 | response | roll authority 180KIAS, 30k vs SL | 149.61 | same dynamic pressure | 138.69 | -7.3% | PASS |
-| brake | SL 200KIAS: out 1.7 in 3.5 kt/s; added | 1.81 | q*S*0.06/m, coefficient NASA @5deg | 1.78 | -1.5% | PASS |
-| brake | SL 300KIAS: out 2.0 in 6.0 kt/s; added | 4.07 | q*S*0.06/m, coefficient NASA @5deg | 4 | -1.6% | PASS |
-| brake | SL 450KIAS: out 4.5 in 13.4 kt/s; added | 9.09 | q*S*0.06/m, coefficient NASA @5deg | 8.89 | -2.2% | PASS |
-| brake | SL 600KIAS: out 8.0 in 23.6 kt/s; added | 16.06 | q*S*0.06/m, coefficient NASA @5deg | 15.58 | -3.0% | PASS |
-| brake | 15k 200KIAS: out 1.8 in 3.6 kt/s; added | 1.81 | q*S*0.06/m, coefficient NASA @5deg | 1.79 | -1.2% | PASS |
-| brake | 15k 300KIAS: out 2.2 in 6.1 kt/s; added | 3.99 | q*S*0.06/m, coefficient NASA @5deg | 3.94 | -1.2% | PASS |
-| brake | 15k 450KIAS: out 4.2 in 12.7 kt/s; added | 8.62 | q*S*0.06/m, coefficient NASA @5deg | 8.51 | -1.2% | PASS |
-| brake | 15k 600KIAS: out 11.7 in 25.9 kt/s; added | 14.61 | q*S*0.06/m, coefficient NASA @5deg | 14.21 | -2.7% | PASS |
-| brake | 30k 200KIAS: out 1.6 in 3.4 kt/s; added | 1.75 | q*S*0.06/m, coefficient NASA @5deg | 1.74 | -1.0% | PASS |
-| brake | 30k 300KIAS: out 1.9 in 5.7 kt/s; added | 3.74 | q*S*0.06/m, coefficient NASA @5deg | 3.71 | -1.0% | PASS |
-| brake | 30k 450KIAS: out 6.2 in 13.7 kt/s; added | 7.65 | q*S*0.06/m, coefficient NASA @5deg | 7.53 | -1.6% | PASS |
-| brake | 30k 600KIAS: out 10.6 in 23.5 kt/s; added | 13.13 | q*S*0.06/m, coefficient NASA @5deg | 12.86 | -2.0% | PASS |
-| brake | same TAS 389kt: 30k/SL brake drag ratio | 0.38 | density ratio | 0.39 | 1.8% | PASS |
-| brake | SL deploy upset | pitch<1, roll<0.1 deg/s, dG<.2 | design | pitch 0.00 roll 0.00 dG 0.01 |  | PASS |
-| brake | 15k deploy upset | pitch<1, roll<0.1 deg/s, dG<.2 | design | pitch 0.00 roll 0.00 dG 0.01 |  | PASS |
-| brake | 30k deploy upset | pitch<1, roll<0.1 deg/s, dG<.2 | design | pitch 0.00 roll 0.00 dG 0.01 |  | PASS |
-| brake | in turn: slower with brake, G kept | slower | design | 453->433kt G 7.7->7.4 slip 0.0 |  | PASS |
-| brake | 60deg idle dive from 30k, KIAS at 5k | slower | design | 676 -> 545 |  | PASS |
-| brake | stall speed brake out vs in | 121.94 | same wing | 121.01 | -0.8% | PASS |
+| brake | SL 200KIAS: out 1.7 in 4.9 kt/s; added | 3.24 | q*S*k/m, k from NASA table at the flown AoA | 3.17 | -2.1% | PASS |
+| brake | SL 300KIAS: out 2.0 in 5.2 kt/s; added | 3.27 | q*S*k/m, k from NASA table at the flown AoA | 3.21 | -1.6% | PASS |
+| brake | SL 450KIAS: out 4.5 in 8.7 kt/s; added | 4.33 | q*S*k/m, k from NASA table at the flown AoA | 4.25 | -2.0% | PASS |
+| brake | SL 600KIAS: out 8.0 in 13.7 kt/s; added | 5.82 | q*S*k/m, k from NASA table at the flown AoA | 5.66 | -2.8% | PASS |
+| brake | 15k 200KIAS: out 1.8 in 5.0 kt/s; added | 3.25 | q*S*k/m, k from NASA table at the flown AoA | 3.19 | -1.7% | PASS |
+| brake | 15k 300KIAS: out 2.2 in 5.4 kt/s; added | 3.25 | q*S*k/m, k from NASA table at the flown AoA | 3.21 | -1.3% | PASS |
+| brake | 15k 450KIAS: out 4.2 in 8.4 kt/s; added | 4.23 | q*S*k/m, k from NASA table at the flown AoA | 4.19 | -1.1% | PASS |
+| brake | 15k 600KIAS: out 11.7 in 17.0 kt/s; added | 5.5 | q*S*k/m, k from NASA table at the flown AoA | 5.36 | -2.5% | PASS |
+| brake | 30k 200KIAS: out 1.6 in 4.8 kt/s; added | 3.26 | q*S*k/m, k from NASA table at the flown AoA | 3.21 | -1.4% | PASS |
+| brake | 30k 300KIAS: out 1.9 in 5.1 kt/s; added | 3.2 | q*S*k/m, k from NASA table at the flown AoA | 3.17 | -1.1% | PASS |
+| brake | 30k 450KIAS: out 6.2 in 10.2 kt/s; added | 4.02 | q*S*k/m, k from NASA table at the flown AoA | 3.96 | -1.6% | PASS |
+| brake | 30k 600KIAS: out 10.6 in 15.7 kt/s; added | 5.18 | q*S*k/m, k from NASA table at the flown AoA | 5.08 | -1.9% | PASS |
+| brake | same TAS 389kt: 30k/SL brake drag ratio, per unit NASA coefficient | 0.38 | density ratio | 0.38 | 1.0% | PASS |
+| brake | SL deploy upset | pitch<1, roll<0.1 deg/s, dG<.2 | design | pitch 0.00 roll 0.00 dG 0.00 |  | PASS |
+| brake | 15k deploy upset | pitch<1, roll<0.1 deg/s, dG<.2 | design | pitch 0.00 roll 0.00 dG 0.00 |  | PASS |
+| brake | 30k deploy upset | pitch<1, roll<0.1 deg/s, dG<.2 | design | pitch 0.00 roll 0.00 dG 0.00 |  | PASS |
+| brake | in turn: slower with brake, G kept | slower | design | 453->401kt G 7.7->6.9 slip 0.0 |  | PASS |
+| brake | 60deg idle dive from 30k, KIAS at 5k | slower | design | 676 -> 621 |  | PASS |
+| brake | stall speed brake out vs in | 121.94 | same wing | 118.75 | -2.6% | PASS |

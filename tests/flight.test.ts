@@ -6,7 +6,7 @@ import { DEG, rotate, vec3 } from '../src/sim/math';
 import { RESPAWN_DELAY, Simulation, STEP, STEP_RATE } from '../src/sim/simulation';
 
 const spec = AIRCRAFT[0]!;
-const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0.6, speedBrake: false, ...over });
+const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0.6, speedBrake: false, gear: false, ...over });
 const spawn = (airspeed = 220, altitude = 2000, throttle = 0.6): FlightState =>
   createFlightState(spec, { position: vec3(0, altitude, 0), heading: 0, airspeed, throttle });
 
@@ -196,7 +196,7 @@ describe('simulation', () => {
     const sim = make(9000);
     for (let i = 0; i < 12000; i++) {
       const flip = Math.floor(i / 50) % 2 ? 1 : -1;
-      sim.step({ pitch: flip, roll: -flip, yaw: flip, throttle: flip, speedBrake: flip > 0 });
+      sim.step({ pitch: flip, roll: -flip, yaw: flip, throttle: flip, speedBrake: flip > 0, gear: false });
       expect(Number.isFinite(sim.flight.position.x + sim.flight.orientation.w + sim.flight.g)).toBe(true);
     }
   });
