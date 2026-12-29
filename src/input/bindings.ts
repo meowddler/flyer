@@ -3,7 +3,7 @@
  * `Mouse0`, `Mouse1`, `Mouse2` for the left, middle and right buttons.
  */
 export type Action =
-  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'mouseSteer'
+  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'mouseSteer'
   | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'stats';
 
 /** One or two codes for each action. */
@@ -19,6 +19,7 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'throttleUp', label: 'Throttle up', keys: ['KeyR'] },
   { id: 'throttleDown', label: 'Throttle down', keys: ['KeyF'] },
   { id: 'speedBrake', label: 'Speed and wheel brakes (hold)', keys: ['KeyB'] },
+  { id: 'fire', label: 'Fire the gun (hold)', keys: ['Space'] },
   { id: 'gear', label: 'Landing gear', keys: ['KeyG'] },
   { id: 'mouseSteer', label: 'Steer with the mouse (hold)', keys: ['Mouse0'] },
   { id: 'look', label: 'Look around (hold)', keys: ['Mouse2'] },
@@ -43,7 +44,6 @@ export function refusal(code: string): string | null {
   if (/^(Alt|Meta|OS|ContextMenu|PrintScreen)/.test(code)) return 'Windows uses that key.';
   if (/^(Tab|CapsLock|NumLock|ScrollLock|F1|F5|F6|F7|F11|F12|Browser\w*)$/.test(code)) return 'The browser or Windows uses that key.';
   if (code === 'Escape') return 'Esc always pauses.';
-  if (code === 'Space') return 'Space is kept for the guns.';
   if (/^Mouse/.test(code) && !/^Mouse[012]$/.test(code)) return 'The browser uses that button to go back and forward.';
   if (code === '' || code === 'Unidentified') return 'The browser does not name that key.';
   return null;

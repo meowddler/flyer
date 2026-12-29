@@ -2,7 +2,7 @@ import { indicatedAirspeed } from '../sim/atmosphere';
 import type { FlightState } from '../sim/flight';
 import { rotate, rotateInverse, vec3, type Vec3 } from '../sim/math';
 
-/** Something a screen can show: the runway today, other jets once there is combat. */
+/** Something a screen can show: the runway and other jets. */
 export interface Contact {
   kind: 'runway' | 'enemy' | 'friend';
   position: Vec3;

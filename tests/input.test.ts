@@ -73,7 +73,7 @@ describe('key settings', () => {
   });
 
   it('refuses keys that Windows, the browser or the game needs', () => {
-    for (const code of ['ControlLeft', 'ShiftRight', 'AltLeft', 'MetaLeft', 'F5', 'F11', 'F12', 'Tab', 'Escape', 'Space', 'Mouse3', '']) {
+    for (const code of ['ControlLeft', 'ShiftRight', 'AltLeft', 'MetaLeft', 'F5', 'F11', 'F12', 'Tab', 'Escape', 'Mouse3', '']) {
       expect(refusal(code), code).not.toBeNull();
     }
     for (const code of ['KeyZ', 'Digit1', 'Mouse1', 'Numpad8', 'F2', 'Enter']) expect(refusal(code), code).toBeNull();

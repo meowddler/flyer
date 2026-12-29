@@ -49,8 +49,8 @@ Feel is believable but forgiving, not a strict simulator.
   and no two jets with the same stick. The speed brake is a thumb switch on the throttle. The Rafale's are its file's own, liked by the user as they are; the rest of its inside follows a photograph of a Rafale C (`RAFALE_PANEL`).
 - Instruments: `src/render/panels.ts` says where each jet's screens, moving levers (`quadrants`) and show switches (`boards`) are,
   `screens.ts` draws the pages,
-  `readings.ts` turns the flight state into what they read. The radar and map show `contacts` from `src/main.ts`: only the runway
-  now, and enemies must be added there in Layer 3. Simple and readable, not a full simulator, by the user's choice.
+  `readings.ts` turns the flight state into what they read. The radar and map show `contacts` from `src/main.ts`: the runway
+  and the enemy. Simple and readable, not a full simulator, by the user's choice.
 - Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
@@ -64,7 +64,9 @@ Feel is believable but forgiving, not a strict simulator.
    C) a jet-choosing page with a loading bar and D) a cockpit for each jet (**done, approved 2026-12-29**),
    E) working cockpit screens, own sticks and throttles, and a detailed inside for each jet (**done, approved 2026-12-29**),
    F) the main screen, times of day and the two HUDs (**done, approved 2026-12-29**).
-3. Combat: guns with bullet drop, guided missiles with limited energy, flares, AI. Configurable missile count.
+3. Combat, in progress. **Arcade guns and a practice jet: done, approved 2026-12-29:** `src/sim/combat.ts` (one simple gun for
+   every jet, hits, kills), `src/sim/drone.ts` (an opponent that only flies and turns, through `FlightInputs`), `src/render/combat.ts` (effects),
+   the sight in `hud.ts`. No missiles for now, by the user's choice. Still to come: an enemy that fights back, sound.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
    at 5 g and 10 s at 9 g, straight between them on log-log axes, with tunnel vision on the way.
@@ -79,10 +81,9 @@ Keyboard plus mouse as a joystick (on/off key, sensitivity, invert Y, recentre k
 left button is held: each press starts from centre and release centres it. Any steering key (pitch, roll, rudder)
 centres the mouse stick at once and holds it there; throttle keys do not. The speed brake is open only while B is held;
 B also works the wheel brakes on the ground.
-Hold the right button to look around (the view returns on release), X looks behind, T tracks a target (the runway until
-there are enemies), V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
-`src/input/bindings.ts`. G is the gear (flaps follow), H shows or hides the controls list. Gamepad later. Space is kept
-free for guns. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys).
+Hold the right button to look around (the view returns on release), X looks behind, T tracks the enemy, then the runway, then nothing, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
+`src/input/bindings.ts`. G is the gear (flaps follow), H shows or hides the controls list. Gamepad later. Space
+fires the gun. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys).
 
 ## Notes
 - The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery. The runway runs north-south.

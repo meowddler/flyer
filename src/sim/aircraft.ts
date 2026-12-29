@@ -108,7 +108,9 @@ export interface AircraftSpec {
     /** Equivalent (sea-level) airspeed above which controls have full authority, m/s. */
     fullAuthoritySpeed: number;
   };
-  /** Weapon ids. Unused until the combat layer. */
+  /** Where the gun's rounds leave the jet. */
+  gunPort: Point;
+  /** Weapon ids. Unused: every jet has the same simple gun, see `combat.ts`. */
   weapons: readonly string[];
 }
 
@@ -314,6 +316,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       yawResponse: num(handling, 'handling.yawResponse', 0.1, 50),
       fullAuthoritySpeed: num(handling, 'handling.fullAuthoritySpeed', 10, 1000),
     },
+    gunPort: point(root['gunPort'], 'gunPort'),
     weapons: weapons as string[],
   };
   if (spec.limits.relaxedAlpha >= spec.stallAngle) problems.push('limits.relaxedAlpha must be below stallAngle');

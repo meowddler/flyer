@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { AIRCRAFT } from '../src/data/aircraft';
+import { HOME_BASE } from '../src/data/airfields';
+import { aimPoint, Combat, GUN } from '../src/sim/combat';
+import { copyVec, DEG, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
+import { Simulation, STEP } from '../src/sim/simulation';
+import { idle } from './pilot';
+
+const by = (id: string) => AIRCRAFT.find((a) => a.id === id)!;
+const spawn = { position: vec3(0, 1500, 0), heading: 0, airspeed: 200, throttle: 0.6 };
+const air = idle({ gear: false, throttle: 0.6 });
+const meet = (enemy = 'tejas') => {
+  const player = new Simulation(by('fa-18e'), { ...spawn }, HOME_BASE);
+  return { player, combat: new Combat(player, by(enemy)) };
+};
+/** Point the player's nose straight at the aiming circle, whatever the jet itself could do. */
+const aim = (player: Simulation, combat: Combat): void => {
+  const { point } = aimPoint(player.flight, combat.enemy.flight);
+  const p = player.flight.position;
+  const [x, y, z] = [point.x - p.x, point.y - p.y, point.z - p.z];
+  setFromHeadingPitchRoll(player.flight.orientation, Math.atan2(x, -z), Math.atan2(y, Math.hypot(x, z)), 0);
+};
+
+describe('the practice jet', () => {
+  for (const id of ['tejas', 'su-30mki']) {
+    it(`flies its routine safely for five minutes in the ${id}`, () => {
+      const { player, combat } = meet(id);
+      const { enemy } = combat;
+      let [low, high, slow, bank] = [Infinity, 0, Infinity, 0];
+      for (let i = 0; i < 300 / STEP; i++) {
+        // The player stays where it is, so that nothing is brought back.
+        copyVec(player.flight.position, enemy.flight.position).z += 3000;
+        combat.step(false);
+        const f = enemy.flight;
+        expect(f.crashed).toBe(false);
+        low = Math.min(low, f.position.y);
+        high = Math.max(high, f.position.y);
+        slow = Math.min(slow, f.airspeed);
+        bank = Math.max(bank, Math.abs(f.velocity.x));
+      }
+      expect(enemy.spawnCount).toBe(1);
+      expect(low).toBeGreaterThan(1300);
+      expect(high).toBeLessThan(1900);
+      expect(slow).toBeGreaterThan(130);
+      expect(bank).toBeGreaterThan(100);
+    });
+  }
+});
+
+describe('the gun', () => {
+  it('fires at its rate and runs dry', () => {
+    const { player, combat } = meet();
+    for (let i = 0; i < 2 / STEP; i++) { player.step(air); combat.step(true); }
+    expect(GUN.rounds - combat.ammo).toBeGreaterThanOrEqual(39);
+    expect(GUN.rounds - combat.ammo).toBeLessThanOrEqual(41);
+    combat.ammo = 1;
+    for (let i = 0; i < 3 / STEP; i++) { player.step(air); combat.step(true); }
+    expect(combat.ammo).toBe(0);
+    expect(combat.rounds.some((r) => r.live)).toBe(false);
+    player.respawn();
+    combat.step(false);
+    expect(combat.ammo).toBe(GUN.rounds);
+  });
+
+  it('brings the jet down in ten hits when the nose is on the circle', () => {
+    for (const heading of [0, 60 * DEG, 180 * DEG]) {
+      const { player, combat } = meet();
+      const { enemy } = combat;
+      enemy.spawn = { ...enemy.spawn, position: vec3(100, 1600, -900), heading };
+      enemy.respawn();
+      const kinds: string[] = [];
+      for (let i = 0; i < 3 / STEP && combat.kills === 0; i++) {
+        player.step(air);
+        aim(player, combat);
+        combat.step(true);
+        kinds.push(...combat.events.splice(0).map((e) => e.kind));
+      }
+      expect(combat.kills).toBe(1);
+      expect(combat.ammo).toBe(GUN.rounds);
+      expect(kinds.filter((k) => k === 'hit')).toHaveLength(9);
+      expect(kinds.at(-1)).toBe('down');
+      expect(enemy.flight.crashReason).toBe('SHOT DOWN');
+    }
+  });
+
+  it('misses with the nose off the jet, and is stopped by the ground and hangars', () => {
+    const { player, combat } = meet();
+    setFromHeadingPitchRoll(player.flight.orientation, 90 * DEG, 0, 0);
+    combat.step(true);
+    for (let i = 0; i < 2 / STEP; i++) combat.step(false);
+    expect(combat.health).toBe(100);
+    expect(combat.events).toHaveLength(0);
+    const { x, z } = HOME_BASE.buildings[0]!;
+    copyVec(player.flight.position, vec3(x - 300, 8, z));
+    combat.step(true);
+    for (let i = 0; i < 1 / STEP; i++) combat.step(false);
+    expect(combat.events.map((e) => e.kind)).toEqual(['ground']);
+    expect(Math.abs(combat.events[0]!.position.x - x)).toBeLessThan(23);
+  });
+});
+
+describe('after a fight', () => {
+  it('a new jet comes in ahead, with full health', () => {
+    const { player, combat } = meet();
+    combat.enemy.flight.crashed = true;
+    combat.health = 0;
+    for (let i = 0; i < 3.2 / STEP; i++) { player.step(air); combat.step(false); }
+    const { position } = combat.enemy.flight;
+    expect(combat.enemy.flight.crashed).toBe(false);
+    expect(combat.health).toBe(100);
+    expect(player.flight.position.z - position.z).toBeGreaterThan(2000);
+    expect(position.y).toBeGreaterThanOrEqual(900);
+  });
+
+  it('running into the other jet ends both', () => {
+    const { player, combat } = meet();
+    copyVec(player.flight.position, combat.enemy.flight.position);
+    combat.step(false);
+    expect(player.flight.crashReason).toBe('HIT THE OTHER JET');
+    expect(combat.enemy.flight.crashed).toBe(true);
+  });
+
+  it('gives the same result every time', () => {
+    const play = () => {
+      const { player, combat } = meet();
+      for (let i = 0; i < 20 / STEP; i++) { player.step(air); combat.step(i % 300 < 150); }
+      return JSON.stringify([combat.enemy.flight.position, combat.ammo, combat.rounds]);
+    };
+    expect(play()).toBe(play());
+  });
+});

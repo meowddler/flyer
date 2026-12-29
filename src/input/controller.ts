@@ -40,7 +40,7 @@ export class InputController {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' || this.press(e.code, e.repeat)) e.preventDefault();
       if (e.code === 'Escape' && !e.repeat) this.onCommand('pause');
-      // Kept free for the guns; it would otherwise press a focused button.
+      // It would otherwise press a focused button, even when the gun has another key.
       if (e.code === 'Space' && this.active) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.lift(e.code));
@@ -87,6 +87,10 @@ export class InputController {
 
   get lookBehind(): boolean {
     return this.on('lookBehind');
+  }
+
+  get firing(): boolean {
+    return this.on('fire');
   }
 
   /** Start or stop reading controls, taking or releasing the mouse to match. */

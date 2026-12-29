@@ -5,7 +5,7 @@ import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
-import { Hud, KNOTS } from './hud/hud';
+import { Hud, type HudFrame, KNOTS } from './hud/hud';
 import { KeySettings } from './hud/key-settings';
 import { element, Menu } from './hud/menu';
 import { onEscape } from './hud/pages';
@@ -20,6 +20,8 @@ import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
+import { CombatEffects } from './render/combat';
+import { aimPoint, Combat, GUN } from './sim/combat';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
@@ -31,6 +33,10 @@ const MAX_PIXEL_RATIO = 1.5;
 const SEAT_NEAR = 0.03;
 /** The pilot looks this far below the nose, so that the instruments are in sight, rad. */
 const HEAD_BOW = 0.15;
+/** The aiming circle shows when the enemy is this near, m. */
+const GUN_REACH = 1400;
+/** Who the practice jet is, the lightest file first: never the player's own type. */
+const OPPONENTS = ['tejas', 'su-30mki'] as const;
 
 /** Standing on its wheels, as on the apron. */
 const PARKED: JetPose = {
@@ -75,12 +81,18 @@ function startGame(): void {
   };
   showKeys();
   controlsList.show(settings.showControls);
-  /** Until there are enemies, the track camera follows the runway. */
+  /** The track key goes from the enemy to the runway to nothing. */
   const { runway } = HOME_BASE;
   const landmark = new Vector3((runway.minX + runway.maxX) / 2, 0, (runway.minZ + runway.maxZ) / 2);
-  /** What the cockpit's screens can show. Enemies join the runway here once there is combat. */
-  const contacts: readonly Contact[] = [{ kind: 'runway', position: landmark, heading: 0, length: runway.maxZ - runway.minZ }];
-  let tracking = false;
+  /** What the cockpit's screens can show: the runway, and the enemy while there is one. */
+  const strip: Contact = { kind: 'runway', position: landmark, heading: 0, length: runway.maxZ - runway.minZ };
+  const contacts: Contact[] = [strip];
+  let tracking: 'enemy' | 'runway' | null = null;
+  /** The gun and the practice jet. There is none until that jet has loaded. */
+  let combat: Combat | null = null;
+  let rival: { spec: AircraftSpec; model: JetModel } | null = null;
+  const rivalPosition = new Vector3();
+  const effects = new CombatEffects(scene, Math.ceil(GUN.rate * GUN.life) + 1);
   let paused = true;
   let started = false;
   /** The camera's way from the main screen to the flight, 0 to 1, or null. */
@@ -226,6 +238,37 @@ function startGame(): void {
       veil.classList.remove('dark');
     }, 240);
   };
+  const endCombat = (): void => {
+    combat = null;
+    effects.clear();
+    rival?.model.root.removeFromParent();
+  };
+  /** Bring in the practice jet, loaded behind the flight so that the player never waits for it. */
+  const meetRival = async (): Promise<void> => {
+    const own = simulation;
+    const next = jetBy(OPPONENTS.find((id) => id !== spec.id)!);
+    if (rival?.spec !== next) {
+      if (rival) disposeJet(rival.model);
+      rival = null;
+      const wheels = next.gear.wheels.map((w) => w.position);
+      let model: JetModel;
+      try {
+        model = await loadJetModel(next.model, wheels, next.hudGlass, () => undefined);
+        takeSeat(model.cockpit, false);
+        await renderer.compileAsync(model.root, rig.camera, scene);
+      } catch (error) {
+        console.warn(`Could not load the practice jet.`, error);
+        model = buildDelta(wheels);
+      }
+      // The player has chosen another jet meanwhile, or gone back to the main screen, or another load was faster.
+      if (simulation !== own || !flown || rival) {
+        disposeJet(model);
+        return;
+      }
+      rival = { spec: next, model };
+    }
+    combat = new Combat(simulation, next);
+  };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet): void => {
     apron.show(null);
@@ -246,6 +289,8 @@ function startGame(): void {
       rolled = 0;
       settings.jet = spec.id;
       saveSettings(settings);
+      endCombat();
+      void meetRival();
     }
     rig.eye.copy(next.model.cockpit.eye);
     scene.add(next.model.root);
@@ -306,6 +351,7 @@ function startGame(): void {
   const leave = (): void => fade(() => {
     const jet = flown!;
     flown = null;
+    endCombat();
     started = false;
     wanted = jet.spec;
     jet.model.cockpit.view.removeFromParent();
@@ -315,7 +361,7 @@ function startGame(): void {
   const gearKnots = (): number => Math.round((spec.gear.maxSpeed * KNOTS) / 10) * 10;
   const commands: Record<Command, () => void> = {
     camera: () => rig.toggle(),
-    track: () => { tracking = !tracking; },
+    track: () => { tracking = tracking === null && combat ? 'enemy' : tracking === 'runway' ? null : 'runway'; },
     recentre: () => input.mouse.recentre(),
     respawn,
     gear: () => {
@@ -392,6 +438,22 @@ function startGame(): void {
   let lastSpawn = 0;
   let smoothedFrame = 1 / 60;
 
+  /** What the display needs to know about the fight. */
+  const gunFrame = ({ enemy, ammo, sinceShot, sinceHit, kills, health }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
+    const { crashed, crashReason } = enemy.flight;
+    const distance = rivalPosition.distanceTo(from);
+    let aim = null;
+    if (!crashed && distance < GUN_REACH) {
+      const { point } = aimPoint(simulation.flight, enemy.flight);
+      const circle = new Vector3(point.x, point.y, point.z).sub(simulation.flight.position).add(from);
+      aim = { circle, nose: new Vector3(0, 0, -circle.distanceTo(from)).applyQuaternion(facing).add(from) };
+    }
+    return {
+      ammo, sinceShot, sinceHit, kills, aim, down: crashed && crashReason === 'SHOT DOWN',
+      enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health },
+    };
+  };
+
   renderer.setAnimationLoop((now: number) => {
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
@@ -402,7 +464,10 @@ function startGame(): void {
       // A new flight must not begin with the last one's throttle and gear.
       if (simulation.spawnCount !== lastSpawn) input.reset(simulation.spawn.throttle, simulation.flight.gear > 0);
       controls = input.read(dt);
-      for (let n = clock.advance(elapsed); n > 0; n--) simulation.step(controls);
+      for (let n = clock.advance(elapsed); n > 0; n--) {
+        simulation.step(controls);
+        combat?.step(input.firing);
+      }
       // The simulation has begun to raise it, so the handle goes up too: it must not come down again by itself.
       if (simulation.spawnCount === lastSpawn && input.gear && tooFastForGear(simulation.flight, spec)) {
         input.gear = false;
@@ -449,6 +514,27 @@ function startGame(): void {
       rig.snap(orientation);
     }
 
+    const foe = combat && rival && combat.enemy.flight;
+    if (combat && rival && foe) {
+      const { enemy } = combat;
+      const { root } = rival.model;
+      const [a, b] = [enemy.previousPosition, foe.position];
+      rivalPosition.set(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t));
+      root.position.copy(rivalPosition);
+      nlerpQuat(root.quaternion, enemy.previousOrientation, foe.orientation, t);
+      root.visible = !foe.crashed;
+      if (root.parent !== scene) scene.add(root);
+      rival.model.update({
+        ...PARKED, afterburner: foe.afterburner, gear: 0, compression: [0, 0, 0], time: foe.time,
+        roll: clamp(-foe.rates.z, -1, 1), pitch: clamp(foe.rates.x * 3, -1, 1),
+      });
+      const nose = new Vector3(0, 0, -1).applyQuaternion(root.quaternion);
+      contacts.length = 1;
+      if (!foe.crashed) contacts.push({ kind: 'enemy', position: rivalPosition, heading: Math.atan2(nose.x, -nose.z) });
+      effects.update(combat, (1 - t) * STEP, dt, !foe.crashed && combat.health <= 50 ? rivalPosition : null);
+    } else contacts.length = 1;
+    const target = tracking === 'runway' ? landmark : tracking === 'enemy' && foe ? rivalPosition : null;
+
     const alphaDeg = Math.abs(flight.alpha) / DEG;
     const buffet = flight.crashed ? 0
       : clamp((alphaDeg - spec.limits.relaxedAlpha) / (spec.limits.maxAlpha - spec.limits.relaxedAlpha), 0, 1);
@@ -456,7 +542,7 @@ function startGame(): void {
     look.reach = rig.mode === 'cockpit' ? NECK : Infinity;
     rig.update({
       position, orientation, velocity: flight.velocity, airspeed: flight.airspeed, alpha: flight.alpha, gear: flight.gear, buffet: paused ? 0 : buffet,
-    }, { yaw: look.yaw, pitch: look.pitch, zoom: look.zoom, behind: input.lookBehind, target: tracking ? landmark : null }, dt);
+    }, { yaw: look.yaw, pitch: look.pitch, zoom: look.zoom, behind: input.lookBehind, target }, dt);
     environment.update(rig.camera.position);
     const seated = rig.mode === 'cockpit';
     const body = seated ? jet.cockpit.view : jet.root;
@@ -512,7 +598,9 @@ function startGame(): void {
       paused,
       seated,
       steerKey: keyName(settings.keys.mouseSteer[0]!),
-      target: tracking ? { name: 'RUNWAY', position: landmark, distance: landmark.distanceTo(position) } : null,
+      target: target && !(target === rivalPosition && foe?.crashed)
+        ? { name: target === landmark ? 'RUNWAY' : 'ENEMY', position: target, distance: target.distanceTo(position) } : null,
+      gun: combat && foe ? gunFrame(combat, position, orientation) : null,
       cameraName: { chase: 'CHASE', cockpit: 'COCKPIT', flyby: 'FLY-BY' }[rig.mode],
       stats: showStats
         ? `${Math.round(1 / smoothedFrame)} FPS  ${(smoothedFrame * 1000).toFixed(1)} MS  ${renderer.info.render.calls} DRAWS  ${Math.round(renderer.info.render.triangles / 1000)}K TRIS`
@@ -523,7 +611,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, apron, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, apron, renderer, rig, input, settings, scene },
     });
   }
 }

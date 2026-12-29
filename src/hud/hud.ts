@@ -35,6 +35,19 @@ export interface HudFrame {
   /** The point being tracked. */
   target: { name: string; position: Vector3; distance: number } | null;
   cameraName: string;
+  /** The gun, and the jet to use it on while there is one. */
+  gun: {
+    ammo: number;
+    /** Seconds since the gun last fired, and since a round last hit. */
+    sinceShot: number;
+    sinceHit: number;
+    kills: number;
+    /** Just shot down. */
+    down: boolean;
+    enemy: { name: string; position: Vector3; distance: number; health: number } | null;
+    /** While in reach: where to put the nose, and where the nose is at that distance. */
+    aim: { circle: Vector3; nose: Vector3 } | null;
+  } | null;
   /** Height of the aircraft origin when standing on its wheels, m. */
   parkedHeight: number;
   maxSinkRate: number;
@@ -139,12 +152,14 @@ export class Hud {
     if (now - this.throttleMoved < NOTICE) {
       reading.words.unshift(frame.throttle > frame.afterburnerThreshold ? 'AFTERBURNER' : `THROTTLE ${Math.round(frame.throttle * 100)}%`);
     }
+    if (frame.gun && (frame.gun.sinceShot < NOTICE || frame.gun.ammo === 0)) reading.words.unshift(frame.gun.ammo ? `GUN ${frame.gun.ammo}` : 'GUN EMPTY');
     const glassInView = frame.glass !== null && this.onGlass(frame.glass, frame, reading);
     if (!frame.seated) this.outside(frame, reading);
 
     const cx = this.width / 2;
     const cy = this.height / 2;
     if (frame.target) this.targetMark(frame.target, frame.camera);
+    if (frame.gun) this.gunSight(frame.gun, frame);
     if (frame.mouse) this.stickBox(cx, this.height - 62 * s, frame.mouse, frame.steerKey);
     this.warnings(cx, cy, flight, frame, glassInView);
     if (now - this.cameraMoved < NOTICE) this.text(frame.cameraName, 18 * s, this.height - 20 * s, 12, 'left');
@@ -340,6 +355,63 @@ export class Hud {
     if (flight.gear > 0 && !flight.onGround) line(-3, rung.gap, rung.outer, 0, '3°', AMBER, [2 * unit, 3 * unit]);
   }
 
+  /** Screen point of a place in the world, or null behind the camera. */
+  private place(point: Vector3, camera: PerspectiveCamera): { x: number; y: number } | null {
+    return this.project(point.x - camera.position.x, point.y - camera.position.y, point.z - camera.position.z, camera);
+  }
+
+  /** A frame and a health bar on the enemy; in reach, a circle to fly the cross onto. */
+  private gunSight({ enemy, aim, sinceHit, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation }: HudFrame): void {
+    const { ctx, scale: s } = this;
+    if (flight.crashed) return;
+    if (down) this.text(`ENEMY DOWN   ${kills}`, this.width / 2, this.height / 2 - 170 * s, 26, 'center', AMBER);
+    const at = enemy && this.place(enemy.position, camera);
+    if (enemy && at) {
+      // It grows with the jet, so that it never covers it.
+      const r = Math.max(13 * s, (9 / Math.max(enemy.distance, 20)) * this.focal(camera));
+      const color = sinceHit < 0.15 ? AMBER : RED;
+      this.stroke(() => {
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+          ctx.moveTo(at.x + a * r, at.y + b * r * 0.5);
+          ctx.lineTo(at.x + a * r, at.y + b * r);
+          ctx.lineTo(at.x + a * r * 0.5, at.y + b * r);
+        }
+      }, color);
+      const { distance } = enemy;
+      this.text(distance < 1852 ? `${Math.round(distance / 10) * 10} M` : `${(distance / 1852).toFixed(1)} NM`, at.x, at.y + r + 11 * s, 12, 'center', color);
+      if (enemy.health < 100) {
+        ctx.fillStyle = SHADE;
+        ctx.fillRect(at.x - 18 * s, at.y - r - 9 * s, 36 * s, 4 * s);
+        ctx.fillStyle = color;
+        ctx.fillRect(at.x - 18 * s, at.y - r - 9 * s, 0.36 * enemy.health * s, 4 * s);
+      }
+    }
+    if (!aim) return;
+    const [circle, nose] = [this.place(aim.circle, camera), this.place(aim.nose, camera)];
+    if (!circle || !nose) return;
+    ctx.save();
+    if (glass) {
+      // From the seat, the sight is part of the display on the glass.
+      const corners = glass.map(([x, y, z]) => {
+        const v = new Vector3(x, y, z).applyQuaternion(orientation);
+        return this.project(v.x, v.y, v.z, camera);
+      });
+      ctx.beginPath();
+      if (!corners.includes(null)) for (const corner of corners) ctx.lineTo(corner!.x, corner!.y);
+      ctx.clip();
+    }
+    const near = Math.hypot(circle.x - nose.x, circle.y - nose.y) < 14 * s;
+    this.stroke(() => {
+      ctx.moveTo(circle.x + 18 * s, circle.y);
+      ctx.arc(circle.x, circle.y, 18 * s, 0, Math.PI * 2);
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        ctx.moveTo(nose.x + a * 7 * s, nose.y + b * 7 * s);
+        ctx.lineTo(nose.x + a * 13 * s, nose.y + b * 13 * s);
+      }
+    }, near ? AMBER : GREEN, 1.5);
+    ctx.restore();
+  }
+
   /** A box on the target, or an arrow pointing to it when it is out of view. */
   private targetMark(target: { name: string; position: Vector3; distance: number }, camera: PerspectiveCamera): void {
     const { ctx, scale: s } = this;
@@ -351,6 +423,8 @@ export class Hud {
     const y = this.height / 2 + (v.y / v.z) * f;
     const edge = 40 * s;
     if (v.z < 0 && x > edge && x < this.width - edge && y > edge && y < this.height - edge) {
+      // The gun sight already frames the enemy.
+      if (target.name === 'ENEMY') return;
       const r = 13 * s;
       this.stroke(() => ctx.rect(x - r, y - r, 2 * r, 2 * r), AMBER);
       this.text(label, x, y - r - 12 * s, 13, 'center', AMBER);

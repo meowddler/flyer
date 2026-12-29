@@ -30,13 +30,14 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | Q / E | Rudder left / right. Steers the nose wheel on the ground |
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
+| Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Ten hits bring the practice jet down |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |
 | M | Mouse steering on / off |
 | Hold right mouse button | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
 | X (hold) | Look behind |
-| T | Track the runway: keeps it in view, with an arrow when it is out of sight. Enemy jets later |
+| T | Track the enemy, then the runway, then nothing: keeps it in view, with an arrow when it is out of sight |
 | V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with working screens and dials, and a stick that follows your controls |
 | Backspace | Start again |
 | H | Show / hide the controls list |
