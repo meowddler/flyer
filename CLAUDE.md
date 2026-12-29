@@ -66,7 +66,10 @@ Feel is believable but forgiving, not a strict simulator.
    F) the main screen, times of day and the two HUDs (**done, approved 2026-12-29**).
 3. Combat, in progress. **Arcade guns and a practice jet: done, approved 2026-12-29:** `src/sim/combat.ts` (one simple gun for
    every jet, hits, kills), `src/sim/drone.ts` (an opponent that only flies and turns, through `FlightInputs`), `src/render/combat.ts` (effects),
-   the sight in `hud.ts`. No missiles for now, by the user's choice. Still to come: an enemy that fights back, sound.
+   the sight in `hud.ts`. No missiles for now, by the user's choice.
+   **An enemy that fights back: done, approved 2026-12-29:** `src/sim/ace.ts` picks a mood (attack, defend, rest, speed, pull up)
+   and steers with a player's own controls and limits. The user wants a dogfight that changes hands: `press` and `rest` in `SKILLS`. Levels are chosen on
+   the main screen. It holds off until the player has been airborne for 6 s. Still to come: sound, more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
    at 5 g and 10 s at 9 g, straight between them on log-log axes, with tunnel vision on the way.

@@ -51,15 +51,15 @@ describe('the gun', () => {
   it('fires at its rate and runs dry', () => {
     const { player, combat } = meet();
     for (let i = 0; i < 2 / STEP; i++) { player.step(air); combat.step(true); }
-    expect(GUN.rounds - combat.ammo).toBeGreaterThanOrEqual(39);
-    expect(GUN.rounds - combat.ammo).toBeLessThanOrEqual(41);
-    combat.ammo = 1;
+    expect(GUN.rounds - combat.me.ammo).toBeGreaterThanOrEqual(39);
+    expect(GUN.rounds - combat.me.ammo).toBeLessThanOrEqual(41);
+    combat.me.ammo = 1;
     for (let i = 0; i < 3 / STEP; i++) { player.step(air); combat.step(true); }
-    expect(combat.ammo).toBe(0);
+    expect(combat.me.ammo).toBe(0);
     expect(combat.rounds.some((r) => r.live)).toBe(false);
     player.respawn();
     combat.step(false);
-    expect(combat.ammo).toBe(GUN.rounds);
+    expect(combat.me.ammo).toBe(GUN.rounds);
   });
 
   it('brings the jet down in ten hits when the nose is on the circle', () => {
@@ -76,7 +76,7 @@ describe('the gun', () => {
         kinds.push(...combat.events.splice(0).map((e) => e.kind));
       }
       expect(combat.kills).toBe(1);
-      expect(combat.ammo).toBe(GUN.rounds);
+      expect(combat.me.ammo).toBe(GUN.rounds);
       expect(kinds.filter((k) => k === 'hit')).toHaveLength(9);
       expect(kinds.at(-1)).toBe('down');
       expect(enemy.flight.crashReason).toBe('SHOT DOWN');
@@ -88,7 +88,7 @@ describe('the gun', () => {
     setFromHeadingPitchRoll(player.flight.orientation, 90 * DEG, 0, 0);
     combat.step(true);
     for (let i = 0; i < 2 / STEP; i++) combat.step(false);
-    expect(combat.health).toBe(100);
+    expect(combat.foe.health).toBe(100);
     expect(combat.events).toHaveLength(0);
     const { x, z } = HOME_BASE.buildings[0]!;
     copyVec(player.flight.position, vec3(x - 300, 8, z));
@@ -103,11 +103,11 @@ describe('after a fight', () => {
   it('a new jet comes in ahead, with full health', () => {
     const { player, combat } = meet();
     combat.enemy.flight.crashed = true;
-    combat.health = 0;
+    combat.foe.health = 0;
     for (let i = 0; i < 3.2 / STEP; i++) { player.step(air); combat.step(false); }
     const { position } = combat.enemy.flight;
     expect(combat.enemy.flight.crashed).toBe(false);
-    expect(combat.health).toBe(100);
+    expect(combat.foe.health).toBe(100);
     expect(player.flight.position.z - position.z).toBeGreaterThan(2000);
     expect(position.y).toBeGreaterThanOrEqual(900);
   });
@@ -124,7 +124,7 @@ describe('after a fight', () => {
     const play = () => {
       const { player, combat } = meet();
       for (let i = 0; i < 20 / STEP; i++) { player.step(air); combat.step(i % 300 < 150); }
-      return JSON.stringify([combat.enemy.flight.position, combat.ammo, combat.rounds]);
+      return JSON.stringify([combat.enemy.flight.position, combat.me.ammo, combat.rounds]);
     };
     expect(play()).toBe(play());
   });

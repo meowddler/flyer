@@ -42,6 +42,21 @@ describe('mouse stick', () => {
     expect(Math.hypot(fast.x, fast.y)).toBeLessThanOrEqual(1.0001);
   });
 
+  it('holds through the false jumps that browsers send while they have the mouse', () => {
+    for (const jump of [-540, -1200, 540]) {
+      const m = new MouseStick();
+      m.press();
+      for (let i = 0; i < 15; i++) m.move(8, 0, 1);
+      const { x } = m;
+      m.move(jump, 0, 1);
+      m.move(0, jump, 1);
+      expect(Math.abs(m.x - x)).toBeLessThan(0.05);
+      expect(Math.abs(m.y)).toBeLessThan(0.05);
+      for (let i = 0; i < 3; i++) m.move(-8, 0, 1);
+      expect(m.x).toBeLessThan(x);
+    }
+  });
+
   it('has a dead zone and reaches full deflection', () => {
     expect([0.02, 1, -1].map(shapeAxis)).toEqual([0, 1, -1]);
     expect(shapeAxis(0.5)).toBeLessThan(0.5);
@@ -55,7 +70,7 @@ it('approach never overshoots', () => {
 describe('settings', () => {
   it('survives missing, corrupt and out-of-range data', () => {
     const defaults = readSettings(null);
-    expect(defaults).toEqual({ mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', time: 'evening', jet: '', showControls: true, keys: defaultBindings() });
+    expect(defaults).toEqual({ mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', time: 'evening', enemy: 'easy', jet: '', showControls: true, keys: defaultBindings() });
     for (const bad of ['{oops', 'null', '7']) expect(readSettings(bad)).toEqual(defaults);
     expect(readSettings('{"mouseSensitivity":99,"invertY":true}')).toMatchObject({ mouseSensitivity: 3, invertY: true });
     expect(readSettings('{"start":"moon","showControls":"no"}')).toEqual(defaults);

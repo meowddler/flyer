@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, MeshLambertMaterial, Quaternion,
+  AdditiveBlending, BoxGeometry, CanvasTexture, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion,
   type Scene, Vector3,
 } from 'three';
 import type { Combat } from '../sim/combat';
@@ -12,6 +12,18 @@ const AHEAD = new Vector3(0, 0, -1);
 
 interface Puff { age: number; life: number; size: number; glows: boolean; position: Vector3; velocity: Vector3 }
 
+/** A round spot that fades out to its edge. */
+function softSpot(): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const pen = canvas.getContext('2d')!;
+  const fade = pen.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [at, strength] of [[0, 1], [0.35, 0.75], [0.7, 0.22], [1, 0]] as const) fade.addColorStop(at, `rgba(255, 255, 255, ${strength})`);
+  pen.fillStyle = fade;
+  pen.fillRect(0, 0, 64, 64);
+  return new CanvasTexture(canvas);
+}
+
 /** Rounds, sparks, smoke and explosions. All of one kind are drawn together, and nothing is made while playing. */
 export class CombatEffects {
   private readonly streaks: InstancedMesh;
@@ -22,16 +34,19 @@ export class CombatEffects {
   private trail = 0;
   private readonly matrix = new Matrix4();
   private readonly turn = new Quaternion();
-  private readonly still = new Quaternion();
   private readonly at = new Vector3();
   private readonly way = new Vector3();
   private readonly size = new Vector3();
+  private readonly ours = new Color(1, 0.75, 0.3);
+  private readonly heat = new Color();
+  private readonly theirs = new Color(1, 0.25, 0.12);
 
   constructor(scene: Scene, rounds: number) {
-    const glow = (color: Color): MeshBasicMaterial => new MeshBasicMaterial({ color, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
-    this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 0.75, 0.3)), rounds);
-    this.smoke = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshLambertMaterial({ color: 0x6b6763 }), PUFFS);
-    this.fire = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshBasicMaterial({ color: 0xff9838, fog: false }), PUFFS);
+    const soft = softSpot();
+    const glow = (color: Color, map: CanvasTexture | null = null): MeshBasicMaterial => new MeshBasicMaterial({ color, map, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
+    this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 1, 1)), rounds);
+    this.smoke = new InstancedMesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ color: 0x55514d, map: soft, transparent: true, opacity: 0.6, depthWrite: false }), PUFFS);
+    this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS);
     for (const mesh of [this.streaks, this.smoke, this.fire]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       // They are all over the sky, so one box round them means nothing.
@@ -46,26 +61,28 @@ export class CombatEffects {
     this.streaks.count = this.smoke.count = this.fire.count = 0;
   }
 
-  /** `late` is how far this frame lags the latest step, s. `smoking` is where a damaged jet trails smoke, if one does. */
-  update(combat: Combat, late: number, dt: number, smoking: Vector3 | null): void {
+  /** `late` is how far this frame lags the latest step, s. `smoking` is where damaged jets trail smoke. */
+  update(combat: Combat, late: number, dt: number, smoking: readonly Vector3[], camera: Quaternion): void {
     for (const { kind, position } of combat.events.splice(0)) {
       if (kind === 'down') this.explode(position);
       else for (let i = 0; i < 4; i++) this.puff(position, 0.35, kind === 'hit' ? 1.6 : 1, kind === 'hit', 14, i);
     }
     this.trail += dt;
-    if (smoking && this.trail > 0.05) {
+    if (this.trail > 0.05) {
       this.trail = 0;
-      this.puff(smoking, 1.4, 2.2, false, 2, this.next);
+      for (const place of smoking) this.puff(place, 1.4, 2.2, false, 2, this.next);
     }
     let count = 0;
-    for (const { live, position, velocity } of combat.rounds) {
+    for (const { live, hostile, position, velocity } of combat.rounds) {
       if (!live) continue;
       this.way.copy(velocity);
       this.at.copy(position).addScaledVector(this.way, -late);
       this.turn.setFromUnitVectors(AHEAD, this.way.normalize());
+      this.streaks.setColorAt(count, hostile ? this.theirs : this.ours);
       this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.setScalar(1)));
     }
     this.streaks.count = count;
+    for (const { instanceColor } of [this.streaks, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
     let [dark, bright] = [0, 0];
     for (const puff of this.puffs) {
       if (puff.age >= puff.life) continue;
@@ -74,9 +91,12 @@ export class CombatEffects {
       puff.position.addScaledVector(puff.velocity, dt);
       // Swells at once, then shrinks away.
       const size = puff.size * Math.min(1, 0.3 + t * 4) * (1 - t * t);
-      this.matrix.compose(puff.position, this.still, this.size.setScalar(Math.max(size, 1e-3)));
-      if (puff.glows) this.fire.setMatrixAt(bright++, this.matrix);
-      else this.smoke.setMatrixAt(dark++, this.matrix);
+      this.matrix.compose(puff.position, camera, this.size.setScalar(Math.max(size, 1e-3)));
+      if (puff.glows) {
+        // It cools from yellow to dark red as it fades.
+        this.fire.setColorAt(bright, this.heat.setRGB(1 - t * t, 0.55 * (1 - t) ** 1.5, 0.18 * (1 - t) ** 3));
+        this.fire.setMatrixAt(bright++, this.matrix);
+      } else this.smoke.setMatrixAt(dark++, this.matrix);
     }
     this.smoke.count = dark;
     this.fire.count = bright;

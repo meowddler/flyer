@@ -41,6 +41,11 @@ export interface HudFrame {
     /** Seconds since the gun last fired, and since a round last hit. */
     sinceShot: number;
     sinceHit: number;
+    /** The player's own jet: seconds since a round hit it, and points left of 100. */
+    sinceHurt: number;
+    health: number;
+    /** The enemy is behind, close and pointing this way. */
+    chased: boolean;
     kills: number;
     /** Just shot down. */
     down: boolean;
@@ -153,6 +158,7 @@ export class Hud {
       reading.words.unshift(frame.throttle > frame.afterburnerThreshold ? 'AFTERBURNER' : `THROTTLE ${Math.round(frame.throttle * 100)}%`);
     }
     if (frame.gun && (frame.gun.sinceShot < NOTICE || frame.gun.ammo === 0)) reading.words.unshift(frame.gun.ammo ? `GUN ${frame.gun.ammo}` : 'GUN EMPTY');
+    if (frame.gun && frame.gun.health < 100) reading.words.push(`DAMAGE ${100 - frame.gun.health}%`);
     const glassInView = frame.glass !== null && this.onGlass(frame.glass, frame, reading);
     if (!frame.seated) this.outside(frame, reading);
 
@@ -361,10 +367,19 @@ export class Hud {
   }
 
   /** A frame and a health bar on the enemy; in reach, a circle to fly the cross onto. */
-  private gunSight({ enemy, aim, sinceHit, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation }: HudFrame): void {
+  private gunSight({ enemy, aim, sinceHit, sinceHurt, chased, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation }: HudFrame): void {
     const { ctx, scale: s } = this;
     if (flight.crashed) return;
     if (down) this.text(`ENEMY DOWN   ${kills}`, this.width / 2, this.height / 2 - 170 * s, 26, 'center', AMBER);
+    if (sinceHurt < 0.35) {
+      // A red edge round the screen, fading.
+      const edge = ctx.createRadialGradient(this.width / 2, this.height / 2, this.height * 0.45, this.width / 2, this.height / 2, this.width * 0.62);
+      edge.addColorStop(0, 'rgba(255, 40, 30, 0)');
+      edge.addColorStop(1, `rgba(255, 40, 30, ${0.55 * (1 - sinceHurt / 0.35)})`);
+      ctx.fillStyle = edge;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+    if (chased && !down && flight.time % 0.6 < 0.4) this.text('BEHIND YOU', this.width / 2, this.height / 2 + 130 * s, 20, 'center', RED);
     const at = enemy && this.place(enemy.position, camera);
     if (enemy && at) {
       // It grows with the jet, so that it never covers it.
@@ -530,8 +545,8 @@ export class Hud {
   private warnings(cx: number, cy: number, flight: FlightState, frame: HudFrame, glassInView: boolean): void {
     const s = this.scale;
     if (flight.crashed) {
-      this.text('CRASHED', cx, cy - 120 * s, 40, 'center', RED);
-      this.text(flight.crashReason, cx, cy - 84 * s, 18, 'center', RED);
+      this.text(flight.crashReason === 'SHOT DOWN' ? 'SHOT DOWN' : 'CRASHED', cx, cy - 120 * s, 40, 'center', RED);
+      if (flight.crashReason !== 'SHOT DOWN') this.text(flight.crashReason, cx, cy - 84 * s, 18, 'center', RED);
       this.text('Starting again. Backspace skips the wait.', cx, cy - 56 * s, 15, 'center');
       return;
     }

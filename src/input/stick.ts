@@ -1,10 +1,26 @@
 import type { Settings } from './settings';
 
 const DEAD_ZONE = 0.04;
-const CURVE = 1.5;
-const TRAVEL_PER_PIXEL = 0.0024;
-/** Largest single mouse event honoured; browsers sometimes report huge jumps. */
-const MAX_EVENT_PIXELS = 150;
+const CURVE = 1.3;
+const TRAVEL_PER_PIXEL = 0.0036;
+/** No hand moves this far in one mouse event, px. */
+const FALSE_JUMP = 150;
+
+/**
+ * Takes out the false jumps, hundreds of pixels long and often backwards, that browsers send while they have the mouse. Even a part of
+ * one would throw a held stick back to the centre, so the last true movement stands in when it goes the same way, and nothing otherwise.
+ */
+export class MouseFilter {
+  /** How many were taken out. */
+  jumps = 0;
+  private last = { x: 0, y: 0 };
+
+  pass(x: number, y: number): { x: number; y: number } {
+    if (Math.hypot(x, y) <= FALSE_JUMP) return (this.last = { x, y });
+    this.jumps++;
+    return x * this.last.x + y * this.last.y > 0 ? this.last : { x: 0, y: 0 };
+  }
+}
 
 /** Dead zone and a soft centre, keeping full deflection reachable. */
 export function shapeAxis(v: number): number {
@@ -24,6 +40,7 @@ export class MouseStick {
   x = 0;
   /** -1..1, positive is mouse towards you. */
   y = 0;
+  readonly filter = new MouseFilter();
   private isHeld = false;
 
   get held(): boolean {
@@ -43,9 +60,9 @@ export class MouseStick {
 
   move(dx: number, dy: number, sensitivity: number): void {
     if (!this.isHeld) return;
-    const limit = (v: number): number => Math.max(-MAX_EVENT_PIXELS, Math.min(MAX_EVENT_PIXELS, v));
-    this.x += limit(dx) * TRAVEL_PER_PIXEL * sensitivity;
-    this.y += limit(dy) * TRAVEL_PER_PIXEL * sensitivity;
+    const moved = this.filter.pass(dx, dy);
+    this.x += moved.x * TRAVEL_PER_PIXEL * sensitivity;
+    this.y += moved.y * TRAVEL_PER_PIXEL * sensitivity;
     const reach = Math.hypot(this.x, this.y);
     if (reach > 1) {
       this.x /= reach;

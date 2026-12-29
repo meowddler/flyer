@@ -1,5 +1,6 @@
+import { MouseFilter } from './stick';
+
 const RADIANS_PER_PIXEL = 0.0035;
-const MAX_EVENT_PIXELS = 150;
 const MAX_PITCH = 1.45;
 /** How quickly the view swings back when let go, 1/s. */
 const RETURN = 7;
@@ -14,16 +15,18 @@ export class FreeLook {
   /** Distance or lens factor, 1 is normal, less is closer. */
   zoom = 1;
   held = false;
+  private readonly filter = new MouseFilter();
   /** How far round the view can turn, rad. It stops there. Infinity goes all the way round. */
   reach = Infinity;
 
   move(dx: number, dy: number, sensitivity: number): void {
     if (!this.held) return;
-    const limit = (v: number): number => Math.max(-MAX_EVENT_PIXELS, Math.min(MAX_EVENT_PIXELS, v)) * RADIANS_PER_PIXEL * sensitivity;
-    const yaw = this.yaw + limit(dx);
+    const moved = this.filter.pass(dx, dy);
+    const scale = RADIANS_PER_PIXEL * sensitivity;
+    const yaw = this.yaw + moved.x * scale;
     // Going all the way round, it is kept within half a turn, so letting go always swings back the short way.
     this.yaw = this.reach < Math.PI ? Math.max(-this.reach, Math.min(this.reach, yaw)) : Math.atan2(Math.sin(yaw), Math.cos(yaw));
-    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - limit(dy)));
+    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - moved.y * scale));
   }
 
   scroll(direction: number): void {

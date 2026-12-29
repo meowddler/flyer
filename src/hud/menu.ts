@@ -1,3 +1,4 @@
+import { LEVELS } from '../sim/ace';
 import { DAY_TIMES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
 import { stepTo } from './pages';
 
@@ -31,6 +32,7 @@ export class Menu {
   private readonly invert = element<HTMLInputElement>('invert-y');
   private readonly places = [...document.querySelectorAll<HTMLInputElement>('input[name="start-from"]')];
   private readonly times = [...document.querySelectorAll<HTMLInputElement>('input[name="day-time"]')];
+  private readonly enemies = [...document.querySelectorAll<HTMLInputElement>('input[name="enemy"]')];
 
   constructor(private readonly settings: Settings, on: MenuActions) {
     this.sensitivity.min = String(SENSITIVITY_RANGE.min);
@@ -48,10 +50,11 @@ export class Menu {
       settings.invertY = this.invert.checked;
       settings.start = this.places.find((p) => p.checked)?.value === 'air' ? 'air' : 'runway';
       settings.time = DAY_TIMES[this.times.findIndex((t) => t.checked)] ?? settings.time;
+      settings.enemy = LEVELS.find((l) => l === this.enemies.find((e) => e.checked)?.value) ?? settings.enemy;
       this.refresh();
       on.change();
     };
-    for (const input of [this.mouse, this.sensitivity, this.invert, ...this.places, ...this.times]) input.addEventListener('input', changed);
+    for (const input of [this.mouse, this.sensitivity, this.invert, ...this.places, ...this.times, ...this.enemies]) input.addEventListener('input', changed);
     // Up and down walk the page. Left and right still work the choices and the slider.
     this.root.addEventListener('keydown', (e) => {
       const items = this.items();
@@ -129,6 +132,7 @@ export class Menu {
   private refresh(): void {
     for (const place of this.places) place.checked = place.value === this.settings.start;
     for (const time of this.times) time.checked = time.value === this.settings.time;
+    for (const enemy of this.enemies) enemy.checked = enemy.value === this.settings.enemy;
     this.mouse.checked = this.settings.mouseStick;
     this.sensitivity.value = String(this.settings.mouseSensitivity);
     this.sensitivityValue.textContent = `${this.settings.mouseSensitivity.toFixed(1)}×`;

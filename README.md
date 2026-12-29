@@ -21,6 +21,11 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | `npm run typecheck` | Type check, including the simulation without browser types |
 | `npm run build` | Production build in `dist/` |
 
+## The enemy
+
+Chosen on the main screen: **Practice** only flies and turns, **Easy**, **Normal** and **Hard** fight back. It has the same controls and limits as you.
+It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun.
+
 ## Controls
 
 | Input | Action |
@@ -30,7 +35,7 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | Q / E | Rudder left / right. Steers the nose wheel on the ground |
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
-| Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Ten hits bring the practice jet down |
+| Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Ten hits bring the enemy down |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |

@@ -21,7 +21,7 @@ import type { AircraftSpec } from './sim/aircraft';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
 import { CombatEffects } from './render/combat';
-import { aimPoint, Combat, GUN } from './sim/combat';
+import { aimPoint, Combat, MOST_ROUNDS } from './sim/combat';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
@@ -35,7 +35,7 @@ const SEAT_NEAR = 0.03;
 const HEAD_BOW = 0.15;
 /** The aiming circle shows when the enemy is this near, m. */
 const GUN_REACH = 1400;
-/** Who the practice jet is, the lightest file first: never the player's own type. */
+/** Who the enemy is, the lightest file first: never the player's own type. */
 const OPPONENTS = ['tejas', 'su-30mki'] as const;
 
 /** Standing on its wheels, as on the apron. */
@@ -88,11 +88,11 @@ function startGame(): void {
   const strip: Contact = { kind: 'runway', position: landmark, heading: 0, length: runway.maxZ - runway.minZ };
   const contacts: Contact[] = [strip];
   let tracking: 'enemy' | 'runway' | null = null;
-  /** The gun and the practice jet. There is none until that jet has loaded. */
+  /** The gun and the enemy. There is none until that jet has loaded. */
   let combat: Combat | null = null;
   let rival: { spec: AircraftSpec; model: JetModel } | null = null;
   const rivalPosition = new Vector3();
-  const effects = new CombatEffects(scene, Math.ceil(GUN.rate * GUN.life) + 1);
+  const effects = new CombatEffects(scene, MOST_ROUNDS);
   let paused = true;
   let started = false;
   /** The camera's way from the main screen to the flight, 0 to 1, or null. */
@@ -243,7 +243,7 @@ function startGame(): void {
     effects.clear();
     rival?.model.root.removeFromParent();
   };
-  /** Bring in the practice jet, loaded behind the flight so that the player never waits for it. */
+  /** Bring in the enemy, loaded behind the flight so that the player never waits for it. */
   const meetRival = async (): Promise<void> => {
     const own = simulation;
     const next = jetBy(OPPONENTS.find((id) => id !== spec.id)!);
@@ -257,7 +257,7 @@ function startGame(): void {
         takeSeat(model.cockpit, false);
         await renderer.compileAsync(model.root, rig.camera, scene);
       } catch (error) {
-        console.warn(`Could not load the practice jet.`, error);
+        console.warn(`Could not load the enemy's jet.`, error);
         model = buildDelta(wheels);
       }
       // The player has chosen another jet meanwhile, or gone back to the main screen, or another load was faster.
@@ -267,7 +267,7 @@ function startGame(): void {
       }
       rival = { spec: next, model };
     }
-    combat = new Combat(simulation, next);
+    combat = new Combat(simulation, next, settings.enemy);
   };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet): void => {
@@ -403,6 +403,7 @@ function startGame(): void {
     retry: () => void pick((wanted ?? spec).id),
     change: () => {
       setTime();
+      combat?.setLevel(settings.enemy);
       saveSettings(settings);
     },
   });
@@ -439,7 +440,7 @@ function startGame(): void {
   let smoothedFrame = 1 / 60;
 
   /** What the display needs to know about the fight. */
-  const gunFrame = ({ enemy, ammo, sinceShot, sinceHit, kills, health }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
+  const gunFrame = ({ enemy, me, foe, kills, chased }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
     const { crashed, crashReason } = enemy.flight;
     const distance = rivalPosition.distanceTo(from);
     let aim = null;
@@ -449,8 +450,8 @@ function startGame(): void {
       aim = { circle, nose: new Vector3(0, 0, -circle.distanceTo(from)).applyQuaternion(facing).add(from) };
     }
     return {
-      ammo, sinceShot, sinceHit, kills, aim, down: crashed && crashReason === 'SHOT DOWN',
-      enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health },
+      ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim, down: crashed && crashReason === 'SHOT DOWN',
+      enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health: foe.health },
     };
   };
 
@@ -531,7 +532,9 @@ function startGame(): void {
       const nose = new Vector3(0, 0, -1).applyQuaternion(root.quaternion);
       contacts.length = 1;
       if (!foe.crashed) contacts.push({ kind: 'enemy', position: rivalPosition, heading: Math.atan2(nose.x, -nose.z) });
-      effects.update(combat, (1 - t) * STEP, dt, !foe.crashed && combat.health <= 50 ? rivalPosition : null);
+      effects.update(combat, (1 - t) * STEP, dt, [
+        ...(!foe.crashed && combat.foe.health <= 50 ? [rivalPosition] : []), ...(!flight.crashed && combat.me.health <= 50 ? [position] : []),
+      ], rig.camera.quaternion);
     } else contacts.length = 1;
     const target = tracking === 'runway' ? landmark : tracking === 'enemy' && foe ? rivalPosition : null;
 
@@ -603,7 +606,7 @@ function startGame(): void {
       gun: combat && foe ? gunFrame(combat, position, orientation) : null,
       cameraName: { chase: 'CHASE', cockpit: 'COCKPIT', flyby: 'FLY-BY' }[rig.mode],
       stats: showStats
-        ? `${Math.round(1 / smoothedFrame)} FPS  ${(smoothedFrame * 1000).toFixed(1)} MS  ${renderer.info.render.calls} DRAWS  ${Math.round(renderer.info.render.triangles / 1000)}K TRIS`
+        ? `${Math.round(1 / smoothedFrame)} FPS  ${(smoothedFrame * 1000).toFixed(1)} MS  ${renderer.info.render.calls} DRAWS  ${Math.round(renderer.info.render.triangles / 1000)}K TRIS  ${input.mouse.filter.jumps} MOUSE JUMPS`
         : null,
     });
   });

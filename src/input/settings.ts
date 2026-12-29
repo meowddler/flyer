@@ -1,3 +1,4 @@
+import { type Level, LEVELS } from '../sim/ace';
 import { type Bindings, defaultBindings, readBindings } from './bindings';
 
 export interface Settings {
@@ -8,6 +9,8 @@ export interface Settings {
   invertY: boolean;
   start: StartPlace;
   time: DayTime;
+  /** How the enemy fights. */
+  enemy: Level;
   /** Id of the chosen aircraft. Empty means the first. */
   jet: string;
   /** The controls list shown while flying. */
@@ -21,7 +24,7 @@ export type DayTime = (typeof DAY_TIMES)[number];
 
 export const SENSITIVITY_RANGE = { min: 0.2, max: 3 } as const;
 const KEY = 'flyer.settings';
-const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', time: 'evening', jet: '', showControls: true };
+const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', time: 'evening', enemy: 'easy', jet: '', showControls: true };
 
 /** Merge saved JSON over the defaults, ignoring anything malformed. */
 export function readSettings(json: string | null): Settings {
@@ -42,6 +45,7 @@ export function readSettings(json: string | null): Settings {
     jet: typeof saved.jet === 'string' ? saved.jet : DEFAULTS.jet,
     start: saved.start === 'air' || saved.start === 'runway' ? saved.start : DEFAULTS.start,
     time: DAY_TIMES.find((t) => t === saved.time) ?? DEFAULTS.time,
+    enemy: LEVELS.find((l) => l === saved.enemy) ?? DEFAULTS.enemy,
     showControls: typeof saved.showControls === 'boolean' ? saved.showControls : DEFAULTS.showControls,
     keys: readBindings(saved.keys),
   };
