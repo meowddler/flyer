@@ -79,7 +79,8 @@ Feel is believable but forgiving, not a strict simulator.
    Tejas under the right intake, where `tejas.ts` adds the gun); streaks grow out of it and never reach back into the jet. Each jet has its own engines in `src/audio/engines.ts`, deeper for bigger ones: Tejas, Rafale, F/A-18E, Su-30.
    A new jet needs an entry there (a test checks). Hits are bullets going through metal, never electronic sounds, by the user's choice: `hull-*` in the
    player's own jet, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
-   The jet rattles like loose metal (`rattle`) while it shakes at a high angle of attack, by the user's choice.
+   While the jet shakes at a high angle of attack, `rattle` is the clatter of an
+   airliner's loose panels in turbulence, by the user's choice. Not a light rattle, not even beats ("machine"), not a pulsing rumble ("stomach growling").
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

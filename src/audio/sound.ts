@@ -37,7 +37,7 @@ const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattl
 type File = (typeof FILES)[number];
 /** Where the loops repeat, s. Each file has a little more of itself at both ends, so that the join cannot be heard. */
 const LOOP_FROM = 0.1;
-const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, rattle: 4, gun: 1.6 } as const;
+const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, rattle: 8, gun: 1.6 } as const;
 /** The gun counts as firing until this long after its last round, s. */
 const GUN_HOLD = 0.12;
 /** Rounds hit faster than the ear can tell apart: no more than one strike in this time, s. */
@@ -71,7 +71,7 @@ export class Sound {
   /** The guns have a way of their own, past the limiter that would hold their bass down. */
   private guns!: GainNode;
   private gunCanopy!: BiquadFilterNode;
-  /** Rounds striking metal, and loose metal rattling. They have to be heard over the guns and engines, so the limiter does not hold them down either. */
+  /** Rounds striking metal, and the whole jet shaking. They have to be heard over the guns and engines, so the limiter does not hold them down either. */
   private strikes!: GainNode;
   private lastStrike: File | null = null;
   private nextStrike = 0;
@@ -129,8 +129,9 @@ export class Sound {
     }
     const mix = mixOf(flight, frame.shaking);
     const { live } = this;
-    // Everything else gives way to the pilot's own gun.
-    this.ease(this.world.gain, (frame.seated ? 0.75 : 1) * (this.gun.burst ? 0.6 : 1), 0.05);
+    // Everything else gives way to the pilot's own gun, and to a jet that shakes violently.
+    this.ease(this.world.gain, (frame.seated ? 0.75 : 1) * (this.gun.burst ? 0.6 : 1) * (1 - 0.35 * mix.rattle), 0.05);
+    this.ease(this.airframe.gain, 1 - 0.3 * mix.rattle, 0.05);
     this.ease(this.guns.gain, frame.seated ? 1.2 : 2.6, 0.05);
     this.ease(this.gunCanopy.frequency, frame.seated ? 1300 : 16000, 0.05);
     this.ease(this.canopy.frequency, frame.seated ? 1100 : 16000, 0.05);
@@ -140,7 +141,7 @@ export class Sound {
     this.ease(live.wind.gain, mix.wind * 0.3, 0.1);
     this.ease(live.windFilter.frequency, mix.windPitch, 0.1);
     this.ease(live.buffet.gain, mix.buffet * 0.6, 0.05);
-    this.ease(live.rattle.gain, mix.rattle * (frame.seated ? 1.3 : 1.1), 0.06);
+    this.ease(live.rattle.gain, mix.rattle * (frame.seated ? 1.5 : 1.35), 0.12);
     if (this.loose) this.ease(this.loose.playbackRate, mix.rattlePitch, 0.1);
     this.ease(live.rolling.gain, mix.rolling * 0.35, 0.05);
     const gap = enemy ? distance(enemy.position, ear) : Infinity;

@@ -12,7 +12,7 @@ export interface Mix {
   windPitch: number;
   /** Shaking near the stall, and the brake standing in the air. */
   buffet: number;
-  /** Loose metal in the shaking jet, and how fast its recording runs. */
+  /** The whole jet being shaken, and how fast its recording runs. */
   rattle: number;
   rattlePitch: number;
   /** Wheels on the ground, and moving gear. */
@@ -32,7 +32,7 @@ export function mixOf(f: Pick<FlightState, 'power' | 'afterburner' | 'airspeed' 
     buffet: clamp(shaking * 0.8 + f.speedBrake * Math.min(1, speed) * 0.6, 0, 1),
     // Heard as soon as the shaking can be seen.
     rattle: Math.sqrt(clamp(shaking, 0, 1)),
-    rattlePitch: 0.9 + 0.25 * clamp(shaking, 0, 1),
+    rattlePitch: 0.92 + 0.16 * clamp(shaking, 0, 1),
     rolling: f.onGround ? clamp(f.airspeed / 80, 0, 1) : 0,
     gear: f.gear > 0 && f.gear < 1 ? 1 : 0,
   };

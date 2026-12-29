@@ -99,10 +99,10 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
 - `gear.mp3`: "Landing Gear" by 77Pacer, https://freesound.org/s/425273/
 - `burner.mp3`: "Afterburner sound" (an F-4 Phantom) by StoneyJ, https://freesound.org/s/104883/
 - `cabin.mp3`: "G10-07-Constant Jet Noise - Interior" by craigsmith, https://freesound.org/s/437922/
-- `rattle.mp3` (loose metal in the shaking jet), mixed from:
-  - "airplane small int hum takeoff vibrate rattle and turn pitch down" by kyles, https://freesound.org/s/450588/
-  - "Metal Rattles" by IENBA, https://freesound.org/s/849797/
-  - "Metal Thing Medium-Heavy Rattling" by RutgerMuller, https://freesound.org/s/104371/
+- `rattle.mp3` (the jet shaking): loose panels knocking in uneven jolts, with a soft bump under each made in code, mixed from:
+  - "auto truck van int driving bumpy great dirt road to village metal rattle1 +slow down end" by kyles, https://freesound.org/s/404974/
+  - "Taiwan Alishan Forest Railway - Train Interior - Moving Uphill - High Rattling & Vibration" by BayTsai, https://freesound.org/s/860227/
+  - "Inside the plain" by TeTeNoise, https://freesound.org/s/518552/
 - `hull-*.mp3` (rounds going into the player's jet) and `hit-*.mp3` (into the enemy's), each mixed from single hits in:
   - "bullet hits the car" by BorekPL, https://freesound.org/s/399550/
   - "bullets hit EDIT.aif" by Woodingp, https://freesound.org/s/116645/, made for a bullet hitting an aeroplane (`hull` only)
