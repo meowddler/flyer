@@ -1,4 +1,5 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { indicatedAirspeed } from '../sim/atmosphere';
 import type { FlightState } from '../sim/flight';
 
 const GREEN = '#8dffa8';
@@ -83,17 +84,23 @@ export class Hud {
     const cx = this.width / 2;
     const cy = this.height / 2;
     const side = Math.min(this.width * 0.34, 330 * s);
-    const knots = flight.airspeed * KNOTS;
+    const knots = indicatedAirspeed(flight.airspeed, flight.position.y) * KNOTS;
     const feet = flight.position.y * FEET;
-    this.readout(cx - side, cy, Math.round(knots).toString(), 'KT', flight.stalled ? RED : GREEN);
+    this.readout(cx - side, cy, Math.round(knots).toString(), 'KIAS', flight.stalled ? RED : GREEN);
     this.readout(cx + side, cy, Math.round(feet).toLocaleString('en-US'), 'FT', GREEN);
-    this.text(`${flight.velocity.y < 0 ? '-' : '+'}${Math.round(Math.abs(flight.velocity.y) * FEET * 60 / 100) * 100} FPM`, cx + side, cy + 34 * s, 13, 'center');
+    const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
+    this.text(`${climb < 0 ? '-' : '+'}${Math.abs(climb)} FPM`, cx + side, cy + 34 * s, 13, 'center');
 
     const left = cx - side;
     const alpha = flight.alpha * DEG;
     this.text(`M ${flight.mach.toFixed(2)}`, left, cy + 34 * s, 13, 'center');
     this.text(`G ${flight.g.toFixed(1)}`, left, cy + 62 * s, 17, 'center', flight.g > frame.maxG - 0.7 ? AMBER : GREEN);
     this.text(`AOA ${alpha.toFixed(0)}°`, left, cy + 84 * s, 15, 'center', flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN);
+
+    if (flight.speedBrake > 0) {
+      const opening = flight.speedBrake < 1 ? ` ${Math.round(flight.speedBrake * 100)}%` : '';
+      this.text(`SPD BRK${opening}`, left, cy + 110 * s, 15, 'center', AMBER);
+    }
 
     this.headingTape(cx, 34 * s, heading);
     this.throttleBar(left - 74 * s, cy, frame);

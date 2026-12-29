@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import kestrel from '../src/data/aircraft/kestrel.json';
 import { parseAircraft } from '../src/sim/aircraft';
-import { airDensity, speedOfSound } from '../src/sim/atmosphere';
+import { airDensity, airPressure, indicatedAirspeed, speedOfSound } from '../src/sim/atmosphere';
 import { FixedClock } from '../src/sim/clock';
 import { DEG, integrateBodyRates, quat, rotate, rotateInverse, sampleCurve, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
 
@@ -42,6 +42,16 @@ describe('atmosphere', () => {
   });
 });
 
+describe('indicated airspeed', () => {
+  it('equals true airspeed at sea level and reads lower with height', () => {
+    expect(indicatedAirspeed(200, 0)).toBeCloseTo(200, 3);
+    expect(indicatedAirspeed(400, 0)).toBeCloseTo(400, 3);
+    // Standard atmosphere tables: pressure at 30,000 ft is 30,090 Pa; Mach 0.8 there is 300 knots calibrated.
+    expect(airPressure(9144) / 30090).toBeCloseTo(1, 2);
+    expect((indicatedAirspeed(0.8 * speedOfSound(9144), 9144) * 1.943844) / 300).toBeCloseTo(1, 1);
+  });
+});
+
 describe('fixed clock', () => {
   it('runs the same steps whatever the frame rate', () => {
     const count = (fps: number): number => {
@@ -66,6 +76,8 @@ describe('aircraft files', () => {
   it('names every bad field', () => {
     const bad = { ...kestrel, mass: -1, aero: { ...kestrel.aero, liftCurve: [[1, 0], [0, 1]] } };
     expect(() => parseAircraft(bad)).toThrow(/kestrel[\s\S]*mass[\s\S]*liftCurve/);
+    const engine = { ...kestrel.engine, maximum: kestrel.engine.maximum.slice(1), machs: [1, 0] };
+    expect(() => parseAircraft({ ...kestrel, engine })).toThrow(/machs[\s\S]*maximum/);
     expect(() => parseAircraft(null)).toThrow(/Invalid aircraft/);
   });
 });

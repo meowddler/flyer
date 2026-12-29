@@ -26,11 +26,13 @@ Feel is believable but forgiving, not a strict simulator.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
 ## Layers
-1. Flight: one jet, HUD, chase and cockpit cameras, flat terrain. **Done, approved 2026-12-29.**
+1. Flight: one jet, HUD, chase and cockpit cameras, flat terrain. **Done, approved 2026-12-29.** Speed brake (hold B), the
+   F-16-class physics base and the G/angle-of-attack limiter were added afterwards: **approved 2026-12-29.**
 2. Airbase: runway, take-off, landing. Defence starts on the runway, attack in the air. **Next. Not started: plan it and wait for approval.**
 3. Combat: guns with bullet drop, guided missiles with limited energy, flares, AI. Configurable missile count.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
-   16 s confused. Casual: shorter. A strain key delays it.
+   16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
+   at 5 g and 10 s at 9 g, straight between them on log-log axes, with tunnel vision on the way.
 5. Missions: dogfight and airbase defence.
 6. Variety: at least 6 visibly different fictional jets that handle differently.
 7. Multiplayer: 1v1 and 2v2 over WebSockets, authoritative Node server, room codes, prediction, interpolation.
@@ -40,9 +42,14 @@ Feel is believable but forgiving, not a strict simulator.
 ## Controls decided so far
 Keyboard plus mouse as a joystick (on/off key, sensitivity, invert Y, recentre key). The mouse steers only while the
 left button is held: each press starts from centre and release centres it. Any steering key (pitch, roll, rudder)
-centres the mouse stick at once and holds it there; throttle keys do not. Gamepad later. Space is kept
+centres the mouse stick at once and holds it there; throttle keys do not. The speed brake is open only while B is held. Gamepad later. Space is kept
 free for guns. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys).
 
 ## Notes
+- The Kestrel is modelled on an F-16-class jet. Sources, assumptions and known differences are in
+  `docs/flight-model.md`; `tests/physics.test.ts` holds the tolerances. Never copy GPL data (such as JSBSim's).
+- Keep the clean 1 g stall near 125 knots indicated. By the user's choice, a limiter like a real F-16's
+  (`limits.gLimitCurve`) stops hard pulls short of the stall; the jet stalls only when slow.
+- The HUD shows indicated airspeed; the simulation works in true airspeed.
 - The Playwright plugin needs Google Chrome. Without it, use `playwright-core` with `channel: 'msedge'`.
 - In dev builds `window.flyer` exposes the simulation, renderer, camera rig, input and settings for tests.

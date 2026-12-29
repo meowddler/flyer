@@ -25,6 +25,7 @@ const FLIGHT_KEYS = {
   yawRight: ['KeyE'],
   throttleUp: ['KeyR'],
   throttleDown: ['KeyF'],
+  speedBrake: ['KeyB'],
 } as const;
 /** Keys that steer. Pressing one centres the mouse stick; throttle does not steer. */
 const STEERING_KEYS: readonly string[] = [
@@ -125,6 +126,7 @@ export class InputController {
       roll: unit(k.roll + (mouse ? this.mouse.roll() : 0)),
       yaw: k.yaw,
       throttle: this.throttle,
+      speedBrake: this.any(FLIGHT_KEYS.speedBrake),
     };
   }
 

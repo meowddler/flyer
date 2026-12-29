@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
-import { GRAVITY } from '../src/sim/atmosphere';
+import { airDensity, GRAVITY, indicatedAirspeed } from '../src/sim/atmosphere';
 import { createFlightState, type FlightInputs, type FlightState, stepFlight } from '../src/sim/flight';
 import { DEG, rotate, vec3 } from '../src/sim/math';
 import { RESPAWN_DELAY, Simulation, STEP, STEP_RATE } from '../src/sim/simulation';
 
 const spec = AIRCRAFT[0]!;
-const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0.6, ...over });
+const stick = (over: Partial<FlightInputs> = {}): FlightInputs => ({ pitch: 0, roll: 0, yaw: 0, throttle: 0.6, speedBrake: false, ...over });
 const spawn = (airspeed = 220, altitude = 2000, throttle = 0.6): FlightState =>
   createFlightState(spec, { position: vec3(0, altitude, 0), heading: 0, airspeed, throttle });
 
@@ -59,6 +59,14 @@ describe('controls', () => {
     expect(slip / DEG).toBeLessThan(3);
   });
 
+  it('respond alike at the same indicated airspeed, and more slowly in thin air', () => {
+    const rollRate = (speed: number, altitude: number): number => -fly(spawn(speed, altitude), 0.5, stick({ roll: 1 })).rates.z;
+    const thin = Math.sqrt(airDensity(9144) / 1.225);
+    expect(rollRate(95 / thin, 9144) / rollRate(95, 100)).toBeGreaterThan(0.9);
+    expect(rollRate(95 / thin, 9144) / rollRate(95, 100)).toBeLessThan(1.1);
+    expect(rollRate(110, 9144)).toBeLessThan(rollRate(110, 100) * 0.7);
+  });
+
   it('respond more slowly at low airspeed', () => {
     const fast = fly(spawn(220), 0.5, stick({ roll: 1 }));
     const slow = fly(spawn(75), 0.5, stick({ roll: 1 }));
@@ -67,11 +75,18 @@ describe('controls', () => {
 });
 
 describe('limits', () => {
-  it.each([200, 260, 320, 400])('holds the G limit in a full pull at %i m/s', (speed) => {
+  it('allows less than the G limit near the stall angle, as the limiter backs off', () => {
+    let peak = 0;
+    fly(spawn(200, 1500), 4, stick({ pitch: 1, throttle: 1 }), (s) => { peak = Math.max(peak, s.g); });
+    expect(peak).toBeGreaterThan(6.5);
+    expect(peak).toBeLessThan(8);
+  });
+
+  it.each([260, 320, 400])('holds the G limit in a full pull at %i m/s', (speed) => {
     let peak = 0;
     fly(spawn(speed, 1500), 4, stick({ pitch: 1, throttle: 1 }), (s) => { peak = Math.max(peak, s.g); });
     expect(peak).toBeLessThan(spec.limits.maxG * 1.1);
-    expect(peak).toBeGreaterThan(spec.limits.maxG * 0.8);
+    expect(peak).toBeGreaterThan(spec.limits.maxG * 0.95);
   });
 
   it('holds the negative G limit', () => {
@@ -106,7 +121,7 @@ describe('energy', () => {
 describe('stall', () => {
   /** Slow down with the throttle closed, holding height, until the wing stalls. Returns knots. */
   const levelStallSpeed = (altitude: number): number => {
-    const s = spawn(90, altitude, 0);
+    const s = spawn(90 / Math.sqrt(airDensity(altitude) / 1.225), altitude, 0);
     for (let i = 0; i < 60 * STEP_RATE && !s.stalled; i++) {
       stepFlight(s, stick({ pitch: (altitude - s.position.y) * 0.05 - s.velocity.y * 0.25, throttle: 0 }), spec, STEP);
     }
@@ -114,23 +129,24 @@ describe('stall', () => {
     expect(s.g).toBeGreaterThan(0.85);
     expect(s.g).toBeLessThan(1.15);
     // The jet is sagging slightly by now; this is the standard correction to exactly 1 g.
-    return (s.airspeed / Math.sqrt(s.g)) * 1.943844;
+    return (indicatedAirspeed(s.airspeed, s.position.y) / Math.sqrt(s.g)) * 1.943844;
   };
 
-  it('happens near 125 knots in clean, level, 1 g flight', () => {
+  it('happens near 125 knots indicated in clean, level, 1 g flight at any height', () => {
     const seaLevel = levelStallSpeed(100);
     expect(Math.abs(seaLevel - 125)).toBeLessThan(5);
-    expect(levelStallSpeed(1500)).toBeGreaterThan(110);
-    expect(levelStallSpeed(1500)).toBeLessThan(140);
+    expect(Math.abs(levelStallSpeed(4572) - 125)).toBeLessThan(6);
+    expect(Math.abs(levelStallSpeed(9144) - 125)).toBeLessThan(6);
   });
 
-  it('happens at a much higher speed in a hard turn', () => {
-    const s = spawn(130, 1500);
-    while (bank(s) < 0.95) fly(s, STEP, stick({ roll: 1 }));
-    for (let i = 0; i < 6 * STEP_RATE && !s.stalled; i++) fly(s, STEP, stick({ pitch: 1 }));
-    expect(s.stalled).toBe(true);
-    expect(s.airspeed * 1.943844).toBeGreaterThan(180);
-    expect(s.g).toBeGreaterThan(2);
+  it('is held off by the limiter in hard pulls at any speed worth fighting at', () => {
+    for (const altitude of [500, 4572, 9144]) {
+      for (const speed of [90, 110, 130, 155, 180, 220]) {
+        const s = spawn(speed / Math.sqrt(airDensity(altitude) / 1.225), altitude, 1);
+        while (bank(s) < 0.95) fly(s, STEP, stick({ roll: 1, throttle: 1 }));
+        fly(s, 2.5, stick({ pitch: 1, throttle: 1 }), (t) => { expect(t.stalled, `${speed} m/s at ${altitude} m`).toBe(false); });
+      }
+    }
   });
 
   it('is not hidden by cruise power', () => {
@@ -180,7 +196,7 @@ describe('simulation', () => {
     const sim = make(9000);
     for (let i = 0; i < 12000; i++) {
       const flip = Math.floor(i / 50) % 2 ? 1 : -1;
-      sim.step({ pitch: flip, roll: -flip, yaw: flip, throttle: flip });
+      sim.step({ pitch: flip, roll: -flip, yaw: flip, throttle: flip, speedBrake: flip > 0 });
       expect(Number.isFinite(sim.flight.position.x + sim.flight.orientation.w + sim.flight.g)).toBe(true);
     }
   });

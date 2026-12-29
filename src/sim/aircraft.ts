@@ -16,35 +16,46 @@ export interface AircraftSpec {
   /** Height of the aircraft origin above the ground at contact, m. */
   groundClearance: number;
   engine: {
-    /** Sea-level static thrust at full dry power, N. */
-    dryThrust: number;
-    /** Sea-level static thrust at full afterburner, N. */
-    afterburnerThrust: number;
+    /** Net thrust tables in N: one row per altitude (m), one column per Mach number. */
+    machs: readonly number[];
+    altitudes: readonly number[];
+    /** Throttle closed. Negative where the intake drags more than the engine pushes. */
+    idle: ThrustTable;
+    /** Full power without afterburner. */
+    military: ThrustTable;
+    /** Full afterburner. */
+    maximum: ThrustTable;
+    /** Multiplies all three tables, to fit a stronger or weaker engine. */
+    thrustScale: number;
     /** Throttle position above which the afterburner lights, 0..1. */
     afterburnerThreshold: number;
     /** Time constant of the engine following the throttle, s. */
     spoolTime: number;
-    /** Thrust scales with (density / sea-level density) ^ this. */
-    altitudeExponent: number;
   };
   aero: {
     /** Lift coefficient by angle of attack in degrees, -180..180. */
     liftCurve: Curve;
-    /** Drag coefficient without induced drag, by angle of attack in degrees. */
+    /** Subsonic drag coefficient without induced drag, by angle of attack in degrees. */
     dragCurve: Curve;
-    /** Induced drag factor k in CD = k * CL^2. */
-    inducedDrag: number;
+    /** Induced drag factor k in CD = k * CL^2, by Mach number. */
+    inducedDragCurve: Curve;
     /** Extra drag coefficient by Mach number. */
     waveDragCurve: Curve;
     /** Side-force coefficient per radian of sideslip. */
     sideForceSlope: number;
+    /** Extra drag coefficient with the speed brake fully open. */
+    speedBrakeDrag: number;
   };
+  /** Seconds for the speed brake to travel fully open or shut. */
+  speedBrakeTime: number;
   /** Angle of attack of peak lift, degrees. */
   stallAngle: number;
   limits: {
     maxG: number;
     minG: number;
-    /** Reachable with the stick fully back, degrees. Beyond stallAngle. */
+    /** G the flight computer allows by angle of attack in degrees. Falls as the stall gets near. */
+    gLimitCurve: Curve;
+    /** Reachable with the stick fully back when too slow for the limiter to help, degrees. Beyond stallAngle. */
     maxAlpha: number;
     /** Held with the stick centred, degrees. Below stallAngle, so letting go recovers. */
     relaxedAlpha: number;
@@ -60,12 +71,14 @@ export interface AircraftSpec {
     pitchResponse: number;
     rollResponse: number;
     yawResponse: number;
-    /** Airspeed above which controls have full authority, m/s. */
+    /** Equivalent (sea-level) airspeed above which controls have full authority, m/s. */
     fullAuthoritySpeed: number;
   };
   /** Weapon ids. Unused until the combat layer. */
   weapons: readonly string[];
 }
+
+export type ThrustTable = readonly (readonly number[])[];
 
 type Json = Record<string, unknown>;
 
@@ -108,6 +121,21 @@ export function parseAircraft(raw: unknown): AircraftSpec {
   };
 
   const engine = section('engine');
+  const isNumbers = (v: unknown): v is number[] => Array.isArray(v) && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+  const axis = (key: 'machs' | 'altitudes'): readonly number[] => {
+    const v = engine[key];
+    if (isNumbers(v) && v.length >= 2 && v.every((n, i) => i === 0 || n > v[i - 1]!)) return v;
+    problems.push(`engine.${key} must be a list of increasing numbers`);
+    return [0, 1];
+  };
+  const machs = axis('machs');
+  const altitudes = axis('altitudes');
+  const table = (key: 'idle' | 'military' | 'maximum'): ThrustTable => {
+    const v = engine[key];
+    if (Array.isArray(v) && v.length === altitudes.length && v.every((row) => isNumbers(row) && row.length === machs.length)) return v;
+    problems.push(`engine.${key} must have one row per altitude and one number per Mach`);
+    return [];
+  };
   const aero = section('aero');
   const limits = section('limits');
   const handling = section('handling');
@@ -122,23 +150,29 @@ export function parseAircraft(raw: unknown): AircraftSpec {
     wingArea: num(root, 'wingArea', 5, 300),
     groundClearance: num(root, 'groundClearance', 0, 10),
     engine: {
-      dryThrust: num(engine, 'engine.dryThrust', 1, 1e6),
-      afterburnerThrust: num(engine, 'engine.afterburnerThrust', 1, 1e6),
+      machs,
+      altitudes,
+      idle: table('idle'),
+      military: table('military'),
+      maximum: table('maximum'),
+      thrustScale: num(engine, 'engine.thrustScale', 0.01, 100),
       afterburnerThreshold: num(engine, 'engine.afterburnerThreshold', 0.1, 0.99),
       spoolTime: num(engine, 'engine.spoolTime', 0.05, 20),
-      altitudeExponent: num(engine, 'engine.altitudeExponent', 0, 2),
     },
     aero: {
       liftCurve: curve(aero, 'aero.liftCurve', true),
       dragCurve: curve(aero, 'aero.dragCurve', true),
-      inducedDrag: num(aero, 'aero.inducedDrag', 0, 1),
+      inducedDragCurve: curve(aero, 'aero.inducedDragCurve', false),
       waveDragCurve: curve(aero, 'aero.waveDragCurve', false),
       sideForceSlope: num(aero, 'aero.sideForceSlope', 0, 10),
+      speedBrakeDrag: num(aero, 'aero.speedBrakeDrag', 0, 1),
     },
+    speedBrakeTime: num(root, 'speedBrakeTime', 0.05, 20),
     stallAngle: num(root, 'stallAngle', 5, 60),
     limits: {
       maxG: num(limits, 'limits.maxG', 1, 20),
       minG: num(limits, 'limits.minG', -20, 0),
+      gLimitCurve: curve(limits, 'limits.gLimitCurve', false),
       maxAlpha: num(limits, 'limits.maxAlpha', 5, 80),
       relaxedAlpha: num(limits, 'limits.relaxedAlpha', 2, 60),
       minAlpha: num(limits, 'limits.minAlpha', -60, -1),
@@ -156,7 +190,6 @@ export function parseAircraft(raw: unknown): AircraftSpec {
     weapons: weapons as string[],
   };
   if (spec.limits.relaxedAlpha >= spec.stallAngle) problems.push('limits.relaxedAlpha must be below stallAngle');
-  if (spec.engine.afterburnerThrust < spec.engine.dryThrust) problems.push('engine.afterburnerThrust must be at least dryThrust');
 
   if (problems.length > 0) {
     const id = typeof root['id'] === 'string' ? root['id'] : 'unknown';

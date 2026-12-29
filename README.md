@@ -28,6 +28,7 @@ Open the address it prints, normally http://localhost:5173, and press **Fly**.
 | A / D, or Left / Right | Roll left / right |
 | Q / E | Rudder left / right |
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
+| B (hold) | Speed brake: opens while held, shuts on release |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |
 | M | Mouse steering on / off |
@@ -35,6 +36,12 @@ Open the address it prints, normally http://localhost:5173, and press **Fly**.
 | Backspace | Start again |
 | P or Esc | Pause and settings (mouse sensitivity, invert Y) |
 | F3 | Frame rate |
+
+## Reading the HUD
+
+`KIAS` is indicated airspeed, as in a real cockpit. It reads lower than true speed when you are high, and the jet
+stalls near 125 on it at any height in level flight. A flight computer limits hard pulls to 9 G and stops them short
+of the stall, so expect a `STALL` warning only when you get slow.
 
 ## Adding an aircraft
 

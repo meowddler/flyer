@@ -83,7 +83,7 @@ function startGame(): void {
 
   const position = new Vector3();
   const orientation = new Quaternion();
-  let controls: FlightInputs = { pitch: 0, roll: 0, yaw: 0, throttle: simulation.spawn.throttle };
+  let controls: FlightInputs = { pitch: 0, roll: 0, yaw: 0, throttle: simulation.spawn.throttle, speedBrake: false };
   let lastTime = performance.now();
   let lastSpawn = 0;
   let smoothedFrame = 1 / 60;
@@ -120,7 +120,7 @@ function startGame(): void {
     }
     jet.root.visible = rig.mode === 'chase';
     cockpit.visible = rig.mode === 'cockpit';
-    jet.update({ ...controls, afterburner: flight.afterburner, time: flight.time });
+    jet.update({ ...controls, afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time });
     renderer.render(scene, rig.camera);
 
     hud.draw({
@@ -140,7 +140,7 @@ function startGame(): void {
   });
 
   // A handle for browser tests. Left out of production builds.
-  if (import.meta.env.DEV) Object.assign(window, { flyer: { simulation, renderer, rig, input, settings } });
+  if (import.meta.env.DEV) Object.assign(window, { flyer: { simulation, renderer, rig, input, settings, scene } });
 }
 
 try {

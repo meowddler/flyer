@@ -8,6 +8,8 @@ export interface JetPose {
   roll: number;
   yaw: number;
   afterburner: number;
+  /** 0 shut to 1 open. */
+  speedBrake: number;
   time: number;
 }
 
@@ -86,6 +88,14 @@ function buildDelta(): JetModel {
   const stab: [number, number][] = [[0, 0.8], [2.2, -0.8], [2.2, -1.5], [0, -1.2]];
   const stabs = [-1, 1].map((side) => add(panel(side > 0 ? stab : mirror(stab), 0.1), accent, side * 0.75, 0, 5.4));
 
+  // Speed brake: panels above and below the tail, hinged at their front edge.
+  const brakePanel: [number, number][] = [[-0.3, 0], [0.3, 0], [0.3, -1.7], [-0.3, -1.7]];
+  const brakes = [-1, 1].flatMap((side) => [1, -1].map((face) => {
+    const mesh = add(panel(brakePanel, 0.06), accent, side * 0.36, face * 0.8, 4.3);
+    mesh.name = 'speed-brake';
+    return { mesh, face };
+  }));
+
   const nozzle = new LatheGeometry([new Vector2(0.66, 0), new Vector2(0.5, 1)], 20, 0, Math.PI * 2).rotateX(Math.PI / 2);
   add(nozzle, dark, 0, 0, 6.5);
   // The turbine face closes the tail and glows with the afterburner.
@@ -105,9 +115,10 @@ function buildDelta(): JetModel {
 
   return {
     root,
-    update({ pitch, roll, yaw, afterburner, time }) {
+    update({ pitch, roll, yaw, afterburner, speedBrake, time }) {
       stabs.forEach((mesh, i) => { mesh.rotation.x = pitch * 0.3 + (i === 0 ? 1 : -1) * -roll * 0.15; });
       rudders.forEach((mesh) => { mesh.rotation.y = -yaw * 0.12; });
+      for (const { mesh, face } of brakes) mesh.rotation.x = face * (0.06 - speedBrake * 1.05);
       hot.emissiveIntensity = 0.08 + afterburner * 1.6;
       const flicker = 0.92 + 0.08 * Math.sin(time * 70);
       for (const mesh of flames) {
