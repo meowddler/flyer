@@ -73,6 +73,15 @@ export function statusWords({ flight, gearDown, wheelsBraked }: Pick<HudFrame, '
   return words;
 }
 
+/** What to say about the wing, if anything. From outside only the stall is shown. */
+export function wingWarning({ alpha, stalled }: Pick<FlightState, 'alpha' | 'stalled'>, relaxedAlphaDeg: number, onGlass: boolean): 'STALL' | 'HIGH AOA' | null {
+  if (stalled) return 'STALL';
+  return onGlass && alpha * DEG > relaxedAlphaDeg + 1 ? 'HIGH AOA' : null;
+}
+
+/** Whether something that flashes is lit now. */
+const lit = (time: number): boolean => time % 0.4 < 0.27;
+
 interface Readout { knots: number; feet: number; words: string[] }
 
 /** Seconds that a changed throttle or camera stays named. */
@@ -127,14 +136,14 @@ export class Hud {
     if (now - this.throttleMoved < NOTICE) {
       reading.words.unshift(frame.throttle > frame.afterburnerThreshold ? 'AFTERBURNER' : `THROTTLE ${Math.round(frame.throttle * 100)}%`);
     }
-    if (frame.glass) this.onGlass(frame.glass, frame, reading);
-    else if (!frame.seated) this.outside(frame, reading);
+    const glassInView = frame.glass !== null && this.onGlass(frame.glass, frame, reading);
+    if (!frame.seated) this.outside(frame, reading);
 
     const cx = this.width / 2;
     const cy = this.height / 2;
     if (frame.target) this.targetMark(frame.target, frame.camera);
     if (frame.mouse) this.stickBox(cx, this.height - 62 * s, frame.mouse, frame.steerKey);
-    this.warnings(cx, cy, flight, frame);
+    this.warnings(cx, cy, flight, frame, glassInView);
     if (now - this.cameraMoved < NOTICE) this.text(frame.cameraName, 18 * s, this.height - 20 * s, 12, 'left');
     if (frame.stats) this.text(frame.stats, 18 * s, 20 * s, 12, 'left');
   }
@@ -169,8 +178,8 @@ export class Hud {
     if (words.length) this.text(words.join('   '), cx, height - 104 * s, 14, 'center', AMBER);
   }
 
-  /** The full display, on the glass. Nothing of it shows past the edges, or when the pilot looks away. */
-  private onGlass(pane: PaneSpec, frame: HudFrame, { knots, feet, words }: Readout): void {
+  /** The full display, on the glass. Nothing of it shows past the edges, or when the pilot looks away. Returns whether its middle is in view. */
+  private onGlass(pane: PaneSpec, frame: HudFrame, { knots, feet, words }: Readout): boolean {
     const { ctx } = this;
     const { flight, camera, orientation } = frame;
     const at = (across: number, up: number): { x: number; y: number } | null => {
@@ -179,7 +188,7 @@ export class Hud {
     };
     const corners = [at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)];
     const [middle, right, foot] = [at(0, 0.5), at(1, 0.5), at(0, 0)];
-    if (!middle || !right || !foot || corners.includes(null)) return;
+    if (!middle || !right || !foot || corners.includes(null)) return false;
     const outer = this.scale;
     ctx.save();
     ctx.beginPath();
@@ -225,9 +234,21 @@ export class Hud {
     const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
     this.text(`${climb < 0 ? '-' : '+'}${Math.abs(climb)}`, 92, line(0), 9.5, 'right');
     if (feet < 500 && !flight.onGround) this.text(`R ${feet}`, 92, line(1), 9.5, 'right');
+    // Under the nose mark: with the nose this high the path marker is far below, so the place is free.
+    const warning = wingWarning(flight, frame.relaxedAlphaDeg, true);
+    if (warning === 'HIGH AOA') this.plate(warning, level + 29, 10.5, 34, AMBER);
+    else if (warning && lit(flight.time)) this.plate(warning, level + 29, 17, 34, RED);
     words.forEach((word, i) => this.text(word, 0, half - 9 - i * 11, 9, 'center', AMBER));
     ctx.restore();
     this.scale = outer;
+    return middle.x > 0 && middle.x < this.width && middle.y > 0 && middle.y < this.height;
+  }
+
+  /** A warning in a box on the glass, with nothing drawn through it. */
+  private plate(value: string, y: number, size: number, half: number, color: string): void {
+    this.ctx.clearRect(-half, y - 11, half * 2, 22);
+    this.stroke(() => this.ctx.rect(-half, y - 11, half * 2, 22), color, 1);
+    this.text(value, 0, y + 0.5, size, 'center', color);
   }
 
   /** Screen point of a world direction, or null when it is behind the camera. */
@@ -396,7 +417,7 @@ export class Hud {
     ctx.fill();
   }
 
-  private warnings(cx: number, cy: number, flight: FlightState, frame: HudFrame): void {
+  private warnings(cx: number, cy: number, flight: FlightState, frame: HudFrame, glassInView: boolean): void {
     const s = this.scale;
     if (flight.crashed) {
       this.text('CRASHED', cx, cy - 120 * s, 40, 'center', RED);
@@ -404,7 +425,7 @@ export class Hud {
       this.text('Starting again. Backspace skips the wait.', cx, cy - 56 * s, 15, 'center');
       return;
     }
-    const blink = flight.time % 0.4 < 0.27;
+    const blink = lit(flight.time);
     const height = flight.position.y - frame.parkedHeight;
     // A normal approach also meets the ground in seconds, so with the wheels down only a hard one warns.
     const tooFast = flight.gear < 1 || flight.velocity.y < -frame.maxSinkRate * 1.5;
@@ -421,8 +442,9 @@ export class Hud {
       this.text(`${grade} LANDING`, cx, cy - 90 * s, 20, 'center', grade === 'HARD' ? AMBER : GREEN);
       this.text(`${Math.round(landing.sinkRate * FEET * 60)} FPM  ${knots} KT`, cx, cy - 64 * s, 14, 'center');
     }
-    if (blink && flight.stalled) this.text('STALL', cx, cy + 130 * s, 30, 'center', RED);
-    else if (!flight.stalled && flight.alpha * DEG > frame.relaxedAlphaDeg + 1) this.text('HIGH AOA', cx, cy + 130 * s, 18, 'center', AMBER);
+    // Between the speed and the height, clear of the jet. The glass has its own, unless the pilot is looking elsewhere.
+    const warning = glassInView ? null : wingWarning(flight, frame.relaxedAlphaDeg, false);
+    if (blink && warning) this.text(warning, cx, cy - 74 * s, 28, 'center', RED);
   }
 
   /** Stroke a path over a dark underlay, so it reads against sky and ground. */

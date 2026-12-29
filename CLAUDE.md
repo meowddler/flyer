@@ -32,7 +32,8 @@ Feel is believable but forgiving, not a strict simulator.
   are for later, by the user's choice. Title font: Windows' own Bahnschrift, nothing downloaded. Add Missions and Multiplayer only when they work.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
-  Ace Combat; short words appear only while something is out or changing. From the seat, a full HUD drawn on the jet's own glass (`pane` in
+  Ace Combat; short words appear only while something is out or changing. STALL flashes in the middle, above the jet; HIGH AOA is
+  never shown there. From the seat, a full HUD with both warnings, drawn on the jet's own glass (`pane` in
   `panels.ts`), at true angles. Not a full simulator. Nothing may stand before the glass (a test checks every jet): `raiseArch` in
   `cockpits.ts` lifts the canopy's front arch in the pilot's view only.
 - The choosing page is `src/hud/chooser.ts` over the 3D view in `src/render/hangar.ts`. A new jet also needs a card in

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusWords } from '../src/hud/hud';
+import { statusWords, wingWarning } from '../src/hud/hud';
 import { readSettings } from '../src/input/settings';
 import { onPane } from '../src/render/instruments';
 import { FLANKER_PANEL, HORNET_PANEL, RAFALE_PANEL, TEJAS_PANEL } from '../src/render/panels';
@@ -18,6 +18,14 @@ describe('the outside display', () => {
     expect(words(1, { onGround: true })).toEqual([]);
     expect(words(1, { onGround: true, wheelsBraked: true, speedBrake: 1 })).toEqual(['WHEEL BRAKES']);
   });
+});
+
+it('warns of a stall everywhere, and of a high angle of attack only on the glass', () => {
+  const at = (degrees: number, stalled = false): (string | null)[] =>
+    [true, false].map((onGlass) => wingWarning({ alpha: (degrees * Math.PI) / 180, stalled }, 24, onGlass));
+  expect(at(10)).toEqual([null, null]);
+  expect(at(28)).toEqual(['HIGH AOA', null]);
+  expect(at(38, true)).toEqual(['STALL', 'STALL']);
 });
 
 describe.each([['F/A-18E', HORNET_PANEL], ['Rafale', RAFALE_PANEL], ['Tejas', TEJAS_PANEL], ['Su-30', FLANKER_PANEL]])('the glass of the %s', (_, { pane }) => {

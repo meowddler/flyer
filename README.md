@@ -49,10 +49,11 @@ These are the defaults. To change a key, open the menu and press **Controls**. Y
 
 **From outside** you see speed in knots on the left, altitude in feet on the right, and between them the small aircraft that shows where
 the jet is really going. Words such as `GEAR DOWN` or `AIR BRAKE` appear below only when they matter.
+`STALL` flashes in the middle.
 
 **From the cockpit** the full display is on the glass in front of you: heading on top, the angles above and below the horizon in steps of
-5 degrees, speed with angle of attack (`α`), Mach and G on the left, and altitude with feet per minute on the right. With the wheels
-down, a yellow line marks the 3 degree glide path.
+5 degrees, speed with angle of attack (`α`), Mach and G on the left, and altitude with feet per minute on the right. `HIGH AOA` and `STALL`
+appear in a box under the nose mark. With the wheels down, a yellow line marks the 3 degree glide path.
 
 The speed is indicated airspeed, as in a real cockpit. It reads lower than true speed when you are high, and the jet
 stalls near 125 on it at any height in level flight. A flight computer limits hard pulls to 9 G and stops them short
