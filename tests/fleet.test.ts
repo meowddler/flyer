@@ -59,6 +59,21 @@ describe.each(AIRCRAFT.map((spec) => ({ id: spec.id, spec })))('$id', ({ id, spe
     expect(stalled).toBe(false);
   });
 
+  it('keeps to its G limits when rolled with full rudder at high speed', () => {
+    for (const pitch of [0, 1, -1]) {
+      const s = createFlightState(spec, { position: vec3(0, 3000, 0), heading: 0, airspeed: 330, throttle: 0.9 });
+      let [low, high] = [1, 1];
+      for (let i = 0; i < 6 * STEP_RATE; i++) {
+        const roll = i % 168 < 84 ? 1 : -1;
+        stepFlight(s, idle({ gear: false, throttle: 0.9, pitch, roll: pitch === 0 ? 1 : roll, yaw: 1 }), spec, STEP);
+        low = Math.min(low, s.g);
+        high = Math.max(high, s.g);
+      }
+      expect(high).toBeLessThan(spec.limits.maxG + 1);
+      expect(low).toBeGreaterThan(spec.limits.minG - 1.2);
+    }
+  });
+
   it('flies level hands off, and stays finite when thrown about', () => {
     expect(Math.abs(fly(230, 2000, 10, {}).position.y - 2000)).toBeLessThan(150);
     const s = createFlightState(spec, { position: vec3(0, 9000, 0), heading: 0, airspeed: 200, throttle: 1 });

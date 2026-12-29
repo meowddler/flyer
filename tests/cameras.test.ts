@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FreeLook } from '../src/input/look';
-import { CameraRig, type CameraSubject, PLAIN_VIEW, type View } from '../src/render/cameras';
+import { CameraRig, type CameraSubject, NECK, PLAIN_VIEW, type View } from '../src/render/cameras';
 
 const DT = 1 / 60;
 const subject = (over: Partial<CameraSubject> = {}): CameraSubject => ({
@@ -143,4 +143,19 @@ describe('cameras', () => {
     for (const mode of ['chase', 'cockpit', 'flyby'] as const) settle(inMode(mode), s, { yaw: 1, behind: true, target: new Vector3(1, 2, 3) }, 0.5);
     expect(JSON.stringify(s)).toBe(before);
   });
+});
+
+it('a pilot looking fully to one side stops there, and comes back only when the mouse does', () => {
+  const look = new FreeLook();
+  look.reach = NECK;
+  look.held = true;
+  for (let i = 0; i < 60; i++) {
+    look.move(100, 0, 1);
+    expect(look.yaw).toBeGreaterThan(0);
+  }
+  expect(look.yaw).toBe(NECK);
+  look.move(-100, 0, 1);
+  expect(look.yaw).toBeLessThan(NECK);
+  for (let i = 0; i < 60; i++) look.move(-100, 0, 1);
+  expect(look.yaw).toBe(-NECK);
 });

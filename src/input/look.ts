@@ -14,12 +14,15 @@ export class FreeLook {
   /** Distance or lens factor, 1 is normal, less is closer. */
   zoom = 1;
   held = false;
+  /** How far round the view can turn, rad. It stops there. Infinity goes all the way round. */
+  reach = Infinity;
 
   move(dx: number, dy: number, sensitivity: number): void {
     if (!this.held) return;
     const limit = (v: number): number => Math.max(-MAX_EVENT_PIXELS, Math.min(MAX_EVENT_PIXELS, v)) * RADIANS_PER_PIXEL * sensitivity;
-    // Kept within half a turn, so letting go always swings back the short way.
-    this.yaw = Math.atan2(Math.sin(this.yaw + limit(dx)), Math.cos(this.yaw + limit(dx)));
+    const yaw = this.yaw + limit(dx);
+    // Going all the way round, it is kept within half a turn, so letting go always swings back the short way.
+    this.yaw = this.reach < Math.PI ? Math.max(-this.reach, Math.min(this.reach, yaw)) : Math.atan2(Math.sin(yaw), Math.cos(yaw));
     this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - limit(dy)));
   }
 

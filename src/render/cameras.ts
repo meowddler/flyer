@@ -14,7 +14,7 @@ const CHASE_FOLLOW = 5;
 const TRACK_FOLLOW = 6;
 const LOWEST = 1.5;
 /** A pilot can look this far round, rad. */
-const NECK = 2.7;
+export const NECK = 2.7;
 /** How far the pilot leans to see past the headrest, m. */
 const LEAN = 0.24;
 

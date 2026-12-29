@@ -12,7 +12,7 @@ import { onEscape } from './hud/pages';
 import { keyName } from './input/bindings';
 import { type Command, InputController } from './input/controller';
 import { loadSettings, saveSettings } from './input/settings';
-import { CameraRig, PLAIN_VIEW } from './render/cameras';
+import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Hangar } from './render/hangar';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
@@ -107,6 +107,8 @@ function startGame(): void {
     started = true;
     menu.hide();
     input.setActive(true);
+    // The player went to another window while the jet was loading or the screen was changing.
+    if (!document.hasFocus()) pause();
   };
 
   interface Jet { spec: AircraftSpec; model: JetModel; whole: boolean }
@@ -274,8 +276,6 @@ function startGame(): void {
     opening = null;
     document.body.classList.remove('opening');
     resume();
-    // The player went to another window meanwhile.
-    if (!document.hasFocus()) pause();
   };
   const skip = (e: Event): void => {
     if (opening === null || (e instanceof KeyboardEvent && e.repeat)) return;
@@ -448,6 +448,7 @@ function startGame(): void {
     const buffet = flight.crashed ? 0
       : clamp((alphaDeg - spec.limits.relaxedAlpha) / (spec.limits.maxAlpha - spec.limits.relaxedAlpha), 0, 1);
     const { look } = input;
+    look.reach = rig.mode === 'cockpit' ? NECK : Infinity;
     rig.update({
       position, orientation, velocity: flight.velocity, airspeed: flight.airspeed, alpha: flight.alpha, gear: flight.gear, buffet: paused ? 0 : buffet,
     }, { yaw: look.yaw, pitch: look.pitch, zoom: look.zoom, behind: input.lookBehind, target: tracking ? landmark : null }, dt);

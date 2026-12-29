@@ -328,10 +328,13 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
     const short = autoRotate.pitch * DEG - Math.asin(clamp(forward.y, -1, 1));
     stickRate = Math.max(stickRate, Math.min(2 * short, autoRotate.rate * DEG));
   }
+  // Rolling or yawing while the air comes from one side turns that sideslip into angle of attack. The limits must allow for it.
+  const slipRate = state.onGround ? 0
+    : (bodyVelocity.x * (bodyVelocity.z * rates.z + bodyVelocity.y * rates.y)) / Math.max(0.05, bodyVelocity.z ** 2 + bodyVelocity.y ** 2);
   const pitchCommand = clamp(
     stickRate,
-    pathRate + LIMITER_GAIN * (minAlpha * DEG - alpha),
-    pathRate + LIMITER_GAIN * (maxAlpha * DEG - alpha),
+    pathRate + slipRate + LIMITER_GAIN * (minAlpha * DEG - alpha),
+    pathRate + slipRate + LIMITER_GAIN * (maxAlpha * DEG - alpha),
   );
 
   // Roll: slower when slow or at high alpha. A stalled wing rocks.
