@@ -52,6 +52,8 @@ export class CameraRig {
   mode: CameraMode = 'chase';
   /** Pilot's eye in the aircraft frame, m. */
   readonly eye = new Vector3(EYE.x, EYE.y, EYE.z);
+  /** How far the pilot's head is bowed to take in the instruments, rad. */
+  bow = 0;
   private readonly follow = new Quaternion();
   private readonly offset = new Vector3();
   private readonly shake = new Quaternion();
@@ -100,7 +102,9 @@ export class CameraRig {
       this.turnToTarget(subject, view.target, inside, dt);
       const reach = inside ? Math.max(-NECK, Math.min(NECK, view.yaw)) : view.yaw;
       this.aim.multiply(this.turn.setFromAxisAngle(UP, -reach - (view.behind ? Math.PI : 0)));
-      this.aim.multiply(this.turn.setFromAxisAngle(RIGHT, view.pitch));
+      // Only when facing forward.
+      const bow = inside && !view.behind ? this.bow * Math.max(0, Math.cos(reach)) * (1 - this.tracking) : 0;
+      this.aim.multiply(this.turn.setFromAxisAngle(RIGHT, view.pitch - bow));
       camera.quaternion.copy(this.aim);
       if (inside) {
         // Looking back, the pilot leans to that side.

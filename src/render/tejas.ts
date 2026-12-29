@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import type { Point } from '../sim/aircraft';
 import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel } from './models';
+import { TEJAS_PANEL } from './panels';
 
 /* HAL Tejas by DG2BOSS, CC BY 4.0, taken apart and animated by the user. See CREDITS.md. The legs fold as in the file. */
 export const TEJAS_FILE = 'models/tejas_animated.glb';
@@ -43,11 +44,10 @@ const TEJAS: JetSpec = {
   brakeRods: ['AirBrakeRod_L', 'AirBrakeRod_R'],
   // The file paints the inside like the outside, and has no stick.
   cockpit: {
+    panel: TEJAS_PANEL,
     eye: [-0.015, 0.77, -2.4],
-    plainLevers: [{ kind: 'stick', foot: [-0.015, -0.12, -2.72] }, { kind: 'throttle', foot: [-0.29, 0.1, -2.68] }],
     dark: {
       box: [[-0.42, -0.6, -3.4], [0.39, 0.75, -1]],
-      keep: [[-0.32, 0.295, -2.92], [0.285, 0.64, -2.815]],
       consoles: [[[-0.4, -0.2, -2.82], [-0.2, 0.08, -2]], [[0.17, -0.2, -2.82], [0.37, 0.08, -2]]],
     },
   },

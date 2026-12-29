@@ -30,8 +30,16 @@ Feel is believable but forgiving, not a strict simulator.
 - The choosing page is `src/hud/chooser.ts` over the 3D view in `src/render/hangar.ts`. A new jet also needs a card in
   `src/data/aircraft/cards.ts` (a test checks its figures) and a picture in `public/jets`. Only the chosen jet is loaded.
 - Cockpits: `src/render/cockpits.ts`. A jet's `cockpit` gives the eye point and what to draw from the seat, in a second pass
-  (`seatScene` in `src/main.ts`). The F/A-18E's is `public/models/fa18c_animated.glb`, a scan under CC BY-NC-SA 4.0:
-  **non-commercial only**. The outside stays the F/A-18E, by the user's choice.
+  (`seatScene` in `src/main.ts`). The F/A-18E's is our own, built from simple shapes in `src/render/hornet-cockpit.ts` and shown only
+  from the seat (`inside`), by the user's choice. The user likes the clear, simple displays of the RORTOS game "F18 Carrier Landing";
+  never copy its art.
+- Sticks and throttles: `src/render/hands.ts`, one set for each jet, modelled after photographs of the real ones. The user wants them
+  true to each aircraft: throttle on the left side console (the Su-30's on a rail along the left wall), never up beside the canopy,
+  and no two jets with the same stick. The speed brake is a thumb switch on the throttle. The Rafale's are its file's own, liked by the user as they are; the rest of its inside follows a photograph of a Rafale C (`RAFALE_PANEL`).
+- Instruments: `src/render/panels.ts` says where each jet's screens, moving levers (`quadrants`) and show switches (`boards`) are,
+  `screens.ts` draws the pages,
+  `readings.ts` turns the flight state into what they read. The radar and map show `contacts` from `src/main.ts`: only the runway
+  now, and enemies must be added there in Layer 3. Simple and readable, not a full simulator, by the user's choice.
 - Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
@@ -42,7 +50,8 @@ Feel is believable but forgiving, not a strict simulator.
    automatic lift-off, free look, track and fly-by cameras, key settings and NASA's full brake table.
    Added before Layer 3, by the user's choice: A) own physics for the F/A-18E, Rafale, Tejas and Su-30MKI and
    B) their models (**done, approved 2026-12-29**; the F/A-18E stays as it is),
-   C) a jet-choosing page with a loading bar and D) a cockpit for each jet (**done, approved 2026-12-29**).
+   C) a jet-choosing page with a loading bar and D) a cockpit for each jet (**done, approved 2026-12-29**),
+   E) working cockpit screens, own sticks and throttles, and a detailed inside for each jet (**done, approved 2026-12-29**).
 3. Combat: guns with bullet drop, guided missiles with limited energy, flares, AI. Configurable missile count.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

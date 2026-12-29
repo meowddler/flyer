@@ -1,10 +1,13 @@
 import {
-  type BufferGeometry, CircleGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
+  Box3, type BufferGeometry, CircleGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
+import { glassOf } from './cockpits';
 import { createFlame } from './flames';
-import { type JetModel, type JetPose, plainCockpit } from './models';
-import { addPieces, boundsOf, hingeOf, type Piece, plain } from './parts';
+import { buildHornetCockpit } from './hornet-cockpit';
+import type { JetModel, JetPose } from './models';
+import { HORNET_PANEL } from './panels';
+import { addPieces, boundsOf, hingeOf, type Piece, plain, split } from './parts';
 
 /*
  * Boeing F/A-18E "Super Hornet" by KOG_THORNS, CC Attribution, via Sketchfab. See CREDITS.md.
@@ -56,6 +59,11 @@ const DEFLECTION: Record<Kind, (pose: JetPose, side: number) => number> = {
   rudder: ({ yaw }) => yaw * 0.4,
   'speed-brake': ({ speedBrake }) => -speedBrake * 0.9,
 };
+
+/** The pilot's eye, m, and the box that the file's own cockpit and canopy lie in. */
+const EYE: Point = [0, 0.7, -5.65];
+const FILE_COCKPIT = new Box3(new Vector3(-0.5, -0.3, -7.6), new Vector3(0.5, 1, -3.9));
+const FILE_BOW = new Box3(new Vector3(-0.5, 0.3, -6.6), new Vector3(0.5, 1, -6.1));
 
 /** Nozzle exits, [right, up, back] in the file's units. */
 const NOZZLES: readonly Point[] = [[-2.37, 2.14, 33.4], [2.37, 2.12, 33.4]];
@@ -116,7 +124,27 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
     return { pivot, axis, side, move: DEFLECTION[kind] };
   });
 
-  addPieces(root, [...pieces.values()].flat(), new Vector3());
+  // The file's own cockpit is only good enough from outside, so another takes its place from the seat.
+  const hull: Piece[] = [];
+  const old: Piece[] = [];
+  for (const piece of [...pieces.values()].flat()) {
+    if (FILE_COCKPIT.containsBox(boundsOf([piece]))) old.push(piece);
+    else {
+      // The bow of the windscreen is part of the skin.
+      const [bow, skin] = split(piece.geometry, (triangle) => FILE_BOW.containsBox(triangle));
+      hull.push({ geometry: skin, material: piece.material });
+      if (bow.getAttribute('position').count) old.push({ geometry: bow, material: piece.material });
+    }
+  }
+  addPieces(root, hull, new Vector3());
+  const shown = new Group();
+  shown.name = 'file-cockpit';
+  addPieces(shown, old, new Vector3());
+  root.add(shown);
+  const eye = new Vector3(...EYE);
+  const { inside, move: moveLevers } = buildHornetCockpit(eye);
+  inside.visible = false;
+  root.add(inside);
 
   const frame = placement(wheels);
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });
@@ -133,9 +161,9 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
 
   return {
     root,
-    // Its own cockpit is only good enough from outside. The game replaces this one with `hornet-cockpit.ts`.
-    cockpit: plainCockpit(),
+    cockpit: { eye, view: root, glass: [...glassOf(root), shown], inside, panel: HORNET_PANEL },
     update(pose) {
+      moveLevers(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.quaternion.setFromAxisAngle(axis, move(pose, side));
       // The nose wheel stands ahead of its contact point, so carry the ground's slope on to it while it is down.

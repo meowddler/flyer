@@ -109,8 +109,11 @@ describe('the F/A-18E model', () => {
   it('merges the fixed parts to few draw calls, and drops nothing but the stray copy', () => {
     let meshes = 0;
     let triangles = 0;
+    // Only the file's own parts: the cockpit made for the game is not drawn from outside.
+    const made = new Set<unknown>();
+    jet.cockpit.inside!.traverse((o) => made.add(o));
     jet.root.traverse((o) => {
-      if (!(o instanceof Mesh)) return;
+      if (!(o instanceof Mesh) || made.has(o)) return;
       meshes++;
       triangles += (o.geometry.index?.count ?? 0) / 3;
     });

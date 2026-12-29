@@ -26,19 +26,12 @@ The file itself is as downloaded, apart from its name. The game changes the mode
 
 The author does not endorse this game.
 
-### Cockpit
+### Earlier cockpit, removed
 
-"F/A-18C Hornet Cockpit Photogrammetry" by VTX, with its parts separated and animated for this game by its owner
-
-- Model: https://sketchfab.com/3d-models/fa18c-hornet-cockpit-photogrammetry-ae1106f58d354c7fb752bd2f513b94f5
-- Author: https://sketchfab.com/VTX_car
-- Licence: Creative Commons Attribution-NonCommercial-ShareAlike 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
-- File: `public/models/fa18c_animated.glb`, under the same licence
-
-**Not for commercial use.** A version of this game that makes money must leave this file out.
-
-The game shows it in the cockpit view, moves its stick, throttle and control surfaces, and leaves out the canopy glass
-(`src/render/hornet-cockpit.ts`). The author does not endorse this game.
+Earlier versions, still in this repository's history, held `public/models/fa18c_animated.glb`: "F/A-18C Hornet Cockpit Photogrammetry"
+by VTX (https://sketchfab.com/3d-models/fa18c-hornet-cockpit-photogrammetry-ae1106f58d354c7fb752bd2f513b94f5), animated by this game's
+owner, under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/), not for commercial use. The F/A-18E's cockpit is now
+made in code for this game (`src/render/hornet-cockpit.ts`); the scan served only as a reference for its stick and throttle.
 
 ## Su-30MKI
 
@@ -52,7 +45,7 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 ### Changes
 
 The game changes the combined model when it loads it (`src/render/flanker.ts`): gear doors and wheels cut free so they move,
-fixed pieces merged, the front stick put on a hinge, the engine nozzles replaced, and afterburner flames added.
+fixed pieces merged, the head-up display's plate and rough front stick removed, a new stick and throttle, working screens and dials added, the engine nozzles replaced, and afterburner flames added.
 
 The authors do not endorse this game.
 
@@ -69,7 +62,8 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 ### Changes
 
 The game changes the combined model when it loads it (`src/render/rafale.ts`, `src/render/animated.ts`): wheels cut free so they roll, the
-gear legs folded about new hinges, the stick and throttle cut free so they move, fixed pieces merged, and afterburner flames added.
+gear legs folded about new hinges, the stick and throttle cut free so they move, working screens added, fixed pieces merged, and afterburner flames added. The sides and consoles of its cockpit are
+repainted dark, and working screens, small levers, switch panels, a card and a seat harness are added.
 
 The authors do not endorse this game.
 
@@ -85,6 +79,6 @@ animated for this game by its owner.
 ### Changes
 
 The game changes the model when it loads it (`src/render/tejas.ts`, `src/render/animated.ts`): wheels cut free so they roll,
-the canopy closed, the gear bays closed with flush panels, the cockpit painted grey with a stick and throttle added, fixed pieces merged, and an afterburner flame added.
+the canopy closed, the gear bays closed with flush panels, the cockpit painted grey with a stick, throttle and working screens added, fixed pieces merged, and an afterburner flame added.
 
 The author does not endorse this game.

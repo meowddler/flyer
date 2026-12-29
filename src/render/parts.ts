@@ -1,6 +1,6 @@
 import {
-  Box3, type BufferAttribute, BufferGeometry, Float32BufferAttribute, type Group, type InterleavedBufferAttribute, type Material, Mesh,
-  Uint32BufferAttribute, Vector3,
+  Box3, type BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InterleavedBufferAttribute, type Material, Mesh,
+  MeshStandardMaterial, Uint32BufferAttribute, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -32,6 +32,22 @@ export function addPieces(group: Group, pieces: readonly Piece[], origin: Vector
   for (const { geometry, material } of pieces) byMaterial.set(material, [...(byMaterial.get(material) ?? []), geometry]);
   for (const [material, geometries] of byMaterial) {
     group.add(new Mesh(mergeGeometries(geometries).translate(-origin.x, -origin.y, -origin.z), material));
+  }
+}
+
+/** Simple shapes of many colours, drawn as one mesh. */
+export class Kit {
+  private readonly shapes: BufferGeometry[] = [];
+
+  add(shape: BufferGeometry, color: number): void {
+    const part = plain(shape);
+    const { r, g, b } = new Color(color);
+    part.setAttribute('color', new Float32BufferAttribute(Array.from({ length: part.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
+    this.shapes.push(part);
+  }
+
+  mesh(): Mesh {
+    return new Mesh(mergeGeometries(this.shapes), new MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
   }
 }
 

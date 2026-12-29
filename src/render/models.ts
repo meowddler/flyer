@@ -5,10 +5,9 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Point } from '../sim/aircraft';
 import { EYE } from './cameras';
-import type { Cockpit } from './cockpits';
+import { type Cockpit, fitInstruments } from './cockpits';
 import { FLANKER_FILE, rigFlanker } from './flanker';
 import { createFlame } from './flames';
-import { HORNET_COCKPIT_FILE, rigHornetCockpit } from './hornet-cockpit';
 import { RAFALE_FILE, rigRafale } from './rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from './super-hornet';
 import { rigTejas, TEJAS_FILE } from './tejas';
@@ -45,8 +44,8 @@ export interface JetModel {
 }
 
 /** Models by the key aircraft files use: the file, and what makes it move. */
-const MODELS: Record<string, { file: string; cockpit?: string; rig: (scene: Object3D, wheels: readonly Point[]) => JetModel }> = {
-  'super-hornet': { file: SUPER_HORNET_FILE, cockpit: HORNET_COCKPIT_FILE, rig: rigSuperHornet },
+const MODELS: Record<string, { file: string; rig: (scene: Object3D, wheels: readonly Point[]) => JetModel }> = {
+  'super-hornet': { file: SUPER_HORNET_FILE, rig: rigSuperHornet },
   rafale: { file: RAFALE_FILE, rig: rigRafale },
   tejas: { file: TEJAS_FILE, rig: rigTejas },
   flanker: { file: FLANKER_FILE, rig: rigFlanker },
@@ -56,31 +55,12 @@ const MODELS: Record<string, { file: string; cockpit?: string; rig: (scene: Obje
 export async function loadJetModel(key: string, wheels: readonly Point[], onProgress: (done: number | null) => void): Promise<JetModel> {
   const model = MODELS[key];
   if (!model) throw new Error(`Unknown aircraft model "${key}"`);
-  // The bar covers every file. Each one's size is known once it starts to arrive.
-  const progress = new Map<string, [number, number] | null>([[model.file, [0, 1]]]);
-  if (model.cockpit) progress.set(model.cockpit, [0, 1]);
-  const load = async (file: string): Promise<Object3D> => {
-    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + file, ({ lengthComputable, loaded, total }) => {
-      progress.set(file, lengthComputable && total > 0 ? [loaded, total] : null);
-      const parts = [...progress.values()];
-      const sum = (n: 0 | 1): number => parts.reduce((all, part) => all + (part?.[n] ?? 0), 0);
-      onProgress(parts.includes(null) ? null : Math.min(1, sum(0) / sum(1)));
-    });
-    return scene;
-  };
-  const [scene, inside] = await Promise.all([
-    load(model.file),
-    // The jet can fly without its cockpit.
-    model.cockpit ? load(model.cockpit).catch((error: unknown) => {
-      progress.delete(model.cockpit!);
-      console.warn('Could not load the cockpit, so a simple one stands in.', error);
-      return null;
-    }) : null,
-  ]);
+  const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + model.file, ({ lengthComputable, loaded, total }) => {
+    onProgress(lengthComputable && total > 0 ? Math.min(1, loaded / total) : null);
+  });
   const jet = model.rig(scene, wheels);
-  if (!inside) return jet;
-  const { update, ...cockpit } = rigHornetCockpit(inside, wheels);
-  return { root: jet.root, cockpit, update: (pose) => { jet.update(pose); update(pose); } };
+  fitInstruments(jet.cockpit);
+  return jet;
 }
 
 /** Free the memory a jet holds on the graphics card. */

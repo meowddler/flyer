@@ -37,7 +37,7 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | Hold right mouse button | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
 | X (hold) | Look behind |
 | T | Track the runway: keeps it in view, with an arrow when it is out of sight. Enemy jets later |
-| V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with a stick that follows your controls |
+| V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with working screens and dials, and a stick that follows your controls |
 | Backspace | Start again |
 | H | Show / hide the controls list |
 | P or Esc | Pause and settings (start place, mouse sensitivity, invert Y, keys) |

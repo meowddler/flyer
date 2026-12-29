@@ -1,5 +1,5 @@
 import './style.css';
-import { type Object3D, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
+import { Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 import { AIRCRAFT } from './data/aircraft';
 import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
@@ -16,6 +16,8 @@ import { addDaylight, Environment } from './render/environment';
 import { Hangar } from './render/hangar';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
 import type { AircraftSpec } from './sim/aircraft';
+import { type Contact, readInstruments } from './render/readings';
+import type { Cockpit } from './render/cockpits';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs } from './sim/flight';
 import { parkedHeight, steerAngle, wheelsBraked } from './sim/gear';
@@ -25,6 +27,8 @@ import { Simulation, STEP } from './sim/simulation';
 const MAX_PIXEL_RATIO = 1.5;
 /** Nearest thing drawn from the seat, m. */
 const SEAT_NEAR = 0.03;
+/** The pilot looks this far below the nose, so that the instruments are in sight, rad. */
+const HEAD_BOW = 0.15;
 
 /** Standing on its wheels, as in the hangar. */
 const PARKED: JetPose = {
@@ -53,6 +57,7 @@ function startGame(): void {
   const seatScene = new Scene();
   addDaylight(seatScene);
   const rig = new CameraRig();
+  rig.bow = HEAD_BOW;
   const hud = new Hud(element<HTMLCanvasElement>('hud'));
 
   const controlsList = new ControlsList();
@@ -65,6 +70,8 @@ function startGame(): void {
   /** Until there are enemies, the track camera follows the runway. */
   const { runway } = HOME_BASE;
   const landmark = new Vector3((runway.minX + runway.maxX) / 2, 0, (runway.minZ + runway.maxZ) / 2);
+  /** What the cockpit's screens can show. Enemies join the runway here once there is combat. */
+  const contacts: readonly Contact[] = [{ kind: 'runway', position: landmark, heading: 0, length: runway.maxZ - runway.minZ }];
   let tracking = false;
   let paused = true;
   let started = false;
@@ -110,7 +117,9 @@ function startGame(): void {
     shown = null;
   };
   /** Send a cockpit to the graphics card early, so that the first look inside does not stutter. */
-  const prepare = async (view: Object3D): Promise<void> => {
+  const prepare = async ({ view, inside, instruments }: Cockpit): Promise<void> => {
+    if (inside) inside.visible = true;
+    instruments?.draw(readInstruments(simulation.flight, { throttle: 0, maxG: spec.limits.maxG, parkedHeight: standing, contacts }), 0);
     await renderer.compileAsync(view, rig.camera, seatScene);
     // Draw all of it once. The next frame covers it before it can be seen.
     const cull = (on: boolean): void => view.traverse((object) => { object.frustumCulled = on; });
@@ -119,11 +128,13 @@ function startGame(): void {
     renderer.render(seatScene, rig.camera);
     view.removeFromParent();
     cull(true);
+    if (inside) inside.visible = false;
   };
   const present = (next: Jet): void => {
     shown = next;
     next.model.update(PARKED);
     for (const pane of next.model.cockpit.glass) pane.visible = true;
+    if (next.model.cockpit.inside) next.model.cockpit.inside.visible = false;
     hangar.show(next.model.root, parkedHeight(next.spec));
     if (next.whole) chooser.ready();
     else chooser.failed();
@@ -146,7 +157,7 @@ function startGame(): void {
       model = await loadJetModel(next.model, wheels, (done) => { if (choice === choices) chooser.loading(done, flyWhenLoaded); });
       // Ready its shaders first, so that neither the hangar nor the take-off stutters.
       if (choice === choices) await renderer.compileAsync(model.root, hangar.camera, hangar.scene);
-      if (choice === choices && model.cockpit.view !== model.root) await prepare(model.cockpit.view);
+      if (choice === choices) await prepare(model.cockpit);
     } catch (error) {
       console.warn(`Could not load the model of the ${next.name}.`, error);
       model = buildDelta(wheels);
@@ -314,6 +325,7 @@ function startGame(): void {
     if (body !== jet.root) jet.root.removeFromParent();
     if (body.parent !== place) place.add(body);
     for (const pane of jet.cockpit.glass) pane.visible = !seated;
+    if (jet.cockpit.inside) jet.cockpit.inside.visible = seated;
     body.position.copy(position);
     body.quaternion.copy(orientation);
     if (flight.onGround) rolled += flight.airspeed * dt;
@@ -322,6 +334,11 @@ function startGame(): void {
       gear: flight.gear, flaps: flight.flaps, steer: steerAngle(spec, controls.yaw, flight.airspeed), rolled,
       compression: [flight.wheels[0]!.compression, flight.wheels[1]!.compression, flight.wheels[2]!.compression],
     });
+    if (seated) {
+      jet.cockpit.instruments?.draw(readInstruments(flight, {
+        throttle: controls.throttle, maxG: spec.limits.maxG, parkedHeight: standing, contacts,
+      }), now / 1000);
+    }
     renderer.info.reset();
     renderer.render(scene, rig.camera);
     if (seated) {
@@ -345,7 +362,8 @@ function startGame(): void {
       afterburnerThreshold: spec.engine.afterburnerThreshold,
       relaxedAlphaDeg: spec.limits.relaxedAlpha,
       maxG: spec.limits.maxG,
-      mouse: settings.mouseStick && !paused ? { x: input.mouse.x, y: input.mouse.y, held: input.mouse.held } : null,
+      // From the seat, the stick itself shows; the hint would cover the instruments.
+      mouse: settings.mouseStick && !paused && (!seated || input.mouse.held) ? { x: input.mouse.x, y: input.mouse.y, held: input.mouse.held } : null,
       parkedHeight: standing,
       maxSinkRate: spec.gear.maxSinkRate,
       gearDown: controls.gear,

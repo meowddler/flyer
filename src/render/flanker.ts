@@ -2,9 +2,11 @@ import {
   Box3, BufferGeometry, CircleGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { glassOf, hangLevers } from './cockpits';
+import { addQuadrants, glassOf, hangLevers } from './cockpits';
 import { createFlame } from './flames';
+import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
+import { FLANKER_PANEL } from './panels';
 import { addPieces, looseParts, type Piece, plain, split } from './parts';
 
 /*
@@ -59,8 +61,11 @@ const DOORS: readonly { box: Box3; hinge: [Point, Point]; shut: number }[] = [
 const NOSE_BRACES = box([-0.32, -1.15, -2.95], [0.29, -0.1, -1.5]);
 
 /** The front pilot's eye, and the front stick. */
-const EYE: Point = [-0.02, 1.14, -5.08];
+const EYE: Point = [-0.02, 1.04, -5.08];
 const STICK = { kind: 'stick', box: [[-0.11, 0.05, -5.44], [0.04, 0.73, -5.32]], foot: [-0.02, 0.07, -5.36] } as const;
+
+/** Plate and hood of the head-up display. */
+const HUD_PLATE = box([-0.13, 0.79, -5.9], [0.1, 1.06, -5.64]);
 
 /** Engine pipe ends in the file, and the nozzles fitted there. */
 const NOZZLES: readonly Point[] = [[-1.095, -0.395, 8.6], [1.065, -0.395, 8.6]];
@@ -147,6 +152,8 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     return { pivot, axis, side, move };
   }));
 
+  // The file closes the head-up display with a solid plate. The game has a glass one there.
+  [, body.geometry] = split(body.geometry, (triangle) => HUD_PLATE.containsBox(triangle));
   fixed.push(body);
 
   // The file's nozzles are 64 separate petals that sit off-centre. One clean nozzle each replaces them.
@@ -154,8 +161,15 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   for (const { geometry, material, origin } of pieces.values()) {
     fixed.push({ geometry: geometry.translate(origin.x, origin.y, origin.z), material });
   }
-  const { rest, move: moveStick } = hangLevers(frame, fixed, [STICK]);
+  // The file's stick is a rough one, so it is taken out for a better.
+  const { rest } = hangLevers(new Group(), fixed, [STICK]);
   addPieces(frame, rest, new Vector3());
+
+  const seat = new Group();
+  seat.position.set(...EYE).add(frame.position);
+  root.add(seat);
+  const moveQuadrants = addQuadrants(seat, FLANKER_PANEL.quadrants);
+  const moveHands = addHands(seat, FLANKER_PANEL.hands!);
 
   const metal = new MeshStandardMaterial({ color: 0x5f5349, roughness: 0.5, metalness: 0.35, flatShading: true, side: DoubleSide });
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });
@@ -173,9 +187,10 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   return {
     root,
-    cockpit: { eye: new Vector3(...EYE).add(frame.position), view: root, glass: glassOf(root) },
+    cockpit: { eye: seat.position.clone(), view: root, glass: glassOf(root), panel: FLANKER_PANEL },
     update(pose) {
-      moveStick(pose);
+      moveHands(pose);
+      moveQuadrants(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);
       const up = 1 - gear;

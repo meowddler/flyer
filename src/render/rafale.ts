@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import type { Point } from '../sim/aircraft';
 import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel, JetPose } from './models';
+import { RAFALE_PANEL } from './panels';
 
 /*
  * Dassault Rafale by DG2BOSS, with gear motion from a model by SIpriv, combined by the user. Both CC BY 4.0. See CREDITS.md.
@@ -36,6 +37,9 @@ const RAFALE: JetSpec = {
     { parts: [{ name: 'Rudder', side: 0 }], move: ({ yaw }) => yaw * 0.35 },
   ],
   cockpit: {
+    // The real one is nearly black and matt. The seat and what lies between the knees keep the file's paint.
+    dark: { box: [[-0.46, -0.5, -4.6], [0.46, 0.72, -3.25]], keep: [[-0.255, -1, -5], [0.255, 2, -2]], consoles: [], color: 0x2b2f32 },
+    panel: RAFALE_PANEL,
     eye: [0, 0.88, -3.64],
     levers: [
       { kind: 'stick', box: [[0.275, 0.2, -4.21], [0.36, 0.37, -4.08]], foot: [0.315, 0.21, -4.14] },

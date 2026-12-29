@@ -1,18 +1,35 @@
 import {
-  Box3, type BufferGeometry, CylinderGeometry, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, SphereGeometry, Vector3,
+  Box3, BoxGeometry, CylinderGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
+import { LEAN, PULL } from './hands';
+import { createInstruments, type Instruments, placeOf, type QuadrantSpec } from './instruments';
 import type { JetPose } from './models';
-import { addPieces, looseParts, type Piece, split } from './parts';
+import type { Panel } from './panels';
+import { addPieces, Kit, looseParts, type Piece, split } from './parts';
+import { LEVER_TRAVEL, type LeverKind } from './screens';
 
 /** What the pilot sees from the seat. */
 export interface Cockpit {
   /** The pilot's eye in the jet's frame, m. */
   eye: Vector3;
-  /** Drawn in the cockpit view: the jet itself, or a cockpit from another file, in the jet's frame. */
+  /** Drawn in the cockpit view, in the jet's frame. */
   view: Object3D;
   /** Canopies seen through from inside, left out so that they do not tint the world. */
   glass: Object3D[];
+  /** A cockpit shown only from the seat, about the eye. */
+  inside?: Object3D;
+  /** The working screens, in place when the game loads the jet. */
+  panel?: Panel;
+  instruments?: Instruments;
+}
+
+/** Build a cockpit's screens and put them in. Needs a browser. */
+export function fitInstruments(cockpit: Cockpit): void {
+  if (!cockpit.panel) return;
+  cockpit.instruments = createInstruments(cockpit.panel);
+  if (!cockpit.inside) cockpit.instruments.root.position.copy(cockpit.eye);
+  (cockpit.inside ?? cockpit.view).add(cockpit.instruments.root);
 }
 
 /** A stick or throttle made of loose parts of the jet that lie in a box, in the file's frame. The stick turns about its foot. */
@@ -22,9 +39,8 @@ export interface Lever {
   foot: Point;
 }
 
-/** Stick travel, rad, and throttle travel, m. */
-const PULL = 0.24;
-const LEAN = 0.21;
+const DARK = 0x17191b;
+/** Throttle travel, m. */
 const SLIDE = 0.09;
 
 export const glassOf = (root: Object3D): Object3D[] => {
@@ -60,27 +76,77 @@ export function hangLevers(frame: Group, pieces: Piece[], levers: readonly Lever
   return { rest, move: (pose) => { for (const lever of hung) moveLever(lever, pose); } };
 }
 
-/** A plain stick and throttle, for a cockpit that has none. */
-export function addPlainLevers(frame: Group, levers: readonly Pick<Lever, 'kind' | 'foot'>[]): (pose: JetPose) => void {
-  const dark = new MeshStandardMaterial({ color: 0x17191b, roughness: 0.7 });
-  const hung = levers.map(({ kind, foot }) => {
-    const pivot = leverAt(frame, kind, foot);
-    const add = (geometry: BufferGeometry, x: number, y: number, z: number): void => {
-      const mesh = new Mesh(geometry, dark);
-      mesh.position.set(x, y, z);
-      pivot.add(mesh);
-    };
-    if (kind === 'stick') {
-      add(new CylinderGeometry(0.012, 0.018, 0.24, 10), 0, 0.12, 0);
-      add(new CylinderGeometry(0.024, 0.02, 0.12, 12), 0, 0.29, 0);
-      add(new SphereGeometry(0.03, 12, 8), 0, 0.355, -0.006);
-    } else {
-      add(new CylinderGeometry(0.01, 0.01, 0.1, 8), 0, 0.05, 0);
-      add(new CylinderGeometry(0.026, 0.026, 0.1, 12).rotateZ(Math.PI / 2), 0, 0.11, 0);
-    }
-    return { kind, pivot, z: foot[2] };
+/** Where a lever stands in its slot, 0 at the pilot's end to 1 at the far end. */
+const LEVER_AT: Record<LeverKind, (pose: JetPose) => number> = {
+  gear: ({ gear }) => 1 - gear,
+  flaps: ({ flaps }) => 1 - flaps,
+};
+
+/** Boxes of levers, about the pilot's eye at the origin of `frame`. */
+export function addQuadrants(frame: Group, quadrants: readonly QuadrantSpec[]): (pose: JetPose) => void {
+  const moves = quadrants.flatMap((spec) => {
+    const { levers, size: [width, height], depth } = spec;
+    const plate = new Group();
+    plate.applyMatrix4(placeOf(spec));
+    frame.add(plate);
+    const kit = new Kit();
+    kit.add(new BoxGeometry(width + 0.006, height + 0.006, depth).translate(0, 0, -depth / 2 - 0.001), 0x1d2124);
+    plate.add(kit.mesh());
+    return levers.map((kind, i) => {
+      const lane = width / levers.length;
+      const lever = new Group();
+      lever.name = kind;
+      lever.position.x = (i + 0.5) * lane - width / 2;
+      lever.add(handle(kind, lane));
+      plate.add(lever);
+      return (pose: JetPose): void => { lever.position.y = (LEVER_AT[kind](pose) - 0.5) * LEVER_TRAVEL * height; };
+    });
   });
-  return (pose) => { for (const lever of hung) moveLever(lever, pose); };
+  return (pose) => { for (const move of moves) move(pose); };
+}
+
+/** A pilot's harness lying on the seat: straps from point to point, with the way each one faces, and the buckle they meet at. */
+export interface HarnessSpec {
+  buckle: Point;
+  straps: readonly { from: Point; to: Point; faces: Point; width: number }[];
+}
+
+export function addHarness(frame: Group, { buckle, straps }: HarnessSpec): void {
+  const kit = new Kit();
+  for (const { from, to, faces, width } of straps) {
+    const [a, b] = [new Vector3(...from), new Vector3(...to)];
+    const along = b.clone().sub(a);
+    const long = along.length();
+    along.normalize();
+    const across = new Vector3(...faces).cross(along).normalize().negate();
+    const out = along.clone().cross(across);
+    const place = new Matrix4().makeBasis(across, along, out).setPosition(a.add(b).multiplyScalar(0.5));
+    kit.add(new BoxGeometry(width, long, 0.004).applyMatrix4(place), 0x4e524f);
+    // Stitching along both edges, and a steel adjuster.
+    for (const side of [-1, 1]) kit.add(new BoxGeometry(0.0025, long, 0.001).translate(side * width * 0.38, 0, 0.0025).applyMatrix4(place), 0x8b8c80);
+    kit.add(new BoxGeometry(width * 1.3, 0.014, 0.007).translate(0, long * 0.18, 0.001).applyMatrix4(place), 0x9aa1a4);
+  }
+  const [x, y, z] = buckle;
+  kit.add(new CylinderGeometry(0.036, 0.04, 0.018, 28).translate(x, y, z), DARK);
+  kit.add(new CylinderGeometry(0.03, 0.03, 0.006, 28).translate(x, y + 0.011, z), 0x7a1f22);
+  kit.add(new CylinderGeometry(0.014, 0.014, 0.004, 20).translate(x, y + 0.015, z), DARK);
+  frame.add(kit.mesh());
+}
+
+function handle(kind: LeverKind, lane: number): Mesh {
+  const kit = new Kit();
+  const stalk = (x: number, long: number): void => kit.add(new BoxGeometry(0.005, 0.009, long).translate(x, 0, long / 2), 0x8d9599);
+  if (kind === 'gear') {
+    // A wheel, as on the real handle.
+    stalk(0, 0.028);
+    kit.add(new CylinderGeometry(0.012, 0.012, 0.012, 18).rotateZ(Math.PI / 2).translate(0, 0, 0.034), 0xb3261c);
+    kit.add(new CylinderGeometry(0.005, 0.005, 0.014, 10).rotateZ(Math.PI / 2).translate(0, 0, 0.034), 0xd8dcda);
+  } else {
+    stalk(0, 0.022);
+    kit.add(new BoxGeometry(Math.min(0.022, lane * 0.7), 0.012, 0.012).translate(0, 0, 0.026), 0xc9cecb);
+    kit.add(new BoxGeometry(Math.min(0.022, lane * 0.7) + 0.001, 0.003, 0.0125).translate(0, 0, 0.0263), DARK);
+  }
+  return kit.mesh();
 }
 
 function leverAt(frame: Group, kind: Lever['kind'], foot: Point): Group {
@@ -97,8 +163,8 @@ function moveLever({ kind, pivot, z }: { kind: Lever['kind']; pivot: Group; z: n
 }
 
 /** Give one paint to the triangles inside `box` that face the pilot, except those in `keep`. */
-export function repaint(pieces: Piece[], paint: Material, eye: Point, box: readonly [Point, Point], keep: readonly [Point, Point]): Piece[] {
-  const [inside, screens] = [box, keep].map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max))) as [Box3, Box3];
+export function repaint(pieces: Piece[], paint: Material, eye: Point, box: readonly [Point, Point], keep?: readonly [Point, Point]): Piece[] {
+  const [inside, screens] = [box, keep ?? [[0, 0, 0], [0, 0, 0]] as const].map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max))) as [Box3, Box3];
   const seat = new Vector3(...eye);
   const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
   return pieces.flatMap((piece) => {
