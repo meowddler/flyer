@@ -52,14 +52,16 @@ const MODELS: Record<string, { file: string; rig: (scene: Object3D, wheels: read
 };
 
 /** Load a jet. `onProgress` gets 0 to 1, or null if the size is unknown. Fails if the file is missing or not as expected. */
-export async function loadJetModel(key: string, wheels: readonly Point[], onProgress: (done: number | null) => void): Promise<JetModel> {
+export async function loadJetModel(
+  key: string, wheels: readonly Point[], hudGlass: readonly Point[] | null, onProgress: (done: number | null) => void,
+): Promise<JetModel> {
   const model = MODELS[key];
   if (!model) throw new Error(`Unknown aircraft model "${key}"`);
   const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + model.file, ({ lengthComputable, loaded, total }) => {
     onProgress(lengthComputable && total > 0 ? Math.min(1, loaded / total) : null);
   });
   const jet = model.rig(scene, wheels);
-  fitInstruments(jet.cockpit);
+  fitInstruments(jet.cockpit, hudGlass);
   return jet;
 }
 

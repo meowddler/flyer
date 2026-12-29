@@ -77,6 +77,11 @@ export interface AircraftSpec {
   autoRotate: { speed: number; pitch: number; rate: number; minThrottle: number };
   /** Solid parts of the airframe. Any of them touching the ground is a crash. */
   hardPoints: readonly { name: string; position: Point }[];
+  /**
+   * Inner corners of the head-up display's glass, from the pilot's eye, m: from the lower left, round by the right. Null without one.
+   * The simulation never uses it.
+   */
+  hudGlass: readonly Point[] | null;
   /** Angle of attack of peak lift, degrees. */
   stallAngle: number;
   limits: {
@@ -222,6 +227,11 @@ export function parseAircraft(raw: unknown): AircraftSpec {
   if (wheels.length !== 3 || !(wheels[0]!.position[2] < 0 && wheels[1]!.position[2] > 0 && wheels[2]!.position[2] > 0)) {
     problems.push('gear.wheels must be a nose wheel ahead of the origin, then two main wheels behind it');
   }
+  const glass = root['hudGlass'];
+  const corners = Array.isArray(glass) ? glass.map((p, i) => point(p, `hudGlass.${i}`)) : null;
+  if (glass !== undefined && !(corners && corners.length >= 4 && corners.every((p) => p[2] < 0))) {
+    problems.push('hudGlass must be a list of at least 4 corners ahead of the eye');
+  }
   const weapons = root['weapons'];
   if (!Array.isArray(weapons) || !weapons.every((w) => typeof w === 'string')) problems.push('weapons must be a list of ids');
 
@@ -280,6 +290,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       rate: num(autoRotate, 'autoRotate.rate', 0.1, 60),
       minThrottle: num(autoRotate, 'autoRotate.minThrottle', 0, 1),
     },
+    hudGlass: corners,
     hardPoints: list(root['hardPoints'], 'hardPoints').map((p, i) => {
       if (typeof p['name'] !== 'string') problems.push(`hardPoints.${i}.name must be a string`);
       return { name: String(p['name']), position: point(p['position'], `hardPoints.${i}.position`) };

@@ -80,9 +80,9 @@ export function raiseArch(frame: Group, pieces: readonly Piece[], eye: Point, { 
 }
 
 /** Build a cockpit's screens and put them in. Needs a browser. */
-export function fitInstruments(cockpit: Cockpit): void {
+export function fitInstruments(cockpit: Cockpit, hudGlass: readonly Point[] | null): void {
   if (!cockpit.panel) return;
-  cockpit.instruments = createInstruments(cockpit.panel);
+  cockpit.instruments = createInstruments(cockpit.panel, hudGlass);
   if (!cockpit.inside) cockpit.instruments.root.position.copy(cockpit.eye);
   (cockpit.inside ?? cockpit.view).add(cockpit.instruments.root);
 }

@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, type BufferGeometry, CanvasTexture, CircleGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  BoxGeometry, BufferGeometry, CanvasTexture, CircleGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
@@ -52,12 +52,8 @@ export const placeOf = ({ at, tilt, cant = 0 }: { at: Point; tilt: number; cant?
   new Vector3(...at), new Quaternion().setFromEuler(new Euler(0, 0, cant)).multiply(new Quaternion().setFromEuler(new Euler(-tilt, 0, 0))), new Vector3(1, 1, 1),
 );
 
-/** A pane that the pilot looks through, for the head-up display. `at` is the middle of its foot. */
+/** The frame of the glass that the pilot looks through, for the head-up display. Its corners are `hudGlass` in the aircraft's file. */
 export interface PaneSpec {
-  at: Point;
-  width: number;
-  height: number;
-  tilt: number;
   /** Width of the posts at its sides, m. */
   post?: number;
   /** How far the posts and glass go on below the foot, to stand on the dashboard, m. */
@@ -65,13 +61,6 @@ export interface PaneSpec {
   /** The jet's file has the pane already. */
   own?: boolean;
 }
-
-const standing = ({ at, tilt }: PaneSpec): Matrix4 =>
-  new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(tilt, 0, 0)), new Vector3(1, 1, 1));
-
-/** A point on a pane, from the pilot's eye: `across` from -1 at the left to 1, `up` from 0 at the foot to 1. */
-export const onPane = (pane: PaneSpec, across: number, up: number): Vector3 =>
-  new Vector3((across * pane.width) / 2, up * pane.height, 0).applyMatrix4(standing(pane));
 
 const DEPTH = 0.012;
 const CASE = 0x1d2023;
@@ -93,7 +82,7 @@ export interface Instruments {
 }
 
 /** Build a cockpit's screens. `root` belongs at the pilot's eye. */
-export function createInstruments({ screens, pane, quadrants, boards }: Panel): Instruments {
+export function createInstruments({ screens, pane, quadrants, boards }: Panel, hudGlass: readonly Point[] | null): Instruments {
   const root = new Group();
   root.name = 'instruments';
   const kit = new Kit();
@@ -134,21 +123,37 @@ export function createInstruments({ screens, pane, quadrants, boards }: Panel): 
     }
     return { page, pen: canvas.getContext('2d')!, canvas, texture, every: 1 / (SMOOTH.includes(page) ? FAST : SLOW), drawn: -Infinity };
   });
-  if (pane && !pane.own) {
-    const { width, height, post = 0.005, legs = 0 } = pane;
-    const place = standing(pane);
-    const bar = (w: number, h: number, x: number, y: number): void => {
-      kit.add(new BoxGeometry(w, h, 0.006).translate(x, y, 0).applyMatrix4(place), CASE);
+  if (pane && !pane.own && hudGlass) {
+    const { post = 0.005, legs = 0 } = pane;
+    const corners = hudGlass.map((p) => new Vector3(...p));
+    const [left, right] = [corners[0]!, corners[1]!];
+    const across = right.clone().sub(left).normalize();
+    const facing = across.clone().cross(corners[2]!.clone().sub(right)).normalize();
+    const down = across.clone().cross(facing).normalize();
+    const turn = new Matrix4().makeBasis(across, down.clone().negate(), facing);
+    const feet = [left, right].map((p) => p.clone().addScaledVector(down, legs));
+    /** A bar along an edge, on the outside of the glass. */
+    const bar = (from: Vector3, to: Vector3, wide: number): void => {
+      const along = to.clone().sub(from);
+      const long = along.length();
+      along.normalize();
+      const out = along.clone().cross(facing);
+      const middle = from.clone().add(to).multiplyScalar(0.5).addScaledVector(out, wide / 2);
+      kit.add(new BoxGeometry(long + wide, wide, 0.006).applyMatrix4(new Matrix4().makeBasis(along, out.clone().negate(), facing).setPosition(middle)), CASE);
     };
-    for (const side of [-1, 1]) {
-      bar(post, height + legs, (side * width) / 2, (height - legs) / 2);
-      if (legs) kit.add(new BoxGeometry(0.022, 0.014, 0.04).translate((side * width) / 2, 0.005 - legs, 0).applyMatrix4(place), CASE);
+    const rim = [feet[1]!, ...corners.slice(1), left, feet[0]!];
+    for (let i = 0; i + 1 < rim.length; i++) {
+      const [from, to] = [rim[i]!, rim[i + 1]!];
+      const upright = Math.abs(to.clone().sub(from).dot(down)) > 1e-6;
+      if (from.distanceTo(to) > 1e-6) bar(from, to, upright ? post : 0.004);
     }
-    if (legs) bar(width, 0.008, 0, 0.006 - legs);
-    bar(width + post, 0.004, 0, height);
-    const glass = new Mesh(new PlaneGeometry(width, height + legs), new MeshBasicMaterial({ color: 0x9fe0b8, transparent: true, opacity: 0.07, depthWrite: false, fog: false }));
-    glass.applyMatrix4(new Matrix4().makeTranslation(0, (height - legs) / 2, 0).premultiply(place));
-    root.add(glass);
+    if (legs) {
+      for (const foot of feet) kit.add(new BoxGeometry(0.022, 0.014, 0.04).applyMatrix4(turn.clone().setPosition(foot.clone().addScaledVector(down, -0.005))), CASE);
+      kit.add(new BoxGeometry(left.distanceTo(right), 0.008, 0.006).applyMatrix4(turn.clone().setPosition(feet[0]!.clone().add(feet[1]!).multiplyScalar(0.5).addScaledVector(down, -0.006))), CASE);
+    }
+    const sheet = [feet[0]!, feet[1]!, ...corners.slice(legs ? 1 : 2), ...(legs ? [left] : [])];
+    const shape = new BufferGeometry().setFromPoints(sheet).setIndex(sheet.slice(2).flatMap((_, i) => [0, i + 1, i + 2]));
+    root.add(new Mesh(shape, new MeshBasicMaterial({ color: 0x9fe0b8, transparent: true, opacity: 0.07, depthWrite: false, fog: false })));
   }
   const print = (spec: QuadrantSpec | BoardSpec, draw: (pen: CanvasRenderingContext2D, w: number, h: number) => void): void => {
     const canvas = document.createElement('canvas');

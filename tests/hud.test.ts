@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { statusWords, wingWarning } from '../src/hud/hud';
 import { readSettings } from '../src/input/settings';
-import { onPane } from '../src/render/instruments';
-import { FLANKER_PANEL, HORNET_PANEL, RAFALE_PANEL, TEJAS_PANEL } from '../src/render/panels';
+import { AIRCRAFT } from '../src/data/aircraft';
+import { halfWidth, outlineOf } from '../src/hud/glass';
 
 const words = (gear: number, over: { gearDown?: boolean; wheelsBraked?: boolean; speedBrake?: number; onGround?: boolean } = {}): string[] => statusWords({
   flight: { gear, speedBrake: over.speedBrake ?? 0, onGround: over.onGround ?? false }, gearDown: over.gearDown ?? gear > 0, wheelsBraked: over.wheelsBraked ?? false,
@@ -28,17 +28,14 @@ it('warns of a stall everywhere, and of a high angle of attack only on the glass
   expect(at(38, true)).toEqual(['STALL', 'STALL']);
 });
 
-describe.each([['F/A-18E', HORNET_PANEL], ['Rafale', RAFALE_PANEL], ['Tejas', TEJAS_PANEL], ['Su-30', FLANKER_PANEL]])('the glass of the %s', (_, { pane }) => {
-  /** Degrees above the nose and to the right of it. */
-  const seen = (across: number, up: number): [number, number] => {
-    const { x, y, z } = onPane(pane!, across, up);
-    return [(Math.atan2(y, -z) * 180) / Math.PI, (Math.atan2(x, -z) * 180) / Math.PI];
-  };
+describe.each(AIRCRAFT.map((a) => [a.name, a] as const))('the glass of the %s', (_, { hudGlass }) => {
   it('shows the horizon in level flight and on an approach, and is wide enough to read', () => {
-    expect(seen(0, 1)[0]).toBeGreaterThan(5);
+    const outline = outlineOf(hudGlass!);
+    const angle = (slope: number): number => (Math.atan(slope / 1000) * 180) / Math.PI;
+    expect(angle(Math.max(...outline.map(({ y }) => y)))).toBeGreaterThan(5);
     // The path runs below the nose by the angle of attack.
-    expect(seen(0, 0)[0]).toBeLessThan(-10);
-    expect(seen(1, 0.5)[1] - seen(-1, 0.5)[1]).toBeGreaterThan(18);
+    expect(angle(Math.min(...outline.map(({ y }) => y)))).toBeLessThan(-10);
+    expect(2 * angle(halfWidth(outline, 0))).toBeGreaterThan(18);
   });
 });
 

@@ -33,8 +33,9 @@ Feel is believable but forgiving, not a strict simulator.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
   Ace Combat; short words appear only while something is out or changing. STALL flashes in the middle, above the jet; HIGH AOA is
-  never shown there. From the seat, a full HUD with both warnings, drawn on the jet's own glass (`pane` in
-  `panels.ts`), at true angles. Not a full simulator. Nothing may stand before the glass (a test checks every jet): `raiseArch` in
+  never shown there. From the seat, a full HUD with both warnings, drawn on the jet's own glass, at true angles:
+  `hudGlass` in the aircraft's file is the inner outline of the glass from the pilot's eye, and `src/hud/glass.ts` fits one shared layout to it.
+  Nothing may pass its edge (`tests/hud-glass.test.ts`); a pitch line that does not fit whole is hidden. It stays on show while paused. Not a full simulator. Nothing may stand before the glass (a test checks every jet): `raiseArch` in
   `cockpits.ts` lifts the canopy's front arch in the pilot's view only.
 - The choosing page is `src/hud/chooser.ts` over the airbase itself: `src/render/apron.ts` stands the jet before the hangars, and
   the player drags with the left button to look round it, by the user's choice; nothing turns by itself. Starts from there fade. A new jet also needs a card in

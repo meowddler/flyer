@@ -35,7 +35,7 @@ export const HORNET_PANEL: Panel = {
     { page: 'climb', at: onHornet(0.164, -0.49), size: 0.026, tilt: 0.15, frame: 0.005 },
     { page: 'compass', at: onHornet(0.23, -0.49), size: 0.026, tilt: 0.15, frame: 0.005 },
   ],
-  pane: { at: [0, -0.145, -0.71], width: 0.27, height: 0.26, tilt: 0.15, post: 0.011 },
+  pane: { post: 0.011 },
   quadrants: [
     { levers: ['gear', 'flaps'], at: onHornet(-0.337, -0.452, 0.01), size: [0.088, 0.13], tilt: 0.15, depth: 0.02 },
   ],
@@ -71,7 +71,7 @@ export const RAFALE_PANEL: Panel = {
     { page: 'attitude', at: onRafale(0.301, -0.43), size: [0.062, 0.052], tilt: 0.2, frame: 0.005 },
     { page: 'compass', at: onRafale(0.305, -0.495), size: [0.054, 0.054], tilt: 0.2, frame: 0.005 },
   ],
-  pane: { at: [0, -0.225, -0.69], width: 0.25, height: 0.32, tilt: 0, own: true },
+  pane: { own: true },
   quadrants: [{ levers: ['gear', 'flaps'], at: [-0.322, -0.716, -0.53], size: [0.076, 0.09], tilt: 0.81, depth: 0.012 }],
   harness: {
     buckle: [0, -0.8, -0.335],
@@ -106,7 +106,7 @@ export const TEJAS_PANEL: Panel = {
     { page: 'compass', at: [-0.15, -0.185, -0.485], size: 0.027, tilt: 0.27, frame: 0.005 },
     { page: 'attitude', at: [0.15, -0.185, -0.485], size: 0.027, tilt: 0.27, frame: 0.005 },
   ],
-  pane: { at: [0, -0.077, -0.362], width: 0.15, height: 0.13, tilt: 0.25 },
+  pane: {},
   quadrants: [
     { levers: ['gear', 'flaps'], at: [-0.2, -0.437, -0.415], size: [0.09, 0.085], tilt: 0.28, depth: 0.012 },
   ],
@@ -136,7 +136,7 @@ export const FLANKER_PANEL: Panel = {
     { page: 'gear', at: [0.236, -0.564, -0.65], size: 0.024, tilt: 0.17, frame: 0.006 },
     { page: 'compass', at: [0.306, -0.564, -0.65], size: 0.03, tilt: 0.17, frame: 0.007 },
   ],
-  pane: { at: [0, -0.17, -0.7], width: 0.25, height: 0.26, tilt: 0.2, legs: 0.095 },
+  pane: { legs: 0.122 },
   quadrants: [
     { levers: ['gear', 'flaps'], at: [-0.352, -0.43, -0.655], size: [0.06, 0.115], tilt: 0.17, depth: 0.012 },
   ],

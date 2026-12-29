@@ -1,10 +1,10 @@
 import { Box3, type Group, type Object3D, Quaternion, Vector3 , type Material, Mesh, Raycaster } from 'three';
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
+import { halfWidth, outlineOf } from '../src/hud/glass';
 import { CameraRig, PLAIN_VIEW } from '../src/render/cameras';
 import { type Cockpit, takeSeat } from '../src/render/cockpits';
 import { FLANKER_FILE, rigFlanker } from '../src/render/flanker';
-import { onPane } from '../src/render/instruments';
 import type { JetPose } from '../src/render/models';
 import { RAFALE_FILE, rigRafale } from '../src/render/rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from '../src/render/super-hornet';
@@ -62,6 +62,9 @@ it.each(JETS)('nothing stands before the head-up display of the $id, and its rea
   const { root, cockpit, update } = rig((await loadShapes(`public/${file}`)).scene, wheels);
   update(pose());
   const { eye, panel } = cockpit;
+  const corners = AIRCRAFT.find((a) => a.id === id)!.hudGlass!;
+  const glass = outlineOf(corners);
+  const [foot, top] = [Math.min(...glass.map(({ y }) => y)), Math.max(...glass.map(({ y }) => y))];
   const blocked = (): string[] => {
     root.updateMatrixWorld(true);
     // A ray meets hidden things too, so take only what is on show.
@@ -72,9 +75,8 @@ it.each(JETS)('nothing stands before the head-up display of the $id, and its rea
     const found: string[] = [];
     for (let up = 0.2; up <= 1; up += 0.05) {
       for (let across = -0.9; across <= 0.91; across += 0.1) {
-        // The Rafale's frame has its corners cut off.
-        if (id === 'rafale' && Math.abs(across) > (up > 0.6 ? 0.45 : 0.8)) continue;
-        const ray = new Raycaster(eye, onPane(panel!.pane!, across, Math.min(up, 0.97)).normalize(), 0.05, 1.8);
+        const y = foot + Math.min(up, 0.98) * (top - foot);
+        const ray = new Raycaster(eye, new Vector3((across / 0.9) * 0.98 * halfWidth(glass, y), y, -1000).normalize(), 0.05, 1.8);
         if (ray.intersectObjects(solid, false).length) found.push(`${across.toFixed(1)} ${up.toFixed(2)}`);
       }
     }
@@ -84,11 +86,15 @@ it.each(JETS)('nothing stands before the head-up display of the $id, and its rea
   expect(blocked()).toEqual([]);
   // Glass that the game adds stands on the dashboard, not in the air.
   const { own, legs = 0 } = panel!.pane!;
-  for (const side of own ? [] : [-1, 1]) {
-    const down = new Raycaster(onPane(panel!.pane!, side, 0.1).add(eye), new Vector3(0, -1, 0));
-    const [under] = down.intersectObject(root, true).filter(({ object }) => object.visible && !((object as Mesh).material as Material).transparent);
-    const foot = onPane(panel!.pane!, side, -legs / panel!.pane!.height).y;
-    expect(foot - (under!.point.y - eye.y)).toBeLessThan(0.012);
+  if (!own) {
+    const [lower, , , upper] = corners.map((p) => new Vector3(...p));
+    const down = lower!.clone().sub(upper!).normalize();
+    for (const corner of corners.slice(0, 2)) {
+      const at = new Vector3(...corner).addScaledVector(down, -0.01).add(eye);
+      const [under] = new Raycaster(at, new Vector3(0, -1, 0)).intersectObject(root, true)
+        .filter(({ object }) => object.visible && !((object as Mesh).material as Material).transparent);
+      expect(corner[1] + down.y * legs - (under!.point.y - eye.y)).toBeLessThan(0.012);
+    }
   }
   if (!cockpit.raised) return;
   takeSeat(cockpit, false);

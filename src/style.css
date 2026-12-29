@@ -13,7 +13,10 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 
 #hud { pointer-events: none; }
 
-body:is(.opening, :has(:is(#menu, #choose):not([hidden]))) :is(#hud, #controls) { visibility: hidden; }
+body:is(.opening, :has(:is(#menu, #choose):not([hidden]))) #controls { visibility: hidden; }
+
+/* A paused flight keeps its display, behind the menu. */
+body:is(.opening, :has(:is(#menu[data-kind="title"], #choose):not([hidden]))) #hud { visibility: hidden; }
 
 #controls {
   position: fixed;

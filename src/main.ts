@@ -190,7 +190,7 @@ function startGame(): void {
     let model: JetModel;
     let whole = true;
     try {
-      model = await loadJetModel(next.model, wheels, (done) => { if (choice === choices) loading(done); });
+      model = await loadJetModel(next.model, wheels, next.hudGlass, (done) => { if (choice === choices) loading(done); });
       // Ready its shaders first, so that neither the apron nor the take-off stutters.
       if (choice === choices) await renderer.compileAsync(model.root, apron.camera, scene);
       if (choice === choices) await prepare(model.cockpit);
@@ -508,7 +508,8 @@ function startGame(): void {
       wheelsBraked: wheelsBraked(flight, controls),
       gearNote: flight.time - gearNote.at < 2.5 ? gearNote.text : null,
       withJet: rig.mode !== 'flyby',
-      glass: seated ? jet.cockpit.panel?.pane ?? null : null,
+      glass: seated && jet.cockpit.panel ? spec.hudGlass : null,
+      paused,
       seated,
       steerKey: keyName(settings.keys.mouseSteer[0]!),
       target: tracking ? { name: 'RUNWAY', position: landmark, distance: landmark.distanceTo(position) } : null,

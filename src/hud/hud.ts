@@ -1,7 +1,8 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { indicatedAirspeed } from '../sim/atmosphere';
 import type { FlightState } from '../sim/flight';
-import { onPane, type PaneSpec } from '../render/instruments';
+import type { Point } from '../sim/aircraft';
+import { below, type GlassLayout, inside, layOut, meetsReadings, type Outline, outlineOf, type Spot } from './glass';
 
 const GREEN = '#8dffa8';
 const AMBER = '#ffc861';
@@ -27,7 +28,9 @@ export interface HudFrame {
   withJet: boolean;
   /** The view from the pilot's seat, and the glass there that the full display is drawn on. */
   seated: boolean;
-  glass: PaneSpec | null;
+  glass: readonly Point[] | null;
+  /** The game is stopped, so nothing blinks. */
+  paused: boolean;
   steerKey: string;
   /** The point being tracked. */
   target: { name: string; position: Vector3; distance: number } | null;
@@ -80,7 +83,7 @@ export function wingWarning({ alpha, stalled }: Pick<FlightState, 'alpha' | 'sta
 }
 
 /** Whether something that flashes is lit now. */
-const lit = (time: number): boolean => time % 0.4 < 0.27;
+const lit = ({ flight, paused }: Pick<HudFrame, 'flight' | 'paused'>): boolean => paused || flight.time % 0.4 < 0.27;
 
 interface Readout { knots: number; feet: number; words: string[] }
 
@@ -178,77 +181,98 @@ export class Hud {
     if (words.length) this.text(words.join('   '), cx, height - 104 * s, 14, 'center', AMBER);
   }
 
-  /** The full display, on the glass. Nothing of it shows past the edges, or when the pilot looks away. Returns whether its middle is in view. */
-  private onGlass(pane: PaneSpec, frame: HudFrame, { knots, feet, words }: Readout): boolean {
+  /**
+   * The full display, on the glass. Everything is a direction from the pilot's eye, put on the screen by the camera, so it matches the
+   * world and stays on the glass whichever way the pilot looks. Lengths are in thousandths of the distance ahead, as in `glass.ts`.
+   * Returns whether the middle of the glass is in view.
+   */
+  private onGlass(corners: readonly Point[], frame: HudFrame, { knots, feet, words }: Readout): boolean {
     const { ctx } = this;
     const { flight, camera, orientation } = frame;
-    const at = (across: number, up: number): { x: number; y: number } | null => {
-      const { x, y, z } = onPane(pane, across, up).applyQuaternion(orientation);
-      return this.project(x, y, z, camera);
-    };
-    const corners = [at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)];
-    const [middle, right, foot] = [at(0, 0.5), at(1, 0.5), at(0, 0)];
-    if (!middle || !right || !foot || corners.includes(null)) return false;
+    const outline = outlineOf(corners);
+    const onScreen = corners.map(([x, y, z]) => {
+      const v = new Vector3(x, y, z).applyQuaternion(orientation);
+      return this.project(v.x, v.y, v.z, camera);
+    });
+    if (onScreen.includes(null)) return false;
     const outer = this.scale;
     ctx.save();
     ctx.beginPath();
-    for (const corner of corners) ctx.lineTo(corner!.x, corner!.y);
+    for (const corner of onScreen) ctx.lineTo(corner!.x, corner!.y);
     ctx.clip();
 
-    // A hundred units from the middle of the glass to its side.
-    const unit = Math.hypot(right.x - middle.x, right.y - middle.y) / 100;
-    const half = (100 * pane.height) / pane.width;
+    const fit = layOut(outline, this.focal(camera) / 1000);
+    const { unit, box, lines, small } = fit;
+    // Lines are given in units of the glass from here on.
     this.scale = unit;
-    const forward = this.v.set(0, 0, -1).applyQuaternion(orientation);
-    const { heading, pitch } = headingAndPitch(forward);
-    const nose = this.project(forward.x, forward.y, forward.z, camera);
-    if (nose) {
-      // The angles stop short of the heading scale.
-      ctx.save();
-      ctx.beginPath();
-      for (const corner of [corners[0], corners[1], at(1, 0.83), at(-1, 0.83)]) if (corner) ctx.lineTo(corner.x, corner.y);
-      ctx.clip();
-      this.ladder(nose, pitch, camera);
-      ctx.restore();
-      if (flight.gear > 0 && !flight.onGround) this.approachLine(nose, pitch, camera);
-      this.noseMark(nose);
-    }
+    const free = below(outline, fit.tape.foot);
+    this.ladder(fit, free, frame);
+    const [right, up] = [new Vector3(1, 0, 0).applyQuaternion(orientation), new Vector3(0, 1, 0).applyQuaternion(orientation)];
+    const ahead = new Vector3(0, 0, -1).applyQuaternion(orientation);
+    this.facing(ahead, right, up, camera, () => this.noseMark({ x: 0, y: 0 }));
     if (flight.airspeed > 5) {
-      const path = this.project(flight.velocity.x, flight.velocity.y, flight.velocity.z, camera);
-      if (path) this.pathMarker(path, unit * 0.62);
+      const { x, y, z } = flight.velocity;
+      const s = unit * 0.62;
+      const path = new Vector3(x, y, z).normalize();
+      const at = this.spotOf(path, orientation);
+      const fits = at && [[-19, 0], [19, 0], [0, 15], [0, -8]].every(([a, b]) => inside(free, { x: at.x + a! * s, y: at.y + b! * s }));
+      if (fits) this.facing(path, right, up, camera, () => this.pathMarker({ x: 0, y: 0 }, s));
     }
 
-    // The figures stay put on the glass, whichever way the pilot looks.
-    ctx.transform((right.x - middle.x) / 100, (right.y - middle.y) / 100, (foot.x - middle.x) / half, (foot.y - middle.y) / half, middle.x, middle.y);
-    this.scale = 1;
-    // Level with the nose, where the eye already is.
-    const level = Math.max(-half * 0.45, half - (-pane.at[1] / pane.height) * 2 * half) + 4;
-    this.headingTape(0, -half + 17, heading);
-    this.readout(-72, level, String(knots), flight.stalled ? RED : GREEN);
-    this.readout(71, level, feet.toLocaleString('en-US'), GREEN);
+    /** Draw round one place on the glass. */
+    const at = (x: number, y: number, draw: () => void): void =>
+      this.facing(ahead.clone().addScaledVector(right, x / 1000).addScaledVector(up, y / 1000), right, up, camera, draw);
+    const say = (value: string, x: number, y: number, size: number, align: CanvasTextAlign, color = GREEN): void =>
+      at(x, y, () => this.text(value, 0, 0, size / unit, align, color));
+
+    this.headingTape(fit, headingAndPitch(ahead).heading, at);
+    const middle = box.outer - box.width / 2;
+    at(-middle, box.y, () => this.readout(fit, String(knots), flight.stalled ? RED : GREEN));
+    at(middle, box.y, () => this.readout(fit, feet.toLocaleString('en-US'), GREEN));
     const alpha = flight.alpha * DEG;
-    const line = (i: number): number => level + 19 + i * 12;
-    this.text(`α ${alpha.toFixed(1)}`, -92, line(0), 9.5, 'left', flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN);
-    this.text(`M ${flight.mach.toFixed(2)}`, -92, line(1), 9.5, 'left');
-    this.text(`G ${flight.g.toFixed(1)}`, -92, line(2), 9.5, 'left', flight.g > frame.maxG - 0.7 ? AMBER : GREEN);
+    say(`α ${alpha.toFixed(1)}`, -box.outer, lines[0]!, small, 'left', flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN);
+    say(`M ${flight.mach.toFixed(2)}`, -box.outer, lines[1]!, small, 'left');
+    say(`G ${flight.g.toFixed(1)}`, -box.outer, lines[2]!, small, 'left', flight.g > frame.maxG - 0.7 ? AMBER : GREEN);
     const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
-    this.text(`${climb < 0 ? '-' : '+'}${Math.abs(climb)}`, 92, line(0), 9.5, 'right');
-    if (feet < 500 && !flight.onGround) this.text(`R ${feet}`, 92, line(1), 9.5, 'right');
+    say(`${climb < 0 ? '-' : '+'}${Math.abs(climb)}`, box.outer, lines[0]!, small, 'right');
+    if (feet < 500 && !flight.onGround) say(`R ${feet}`, box.outer, lines[1]!, small, 'right');
     // Under the nose mark: with the nose this high the path marker is far below, so the place is free.
     const warning = wingWarning(flight, frame.relaxedAlphaDeg, true);
-    if (warning === 'HIGH AOA') this.plate(warning, level + 29, 10.5, 34, AMBER);
-    else if (warning && lit(flight.time)) this.plate(warning, level + 29, 17, 34, RED);
-    words.forEach((word, i) => this.text(word, 0, half - 9 - i * 11, 9, 'center', AMBER));
+    if (warning === 'HIGH AOA') at(0, fit.warning, () => this.plate(warning, 10.5, 34, AMBER));
+    else if (warning && lit(frame)) at(0, fit.warning, () => this.plate(warning, 17, 34, RED));
+    words.forEach((word, i) => say(word, 0, fit.words.y + i * fit.words.step, small, 'center', AMBER));
     ctx.restore();
     this.scale = outer;
-    return middle.x > 0 && middle.x < this.width && middle.y > 0 && middle.y < this.height;
+    const eye = this.project(ahead.x, ahead.y, ahead.z, camera);
+    return eye !== null && eye.x > 0 && eye.x < this.width && eye.y > 0 && eye.y < this.height;
+  }
+
+  /** Where a world direction meets the glass, or null behind the pilot. */
+  private spotOf(direction: Vector3, orientation: Quaternion): Spot | null {
+    const { x, y, z } = this.v.copy(direction).applyQuaternion(this.inverse.copy(orientation).invert());
+    return z < -0.05 ? { x: (-1000 * x) / z, y: (-1000 * y) / z } : null;
+  }
+
+  /** Draw at a direction, with x along `right` and y against `up`, just as the camera shows them there. */
+  private facing(direction: Vector3, right: Vector3, up: Vector3, camera: PerspectiveCamera, draw: () => void): void {
+    const { ctx } = this;
+    const [d, step] = [direction, 0.001];
+    const middle = this.project(d.x, d.y, d.z, camera);
+    const across = this.project(d.x + right.x * step, d.y + right.y * step, d.z + right.z * step, camera);
+    const over = this.project(d.x + up.x * step, d.y + up.y * step, d.z + up.z * step, camera);
+    if (!middle || !across || !over) return;
+    ctx.save();
+    ctx.transform(across.x - middle.x, across.y - middle.y, middle.x - over.x, middle.y - over.y, middle.x, middle.y);
+    draw();
+    ctx.restore();
   }
 
   /** A warning in a box on the glass, with nothing drawn through it. */
-  private plate(value: string, y: number, size: number, half: number, color: string): void {
-    this.ctx.clearRect(-half, y - 11, half * 2, 22);
-    this.stroke(() => this.ctx.rect(-half, y - 11, half * 2, 22), color, 1);
-    this.text(value, 0, y + 0.5, size, 'center', color);
+  private plate(value: string, size: number, half: number, color: string): void {
+    const s = this.scale;
+    this.ctx.clearRect(-half * s, -11 * s, half * 2 * s, 22 * s);
+    this.stroke(() => this.ctx.rect(-half * s, -11 * s, half * 2 * s, 22 * s), color, 1);
+    this.text(value, 0, 0.5 * s, size, 'center', color);
   }
 
   /** Screen point of a world direction, or null when it is behind the camera. */
@@ -264,54 +288,56 @@ export class Hud {
     return this.height / 2 / Math.tan(camera.fov / DEG / 2);
   }
 
-  private ladder(nose: { x: number; y: number }, pitch: number, camera: PerspectiveCamera): void {
-    const { ctx, scale: s } = this;
-    // World up as it appears on screen gives the bank angle.
-    const up = this.v.set(0, 1, 0).applyQuaternion(this.inverse.copy(camera.quaternion).invert());
-    const bank = Math.atan2(up.x, up.y);
-    const f = this.focal(camera);
-    ctx.save();
-    ctx.translate(nose.x, nose.y);
-    ctx.rotate(bank);
-    const reach = 150 * s;
+  /**
+   * The pitch lines, each at its true angle in the world. One that does not fit in `free` whole, with its numbers, or would run through
+   * the readings, is left out.
+   * With the wheels down a line shows three degrees down: put it on the start of the runway and fly the path marker along it.
+   */
+  private ladder(fit: GlassLayout, free: Outline, { flight, orientation, camera }: HudFrame): void {
+    const { ctx } = this;
+    const { unit, rung } = fit;
+    const ahead = new Vector3(0, 0, -1).applyQuaternion(orientation);
+    const { pitch } = headingAndPitch(ahead);
+    const right = new Vector3(-ahead.z, 0, ahead.x);
+    // Straight up or down there is no heading, so the wings give one.
+    if (right.lengthSq() < 1e-8) right.set(1, 0, 0).applyQuaternion(orientation).setY(0);
+    right.normalize();
+    const level = new Vector3(right.z, 0, -right.x);
+    const line = (degrees: number, gap: number, outer: number, tick: number, label: string, color: string, dash: number[]): boolean => {
+      const [sin, cos] = [Math.sin(degrees / DEG), Math.cos(degrees / DEG)];
+      const middle = level.clone().multiplyScalar(cos).setY(sin);
+      const up = level.clone().multiplyScalar(-sin).setY(cos);
+      const { letters } = rung;
+      const beside = outer + 3 * unit + 0.6 * letters;
+      const far = label ? beside + 0.6 * letters : outer;
+      const tall = label ? 0.55 * letters : unit;
+      const spot = (x: number, y: number): Spot | null =>
+        this.spotOf(middle.clone().addScaledVector(right, x / 1000).addScaledVector(up, y / 1000), orientation);
+      const fits = [-far, far].every((x) => [-tall, tall, -tick].every((y) => {
+        const at = spot(x, y);
+        return at !== null && inside(free, at);
+      }));
+      if (!fits) return false;
+      if (label && [-1, 1].some((d) => [-tall, 0, tall].some((y) => meetsReadings(fit, spot(d * gap, y)!, spot(d * far, y)!)))) return false;
+      this.facing(middle, right, up, camera, () => {
+        this.stroke(() => {
+          for (const d of [-1, 1]) {
+            ctx.moveTo(d * gap, 0);
+            ctx.lineTo(d * outer, 0);
+            if (tick) ctx.lineTo(d * outer, tick);
+          }
+        }, color, 1, dash);
+        if (label) for (const d of [-1, 1]) this.text(label, d * beside, 0, letters / unit, 'center', color);
+      });
+      return true;
+    };
     for (let mark = Math.ceil((pitch - 30) / 5) * 5; mark <= pitch + 30; mark += 5) {
       if (Math.abs(mark) > 90) continue;
-      const y = -Math.tan((mark - pitch) / DEG) * f;
-      if (Math.abs(y) > reach) continue;
-      const gap = 15 * s;
-      const outer = (mark === 0 ? 46 : 34) * s;
-      const tick = mark === 0 ? 0 : (mark > 0 ? 4 : -4) * s;
-      this.stroke(() => {
-        for (const d of [-1, 1]) {
-          ctx.moveTo(d * gap, y);
-          ctx.lineTo(d * outer, y);
-          ctx.lineTo(d * outer, y + tick);
-        }
-      }, GREEN, 1, mark < 0 ? [4 * s, 3 * s] : []);
-      if (mark !== 0) {
-        this.text(`${Math.abs(mark)}`, outer + 7 * s, y, 7.5, 'center');
-        this.text(`${Math.abs(mark)}`, -outer - 7 * s, y, 7.5, 'center');
-      }
+      // The horizon matters most, so it gets shorter before it goes.
+      if (mark === 0) [1, 0.8, 0.6].some((part) => line(0, rung.gap, rung.horizon * part, 0, '', GREEN, []));
+      else line(mark, rung.gap, rung.outer, Math.sign(mark) * 4 * unit, `${Math.abs(mark)}`, GREEN, mark < 0 ? [4 * unit, 3 * unit] : []);
     }
-    ctx.restore();
-  }
-
-  /** Three degrees down: put this line on the start of the runway and fly the path marker along it. */
-  private approachLine(nose: { x: number; y: number }, pitch: number, camera: PerspectiveCamera): void {
-    const { ctx, scale: s } = this;
-    const up = this.v.set(0, 1, 0).applyQuaternion(this.inverse.copy(camera.quaternion).invert());
-    const y = -Math.tan((-3 - pitch) / DEG) * this.focal(camera);
-    ctx.save();
-    ctx.translate(nose.x, nose.y);
-    ctx.rotate(Math.atan2(up.x, up.y));
-    this.stroke(() => {
-      for (const d of [-1, 1]) {
-        ctx.moveTo(d * 12 * s, y);
-        ctx.lineTo(d * 38 * s, y);
-      }
-    }, AMBER, 1, [2 * s, 3 * s]);
-    this.text('3°', 46 * s, y, 7.5, 'center', AMBER);
-    ctx.restore();
+    if (flight.gear > 0 && !flight.onGround) line(-3, rung.gap, rung.outer, 0, '3°', AMBER, [2 * unit, 3 * unit]);
   }
 
   /** A box on the target, or an arrow pointing to it when it is out of view. */
@@ -370,30 +396,40 @@ export class Hud {
     });
   }
 
-  private readout(x: number, y: number, value: string, color: string): void {
-    this.stroke(() => this.ctx.rect(x - 25, y - 8.5, 50, 17), color, 1);
-    this.text(value, x, y + 0.5, 12.5, 'center', color);
+  private readout({ box, large, unit }: GlassLayout, value: string, color: string): void {
+    const [x, y, w, h] = [-box.width / 2, -box.height / 2, box.width, box.height];
+    // No pitch line shows through the figures.
+    this.ctx.clearRect(x, y, w, h);
+    this.stroke(() => this.ctx.rect(x, y, w, h), color, 1);
+    this.text(value, 0, 0.5 * unit, large / unit, 'center', color);
   }
 
-  private headingTape(cx: number, y: number, heading: number): void {
+  /** The heading scale. Marks and names that would pass its ends are left out. */
+  private headingTape({ tape, unit }: GlassLayout, heading: number, at: (x: number, y: number, draw: () => void) => void): void {
     const { ctx } = this;
-    const perDegree = 2.5;
-    const range = 16;
-    this.stroke(() => {
-      for (let d = Math.ceil((heading - range) / 5) * 5; d <= heading + range; d += 5) {
-        const x = cx + (d - heading) * perDegree;
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y + (d % 10 === 0 ? 5 : 3));
+    const { perDegree, letters, reach } = tape;
+    const range = reach / perDegree;
+    const top = 0.7 * letters;
+    at(0, tape.y, () => {
+      this.stroke(() => {
+        for (let d = Math.ceil((heading - range) / 5) * 5; d <= heading + range; d += 5) {
+          const x = (d - heading) * perDegree;
+          if (Math.abs(x) > reach - unit) continue;
+          ctx.moveTo(x, top);
+          ctx.lineTo(x, top + (d % 10 === 0 ? 5 : 3) * unit);
+        }
+        ctx.moveTo(-3 * unit, top + 10 * unit);
+        ctx.lineTo(0, top + 6.5 * unit);
+        ctx.lineTo(3 * unit, top + 10 * unit);
+      }, GREEN, 1);
+      const names: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+      for (let d = Math.ceil((heading - range) / 10) * 10; d <= heading + range; d += 10) {
+        const x = (d - heading) * perDegree;
+        const h = (d + 360) % 360;
+        const name = names[h] ?? String(h / 10).padStart(2, '0');
+        if (Math.abs(x) + 0.3 * letters * name.length <= reach) this.text(name, x, 0, letters / unit, 'center');
       }
-      ctx.moveTo(cx - 3, y + 11);
-      ctx.lineTo(cx, y + 7);
-      ctx.lineTo(cx + 3, y + 11);
-    }, GREEN, 1);
-    const names: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-    for (let d = Math.ceil((heading - range) / 10) * 10; d <= heading + range; d += 10) {
-      const h = (d + 360) % 360;
-      this.text(names[h] ?? String(h / 10).padStart(2, '0'), cx + (d - heading) * perDegree, y - 6, 8.5, 'center');
-    }
+    });
   }
 
   private stickBox(cx: number, cy: number, mouse: { x: number; y: number; held: boolean }, key: string): void {
@@ -425,7 +461,7 @@ export class Hud {
       this.text('Starting again. Backspace skips the wait.', cx, cy - 56 * s, 15, 'center');
       return;
     }
-    const blink = lit(flight.time);
+    const blink = lit(frame);
     const height = flight.position.y - frame.parkedHeight;
     // A normal approach also meets the ground in seconds, so with the wheels down only a hard one warns.
     const tooFast = flight.gear < 1 || flight.velocity.y < -frame.maxSinkRate * 1.5;

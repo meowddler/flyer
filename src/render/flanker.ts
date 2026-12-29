@@ -163,7 +163,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   }
   // The file's stick is a rough one, so it is taken out for a better.
   const { rest } = hangLevers(new Group(), fixed, [STICK]);
-  const arch = raiseArch(frame, rest, EYE, { lift: 0.12 });
+  const arch = raiseArch(frame, rest, EYE, { lift: 0.17 });
   addPieces(frame, arch.rest, new Vector3());
 
   const seat = new Group();
