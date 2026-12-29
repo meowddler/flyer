@@ -1,7 +1,7 @@
 import type { AircraftSpec, ThrustTable } from './aircraft';
 import type { Airfield } from './airfield';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY, speedOfSound } from './atmosphere';
-import { createWheel, groundStrike, parkedHeight, wheelForces, type WheelState } from './gear';
+import { createWheel, groundStrike, parkedHeight, tooFastForGear, wheelForces, type WheelState } from './gear';
 import {
   addScaled, clamp, copyVec, cross, type Curve, DEG, dot, integrateBodyRates, length, lerp, normalize,
   type Quat, quat, rotate, rotateInverse, sampleCurve, setFromHeadingPitchRoll, type Vec3, vec3,
@@ -252,8 +252,9 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const brakeTravel = dt / spec.speedBrakeTime;
   state.speedBrake = clamp(state.speedBrake + (input.speedBrake ? brakeTravel : -brakeTravel), 0, 1);
 
-  // The wheels cannot fold with weight on them.
-  state.gear = travel(state.gear, input.gear || state.onGround ? 1 : 0, dt / spec.gear.travelTime);
+  // The wheels cannot fold with weight on them, and stay in at high speed.
+  const gearOut = state.onGround || (input.gear && !tooFastForGear(state, spec));
+  state.gear = travel(state.gear, gearOut ? 1 : 0, dt / spec.gear.travelTime);
 
   // Airflow
   rotate(right, orientation, vec3Into(right, 1, 0, 0));
@@ -271,7 +272,7 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
 
   const { flaps } = spec;
   const flapSetting = clamp((flaps.upAbove - speed) / (flaps.upAbove - flaps.fullBelow), 0, 1);
-  state.flaps = travel(state.flaps, input.gear || state.onGround ? flapSetting : 0, dt / flaps.travelTime);
+  state.flaps = travel(state.flaps, gearOut ? flapSetting : 0, dt / flaps.travelTime);
 
   // Forces
   const flapLift = flaps.lift * state.flaps * Math.max(0, Math.cos(alpha));

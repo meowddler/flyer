@@ -29,7 +29,7 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | A / D, or Left / Right | Roll left / right |
 | Q / E | Rudder left / right. Steers the nose wheel on the ground |
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
-| G | Landing gear up / down. Flaps follow. Locked on the ground |
+| G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |
@@ -40,14 +40,21 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 | V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with working screens and dials, and a stick that follows your controls |
 | Backspace | Start again |
 | H | Show / hide the controls list |
-| P or Esc | Pause and settings (start place, mouse sensitivity, invert Y, keys) |
+| P or Esc | Pause and settings (start place, time of day, mouse sensitivity, invert Y, keys) |
 | F3 | Frame rate |
 
 These are the defaults. To change a key, open the menu and press **Controls**. Your keys are saved in the browser.
 
 ## Reading the HUD
 
-`KIAS` is indicated airspeed, as in a real cockpit. It reads lower than true speed when you are high, and the jet
+**From outside** you see speed in knots on the left, altitude in feet on the right, and between them the small aircraft that shows where
+the jet is really going. Words such as `GEAR DOWN` or `AIR BRAKE` appear below only when they matter.
+
+**From the cockpit** the full display is on the glass in front of you: heading on top, the angles above and below the horizon in steps of
+5 degrees, speed with angle of attack (`α`), Mach and G on the left, and altitude with feet per minute on the right. With the wheels
+down, a yellow line marks the 3 degree glide path.
+
+The speed is indicated airspeed, as in a real cockpit. It reads lower than true speed when you are high, and the jet
 stalls near 125 on it at any height in level flight. A flight computer limits hard pulls to 9 G and stops them short
 of the stall, so expect a `STALL` warning only when you get slow.
 

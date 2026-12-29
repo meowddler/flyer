@@ -17,7 +17,7 @@ const YELLOW = new Color(0xc9a227);
 const RED = new Color(1, 0.12, 0.08);
 
 /** Flat coloured rectangles, painted straight onto the ground in the order given. */
-function paint(rects: Rect[]): Mesh {
+function paint(rects: Rect[]): Mesh<BufferGeometry, MeshBasicMaterial> {
   const position: number[] = [];
   const color: number[] = [];
   for (const [x0, x1, z0, z1, c] of rects) {
@@ -65,6 +65,7 @@ function lights(points: { x: number; y: number; z: number; color: Color }[], siz
 /** Runway, taxiways, lights and buildings, built from the airfield file. */
 export class Airbase {
   readonly root = new Group();
+  private readonly pavement: Mesh<BufferGeometry, MeshBasicMaterial>;
   private readonly papi: Points;
   private readonly papiLights: { x: number; z: number; inward: number; angle: number }[] = [];
 
@@ -74,9 +75,10 @@ export class Airbase {
       const [x, z] = [(a.minX + a.maxX) / 2, (a.minZ + a.maxZ) / 2];
       return a.maxX - a.minX < a.maxZ - a.minZ ? [x - 0.2, x + 0.2, a.minZ, a.maxZ, YELLOW] : [a.minX, a.maxX, z - 0.2, z + 0.2, YELLOW];
     });
-    this.root.add(paint([
+    this.pavement = paint([
       ...field.paved.map((a): Rect => [a.minX, a.maxX, a.minZ, a.maxZ, CONCRETE]), ...taxiLines, ...runwayPaint(runway),
-    ]));
+    ]);
+    this.root.add(this.pavement);
 
     const edge: { x: number; y: number; z: number; color: Color }[] = [];
     const [warm, green] = [new Color(1, 0.86, 0.6), new Color(0.15, 1, 0.35)];
@@ -123,6 +125,11 @@ export class Airbase {
         block(door, 0.4, height * 0.6, depth * 0.8, x - width / 2 - 0.2, height * 0.3, z);
       }
     }
+  }
+
+  /** Dim the painted ground to suit the sky's light. The lamps stay bright. */
+  tint(color: Color): void {
+    this.pavement.material.color.copy(color);
   }
 
   /** Colour the approach lights for where they are seen from: red too low, white too high, two of each on the slope. */

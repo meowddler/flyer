@@ -59,7 +59,16 @@ No data was taken from JSBSim, whose F-16 files are under a GPL-family licence.
   the 6 m/s sink limit, the automatic lift-off, and where the airframe touches first.
 - **Kinder than real:** with the throttle above 70% and flaps down, the computer raises the nose to 8 degrees from 150
   knots, so the jet flies itself off near 180. A real F-16 sits flat and its pilot has to pull; tyre forces have 45% of their real tipping leverage; the computer keeps the nose low enough to
-  protect the tail near the ground; the nose lowers by itself after landing; the gear has no speed limit.
+  protect the tail near the ground; the nose lowers by itself after landing; past its speed limit the gear raises itself, where a real one would be damaged.
+
+### Gear speed limits
+
+`gear.maxSpeed`, indicated airspeed. None was read in an official, current manual.
+
+- **F/A-18E, 250 kt:** the A/B/C/D flight manual's limits, in a search extract with a garbled table (https://info.publicintelligence.net/F18-ABCD-000.pdf).
+- **Su-30MKI, 270 kt:** 500 km/h for the Su-27, from an unofficial translation (https://www.scribd.com/document/423426563/Su27-Eng-1-doc).
+- **Kestrel, 300 kt:** the F-16's 300 kt or Mach 0.65, from pilots' study cards and forums. The Mach part is left out.
+- **Rafale and Tejas, 250 kt:** assumed. No published figure was found.
 
 ## The four jets
 

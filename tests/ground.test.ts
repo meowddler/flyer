@@ -205,12 +205,28 @@ describe('gear, flaps and ground effect', () => {
   });
 
   it('lowering at high speed gives no lurch', () => {
-    const sim = cruise(260);
+    // Without the speed limit, which would keep the gear in.
+    const sim = new Simulation({ ...spec, gear: { ...spec.gear, maxSpeed: 1000 } }, { position: vec3(0, 1000, 0), heading: 0, airspeed: 260, throttle: 0.5 });
     let [low, high] = [9, -9];
     run(sim, 6, idle({ throttle: 0.7 }), () => { low = Math.min(low, sim.flight.g); high = Math.max(high, sim.flight.g); });
     expect(high).toBeLessThan(1.5);
     expect(low).toBeGreaterThan(0.6);
     expect(sim.flight.flaps).toBe(0);
+  });
+
+  it('stays in above its speed limit, by the airspeed that the pilot sees', () => {
+    const limit = spec.gear.maxSpeed;
+    const after = (airspeed: number, height: number, gear = 0): number => {
+      const sim = new Simulation(spec, { position: vec3(0, height, 0), heading: 0, airspeed, throttle: 0.5 });
+      sim.flight.gear = gear;
+      return run(sim, 0.5, idle({ throttle: 0.5 })).flight.gear;
+    };
+    expect(after(limit + 15, 100)).toBe(0);
+    expect(after(limit - 5, 100)).toBeGreaterThan(0.1);
+    // High up, the true speed is far above the indicated one.
+    expect(after(limit + 40, 8000)).toBeGreaterThan(0.1);
+    // Already out: it comes up.
+    expect(after(limit + 30, 100, 1)).toBeLessThan(0.9);
   });
 
   it('changes nothing high up, and cuts induced drag near the ground', () => {

@@ -1,59 +1,134 @@
-import { SENSITIVITY_RANGE, type Settings, type StartPlace } from '../input/settings';
+import { DAY_TIMES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
+import { stepTo } from './pages';
 
-/** The start, pause and settings panel. */
+export interface MenuActions {
+  /** Fly from the main screen, or resume from a pause. */
+  go: () => void;
+  restart: () => void;
+  choose: () => void;
+  leave: () => void;
+  retry: () => void;
+  change: () => void;
+}
+
+/** The main screen, the pause menu and the settings page. */
 export class Menu {
   private readonly root = element('menu');
-  private readonly start = element<HTMLButtonElement>('start');
+  private readonly title = element('menu-title');
+  private readonly main = element('menu-main');
+  private readonly options = element('menu-settings');
+  private readonly go = element<HTMLButtonElement>('start');
+  private readonly restart = element<HTMLButtonElement>('restart');
+  private readonly jetButton = element<HTMLButtonElement>('change-jet');
+  private readonly leave = element<HTMLButtonElement>('main-menu');
+  private readonly jet = element('menu-jet');
+  private readonly bar = element<HTMLProgressElement>('menu-bar');
+  private readonly status = element('menu-status');
+  private readonly retry = element<HTMLButtonElement>('menu-retry');
   private readonly mouse = element<HTMLInputElement>('mouse-stick');
   private readonly sensitivity = element<HTMLInputElement>('sensitivity');
   private readonly sensitivityValue = element('sensitivity-value');
   private readonly invert = element<HTMLInputElement>('invert-y');
   private readonly places = [...document.querySelectorAll<HTMLInputElement>('input[name="start-from"]')];
-  private startLabel = '';
+  private readonly times = [...document.querySelectorAll<HTMLInputElement>('input[name="day-time"]')];
 
-  constructor(
-    private readonly settings: Settings,
-    /** Where the current flight began, or null before the first one. */
-    private readonly flying: () => StartPlace | null,
-    onStart: () => void,
-    onChange: () => void,
-  ) {
+  constructor(private readonly settings: Settings, on: MenuActions) {
     this.sensitivity.min = String(SENSITIVITY_RANGE.min);
     this.sensitivity.max = String(SENSITIVITY_RANGE.max);
-    this.start.addEventListener('click', onStart);
+    this.go.addEventListener('click', on.go);
+    this.restart.addEventListener('click', on.restart);
+    this.jetButton.addEventListener('click', on.choose);
+    this.leave.addEventListener('click', on.leave);
+    this.retry.addEventListener('click', on.retry);
+    element('open-settings').addEventListener('click', () => this.turnTo('settings'));
+    element('close-settings').addEventListener('click', () => this.turnTo('main'));
     const changed = (): void => {
       settings.mouseStick = this.mouse.checked;
       settings.mouseSensitivity = Number(this.sensitivity.value);
       settings.invertY = this.invert.checked;
       settings.start = this.places.find((p) => p.checked)?.value === 'air' ? 'air' : 'runway';
+      settings.time = DAY_TIMES[this.times.findIndex((t) => t.checked)] ?? settings.time;
       this.refresh();
-      onChange();
+      on.change();
     };
-    for (const input of [this.mouse, this.sensitivity, this.invert, ...this.places]) input.addEventListener('input', changed);
+    for (const input of [this.mouse, this.sensitivity, this.invert, ...this.places, ...this.times]) input.addEventListener('input', changed);
+    // Up and down walk the page. Left and right still work the choices and the slider.
+    this.root.addEventListener('keydown', (e) => {
+      const items = this.items();
+      const next = stepTo(items.indexOf(document.activeElement as HTMLElement), items.length, e.key);
+      if (next === null) return;
+      e.preventDefault();
+      items[next]!.focus();
+    });
+    // One item is lit at a time, whether the mouse or the keys got there last.
+    this.main.addEventListener('pointerover', (e) => (e.target as HTMLElement).closest<HTMLElement>('.item')?.focus());
     this.refresh();
   }
 
-  get open(): boolean {
-    return !this.root.hidden;
+  /** The page in sight, or null when the menu is away. */
+  get page(): 'main' | 'settings' | null {
+    if (this.root.hidden) return null;
+    return this.options.hidden ? 'main' : 'settings';
   }
 
-  show(startLabel: string): void {
-    this.startLabel = startLabel;
+  /** The main screen before a flight, or the pause menu during one. */
+  show(kind: 'title' | 'pause'): void {
+    const paused = kind === 'pause';
+    this.root.dataset['kind'] = kind;
+    this.title.textContent = paused ? 'Paused' : 'Flyer';
+    this.go.textContent = paused ? 'Resume' : 'Fly';
+    this.jetButton.textContent = paused ? 'Change jet' : 'Choose jet';
+    this.restart.hidden = this.leave.hidden = !paused;
+    this.options.hidden = true;
+    this.main.hidden = false;
     this.refresh();
     this.root.hidden = false;
-    this.start.focus();
+    this.go.focus();
   }
 
   hide(): void {
     this.root.hidden = true;
-    this.start.blur();
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
+  turnTo(page: 'main' | 'settings'): void {
+    this.main.hidden = page !== 'main';
+    this.options.hidden = page !== 'settings';
+    element(page === 'main' ? 'open-settings' : 'close-settings').focus();
+  }
+
+  /** `done` runs from 0 to 1, or is null when the size is unknown. `flying` once the player has asked to fly. */
+  loading(name: string, done: number | null, flying: boolean): void {
+    this.jet.textContent = name;
+    this.bar.hidden = false;
+    if (done === null) this.bar.removeAttribute('value');
+    else this.bar.value = done;
+    this.retry.hidden = true;
+    this.status.textContent = flying ? 'Loading. The flight starts when it is ready.' : 'Loading';
+  }
+
+  ready(name: string): void {
+    this.jet.textContent = name;
+    this.bar.hidden = this.retry.hidden = true;
+    this.status.textContent = '';
+  }
+
+  failed(name: string): void {
+    this.jet.textContent = name;
+    this.bar.hidden = true;
+    this.retry.hidden = false;
+    this.status.textContent = 'The model did not load. Fly with this simple shape, or try again.';
+  }
+
+  private items(): HTMLElement[] {
+    const page = this.options.hidden ? this.main : this.options;
+    return [...page.querySelectorAll<HTMLElement>('button, input')]
+      .filter((item) => item.offsetParent !== null && !(item instanceof HTMLInputElement && item.type === 'radio' && !item.checked));
   }
 
   private refresh(): void {
-    const from = this.flying();
-    const moving = from !== null && from !== this.settings.start;
-    this.start.textContent = moving ? `Start again ${this.settings.start === 'air' ? 'in the air' : 'on the runway'}` : this.startLabel;
     for (const place of this.places) place.checked = place.value === this.settings.start;
+    for (const time of this.times) time.checked = time.value === this.settings.time;
     this.mouse.checked = this.settings.mouseStick;
     this.sensitivity.value = String(this.settings.mouseSensitivity);
     this.sensitivityValue.textContent = `${this.settings.mouseSensitivity.toFixed(1)}×`;

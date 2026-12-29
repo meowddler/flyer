@@ -27,6 +27,14 @@ Feel is believable but forgiving, not a strict simulator.
 - The user's animated Rafale and Tejas share one rig, `src/render/animated.ts`: a new one needs only a `JetSpec` like
   `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`. All models are credited in `CREDITS.md`,
   not in the menu, by the user's choice.
+- The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`). Behind them the chosen jet stands on
+  the runway: `src/render/title.ts` holds the drifting camera and its swing into the flight. Better transitions, also into a start in the air,
+  are for later, by the user's choice. Title font: Windows' own Bahnschrift, nothing downloaded. Add Missions and Multiplayer only when they work.
+- Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
+- HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
+  Ace Combat; short words appear only while something is out or changing. From the seat, a full HUD drawn on the jet's own glass (`pane` in
+  `panels.ts`), at true angles. Not a full simulator. Nothing may stand before the glass (a test checks every jet): `raiseArch` in
+  `cockpits.ts` lifts the canopy's front arch in the pilot's view only.
 - The choosing page is `src/hud/chooser.ts` over the 3D view in `src/render/hangar.ts`. A new jet also needs a card in
   `src/data/aircraft/cards.ts` (a test checks its figures) and a picture in `public/jets`. Only the chosen jet is loaded.
 - Cockpits: `src/render/cockpits.ts`. A jet's `cockpit` gives the eye point and what to draw from the seat, in a second pass
@@ -51,7 +59,8 @@ Feel is believable but forgiving, not a strict simulator.
    Added before Layer 3, by the user's choice: A) own physics for the F/A-18E, Rafale, Tejas and Su-30MKI and
    B) their models (**done, approved 2026-12-29**; the F/A-18E stays as it is),
    C) a jet-choosing page with a loading bar and D) a cockpit for each jet (**done, approved 2026-12-29**),
-   E) working cockpit screens, own sticks and throttles, and a detailed inside for each jet (**done, approved 2026-12-29**).
+   E) working cockpit screens, own sticks and throttles, and a detailed inside for each jet (**done, approved 2026-12-29**),
+   F) the main screen, times of day and the two HUDs (**done, approved 2026-12-29**).
 3. Combat: guns with bullet drop, guided missiles with limited energy, flares, AI. Configurable missile count.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
@@ -76,6 +85,7 @@ free for guns. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys
 - The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery. The runway runs north-south.
 - `src/sim/gear.ts` holds the wheels. `tests/pilot.ts` flies a whole circuit through `FlightInputs`: a start for the AI.
 - Landings are forgiving by the user's choice: `gear.maxSinkRate`, `TIP_LEVERAGE` and the tail guard in `flight.ts`.
+- `gear.maxSpeed` is the gear's speed limit, by the user's choice: above it the gear will not go down, and comes up if it is out.
 - `autoRotate` in the aircraft file is the automatic lift-off, always on by the user's choice. Keep it at 145 to 195 knots.
 - `kestrel.json` is not flown: it is the F-16-class reference for the physics tests. `tests/fleet.test.ts` checks the real jets. Sources, assumptions and known differences are in
   `docs/flight-model.md`; `tests/physics.test.ts` holds the tolerances. Never copy GPL data (such as JSBSim's).

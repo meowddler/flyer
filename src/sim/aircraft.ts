@@ -63,6 +63,8 @@ export interface AircraftSpec {
     maxGroundAlpha: number;
     /** Touching down faster than this breaks the gear, m/s. */
     maxSinkRate: number;
+    /** Faster than this the gear will not go down, and comes up if it is out, m/s indicated. */
+    maxSpeed: number;
     paved: SurfaceGrip;
     grass: SurfaceGrip;
   };
@@ -261,6 +263,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       maxSteer: num(gear, 'gear.maxSteer', 1, 80),
       maxGroundAlpha: num(gear, 'gear.maxGroundAlpha', 1, 45),
       maxSinkRate: num(gear, 'gear.maxSinkRate', 0.5, 30),
+      maxSpeed: num(gear, 'gear.maxSpeed', 50, 300),
       paved: surface('paved'),
       grass: surface('grass'),
     },

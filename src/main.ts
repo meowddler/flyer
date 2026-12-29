@@ -5,22 +5,24 @@ import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
-import { Hud } from './hud/hud';
+import { Hud, KNOTS } from './hud/hud';
 import { KeySettings } from './hud/key-settings';
 import { element, Menu } from './hud/menu';
+import { onEscape } from './hud/pages';
 import { keyName } from './input/bindings';
 import { type Command, InputController } from './input/controller';
-import { loadSettings, saveSettings, type StartPlace } from './input/settings';
-import { CameraRig } from './render/cameras';
+import { loadSettings, saveSettings } from './input/settings';
+import { CameraRig, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Hangar } from './render/hangar';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
+import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
 import { type Contact, readInstruments } from './render/readings';
-import type { Cockpit } from './render/cockpits';
+import { type Cockpit, takeSeat } from './render/cockpits';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs } from './sim/flight';
-import { parkedHeight, steerAngle, wheelsBraked } from './sim/gear';
+import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
 import { clamp, DEG, lerp, nlerpQuat } from './sim/math';
 import { Simulation, STEP } from './sim/simulation';
 
@@ -53,9 +55,15 @@ function startGame(): void {
   const scene = new Scene();
   const environment = new Environment(scene, HOME_BASE);
   const hangar = new Hangar();
+  const title = new TitleView();
   /** From the seat, the jet is drawn over the world in a pass of its own, so that things near the eye are not cut off. */
   const seatScene = new Scene();
-  addDaylight(seatScene);
+  const lightSeat = addDaylight(seatScene, true);
+  const setTime = (): void => {
+    environment.setTime(settings.time);
+    lightSeat(settings.time);
+  };
+  setTime();
   const rig = new CameraRig();
   rig.bow = HEAD_BOW;
   const hud = new Hud(element<HTMLCanvasElement>('hud'));
@@ -75,14 +83,15 @@ function startGame(): void {
   let tracking = false;
   let paused = true;
   let started = false;
-  /** Where the current flight began. */
-  let from: StartPlace = settings.start;
-  let gearRefusedAt = -Infinity;
+  /** The camera's way from the main screen to the flight, 0 to 1, or null. */
+  let opening: number | null = null;
+  /** The screen is going dark between two places. */
+  let fading = false;
+  let gearNote = { text: '', at: -Infinity };
   /** How far the wheels have rolled, m. */
   let rolled = 0;
   const respawn = (): void => {
-    from = settings.start;
-    simulation.spawn = HOME_BASE.starts[from];
+    simulation.spawn = HOME_BASE.starts[settings.start];
     simulation.respawn();
   };
   let showStats = false;
@@ -91,13 +100,11 @@ function startGame(): void {
     paused = true;
     input.setActive(false);
     keySettings.close();
-    menu.show('Resume');
+    menu.show('pause');
   };
   const resume = (): void => {
-    if (from !== settings.start) respawn();
     paused = false;
     started = true;
-    changeJet.hidden = false;
     menu.hide();
     input.setActive(true);
   };
@@ -113,12 +120,15 @@ function startGame(): void {
   let flyWhenLoaded = false;
   const putAway = (): void => {
     hangar.show(null);
-    if (shown && shown !== flown) disposeJet(shown.model);
+    if (shown && shown !== flown) {
+      shown.model.root.removeFromParent();
+      disposeJet(shown.model);
+    }
     shown = null;
   };
   /** Send a cockpit to the graphics card early, so that the first look inside does not stutter. */
-  const prepare = async ({ view, inside, instruments }: Cockpit): Promise<void> => {
-    if (inside) inside.visible = true;
+  const prepare = async ({ view, inside, raised, instruments }: Cockpit): Promise<void> => {
+    for (const own of [inside, raised]) if (own) own.visible = true;
     instruments?.draw(readInstruments(simulation.flight, { throttle: 0, maxG: spec.limits.maxG, parkedHeight: standing, contacts }), 0);
     await renderer.compileAsync(view, rig.camera, seatScene);
     // Draw all of it once. The next frame covers it before it can be seen.
@@ -128,16 +138,40 @@ function startGame(): void {
     renderer.render(seatScene, rig.camera);
     view.removeFromParent();
     cull(true);
-    if (inside) inside.visible = false;
+    for (const own of [inside, raised]) if (own) own.visible = false;
+  };
+  /** The jet on the main screen stands exactly where a flight from the runway starts, so the camera can go straight on into it. */
+  const spot = { position: new Vector3(0, 2, HOME_BASE.starts.runway.position.z), orientation: new Quaternion() };
+  const park = (): void => {
+    if (!shown) return;
+    hangar.show(null);
+    const { flight } = new Simulation(shown.spec, HOME_BASE.starts.runway, HOME_BASE);
+    spot.position.copy(flight.position);
+    spot.orientation.copy(flight.orientation);
+    const { root } = shown.model;
+    root.position.copy(spot.position);
+    root.quaternion.copy(spot.orientation);
+    const [nose, left, right] = flight.wheels;
+    shown.model.update({ ...PARKED, flaps: flight.flaps, compression: [nose!.compression, left!.compression, right!.compression] });
+    scene.add(root, title.shade);
   };
   const present = (next: Jet): void => {
     shown = next;
     next.model.update(PARKED);
-    for (const pane of next.model.cockpit.glass) pane.visible = true;
-    if (next.model.cockpit.inside) next.model.cockpit.inside.visible = false;
-    hangar.show(next.model.root, parkedHeight(next.spec));
-    if (next.whole) chooser.ready();
-    else chooser.failed();
+    takeSeat(next.model.cockpit, false);
+    if (chooser.open) hangar.show(next.model.root, parkedHeight(next.spec));
+    else park();
+    if (next.whole) {
+      chooser.ready();
+      menu.ready(next.spec.name);
+    } else {
+      chooser.failed();
+      menu.failed(next.spec.name);
+    }
+  };
+  const loading = (done: number | null): void => {
+    chooser.loading(done, flyWhenLoaded);
+    menu.loading((wanted ?? spec).name, done, flyWhenLoaded);
   };
   const pick = async (id: string): Promise<void> => {
     const choice = ++choices;
@@ -149,12 +183,12 @@ function startGame(): void {
       present(flown);
       return;
     }
-    chooser.loading(0, false);
+    loading(0);
     const wheels = next.gear.wheels.map((w) => w.position);
     let model: JetModel;
     let whole = true;
     try {
-      model = await loadJetModel(next.model, wheels, (done) => { if (choice === choices) chooser.loading(done, flyWhenLoaded); });
+      model = await loadJetModel(next.model, wheels, (done) => { if (choice === choices) loading(done); });
       // Ready its shaders first, so that neither the hangar nor the take-off stutters.
       if (choice === choices) await renderer.compileAsync(model.root, hangar.camera, hangar.scene);
       if (choice === choices) await prepare(model.cockpit);
@@ -175,25 +209,35 @@ function startGame(): void {
     menu.hide();
     chooser.show((wanted ?? spec).id);
     if (!wanted) void pick(spec.id);
+    else if (shown) present(shown);
   };
-  /** Take the jet in the hangar out to fly. */
-  const fly = (): void => {
-    if (!shown) {
-      flyWhenLoaded = true;
-      chooser.loading(null, true);
-      return;
-    }
-    const next = shown;
+  /** Go dark, change place, and come back. */
+  const fade = (change: () => void): void => {
+    const veil = element('fade');
+    fading = document.body.inert = true;
+    veil.classList.add('dark');
+    setTimeout(() => {
+      fading = document.body.inert = false;
+      change();
+      veil.classList.remove('dark');
+    }, 240);
+  };
+  /** Make the jet on show the one being flown. */
+  const launch = (next: Jet): void => {
     hangar.show(null);
     shown = wanted = null;
     chooser.hide();
+    menu.hide();
     if (next !== flown) {
-      if (flown) disposeJet(flown.model);
+      if (flown) {
+        flown.model.root.removeFromParent();
+        flown.model.cockpit.view.removeFromParent();
+        disposeJet(flown.model);
+      }
       flown = next;
       spec = next.spec;
       standing = parkedHeight(spec);
-      from = settings.start;
-      simulation = new Simulation(spec, HOME_BASE.starts[from], HOME_BASE);
+      simulation = new Simulation(spec, HOME_BASE.starts[settings.start], HOME_BASE);
       lastSpawn = 0;
       rolled = 0;
       settings.jet = spec.id;
@@ -201,9 +245,47 @@ function startGame(): void {
     }
     rig.eye.copy(next.model.cockpit.eye);
     scene.add(next.model.root);
-    resume();
   };
-  /** Leave the choosing page without changing anything. */
+  /** Fly the jet on show, now or as soon as it has loaded. */
+  const fly = (): void => {
+    if (!shown) {
+      flyWhenLoaded = true;
+      loading(null);
+      return;
+    }
+    const next = shown;
+    if (next === flown) {
+      launch(next);
+      resume();
+    } else if (!flown && settings.start === 'runway' && rig.mode === 'chase' && !stillness.matches) {
+      park();
+      launch(next);
+      opening = 0;
+      document.body.classList.add('opening');
+    } else {
+      fade(() => {
+        launch(next);
+        resume();
+      });
+    }
+  };
+  const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const endOpening = (): void => {
+    opening = null;
+    document.body.classList.remove('opening');
+    resume();
+    // The player went to another window meanwhile.
+    if (!document.hasFocus()) pause();
+  };
+  const skip = (e: Event): void => {
+    if (opening === null || (e instanceof KeyboardEvent && e.repeat)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    opening = 1;
+  };
+  window.addEventListener('keydown', skip, true);
+  window.addEventListener('mousedown', skip, true);
+  /** Leave the choosing page. A flight stays as it was; on the main screen, the picked jet is the one to fly. */
   const back = (): void => {
     chooser.hide();
     if (flown) {
@@ -212,9 +294,23 @@ function startGame(): void {
       flyWhenLoaded = false;
       putAway();
       scene.add(flown.model.root);
+    } else {
+      flyWhenLoaded = false;
+      if (shown) present(shown);
     }
-    menu.show(started ? 'Resume' : 'Fly');
+    menu.show(started ? 'pause' : 'title');
   };
+  /** Give up the flight for the main screen. */
+  const leave = (): void => fade(() => {
+    const jet = flown!;
+    flown = null;
+    started = false;
+    wanted = jet.spec;
+    jet.model.cockpit.view.removeFromParent();
+    menu.show('title');
+    present(jet);
+  });
+  const gearKnots = (): number => Math.round((spec.gear.maxSpeed * KNOTS) / 10) * 10;
   const commands: Record<Command, () => void> = {
     camera: () => rig.toggle(),
     track: () => { tracking = !tracking; },
@@ -222,7 +318,9 @@ function startGame(): void {
     respawn,
     gear: () => {
       // Like the real handle, it locks with weight on the wheels.
-      if (simulation.flight.onGround) gearRefusedAt = simulation.flight.time;
+      const { flight } = simulation;
+      if (flight.onGround) gearNote = { text: 'GEAR LOCKED ON THE GROUND', at: flight.time };
+      else if (!input.gear && tooFastForGear(flight, spec)) gearNote = { text: `TOO FAST FOR GEAR: SLOW TO ${gearKnots()} KNOTS`, at: flight.time };
       else input.gear = !input.gear;
     },
     controls: () => {
@@ -232,9 +330,11 @@ function startGame(): void {
     },
     stats: () => { showStats = !showStats; },
     pause: () => {
-      if (chooser.open) back();
-      else if (!paused) pause();
-      else if (started) resume();
+      const step = onEscape({ opening: opening !== null || fading, choosing: chooser.open, page: menu.page, started });
+      if (step === 'leave-chooser') back();
+      else if (step === 'main-page') menu.turnTo('main');
+      else if (step === 'pause') pause();
+      else if (step === 'resume') resume();
     },
     mouse: () => {
       settings.mouseStick = !settings.mouseStick;
@@ -244,18 +344,29 @@ function startGame(): void {
     },
   };
   const input = new InputController(view, settings, (command) => commands[command](), pause);
-  const menu = new Menu(settings, () => (started ? from : null), () => (started ? resume() : choose()), () => saveSettings(settings));
+  const menu = new Menu(settings, {
+    go: () => (started ? resume() : fly()),
+    restart: () => {
+      respawn();
+      resume();
+    },
+    choose,
+    leave,
+    retry: () => void pick((wanted ?? spec).id),
+    change: () => {
+      setTime();
+      saveSettings(settings);
+    },
+  });
   const chooser = new Chooser(
     CARDS.map((card) => ({ card, spec: jetBy(card.id) })), { pick: (id) => void pick(id), fly, back },
   );
-  const changeJet = element('change-jet');
-  changeJet.addEventListener('click', choose);
   const keySettings = new KeySettings(settings, () => {
     showKeys();
     saveSettings(settings);
   });
   window.addEventListener('blur', pause);
-  menu.show('Fly');
+  menu.show('title');
   // The last choice starts loading behind the menu.
   void pick(spec.id);
 
@@ -284,18 +395,40 @@ function startGame(): void {
     const dt = paused ? 0 : Math.min(elapsed, 0.1);
 
     if (!paused) {
+      // A new flight must not begin with the last one's throttle and gear.
+      if (simulation.spawnCount !== lastSpawn) input.reset(simulation.spawn.throttle, simulation.flight.gear > 0);
       controls = input.read(dt);
       for (let n = clock.advance(elapsed); n > 0; n--) simulation.step(controls);
+      // The simulation has begun to raise it, so the handle goes up too: it must not come down again by itself.
+      if (simulation.spawnCount === lastSpawn && input.gear && tooFastForGear(simulation.flight, spec)) {
+        input.gear = false;
+        gearNote = { text: `GEAR RAISED: ABOVE ${gearKnots()} KNOTS`, at: simulation.flight.time };
+      }
     }
-    if (chooser.open || !flown) {
-      const { innerWidth: width, innerHeight: height } = window;
-      const side = Math.min(width * 0.45, 520);
-      const stage = chooser.open ? chooser.stage.getBoundingClientRect() : { x: side, y: 0, width: width - side, height };
-      hangar.update(Math.min(elapsed, 0.1), stage, width, height);
+    const { innerWidth: width, innerHeight: height } = window;
+    if (chooser.open) {
+      hangar.update(Math.min(elapsed, 0.1), chooser.stage.getBoundingClientRect(), width, height);
       renderer.info.reset();
       renderer.render(hangar.scene, hangar.camera);
       return;
     }
+    if (opening !== null) {
+      opening += Math.min(elapsed, 0.1) / SWING_TIME;
+      if (opening >= 1) endOpening();
+    }
+    if (!flown || opening !== null) {
+      const swing = opening ?? 0;
+      rig.snap(spot.orientation);
+      rig.update({ ...spot, velocity: { x: 0, y: 0, z: 0 }, airspeed: 0, alpha: 0, gear: 1, buffet: 0 }, PLAIN_VIEW, 0);
+      const side = Math.min(width * 0.4, 560);
+      const stage = width < 800 ? { x: 0, y: 0, width, height: height * 0.4 } : { x: side, y: 0, width: width - side, height };
+      title.update(stillness.matches ? 0 : Math.min(elapsed, 0.1), spot.position, rig.camera, swing, stage, width, height);
+      environment.update(title.camera.position);
+      renderer.info.reset();
+      renderer.render(scene, title.camera);
+      return;
+    }
+    title.shade.removeFromParent();
     const jet = flown.model;
     const flight = simulation.flight;
     const t = clock.alpha;
@@ -307,7 +440,7 @@ function startGame(): void {
     if (simulation.spawnCount !== lastSpawn) {
       lastSpawn = simulation.spawnCount;
       input.reset(simulation.spawn.throttle, flight.gear > 0);
-      gearRefusedAt = -Infinity;
+      gearNote.at = -Infinity;
       rig.snap(orientation);
     }
 
@@ -324,8 +457,7 @@ function startGame(): void {
     const place = seated ? seatScene : scene;
     if (body !== jet.root) jet.root.removeFromParent();
     if (body.parent !== place) place.add(body);
-    for (const pane of jet.cockpit.glass) pane.visible = !seated;
-    if (jet.cockpit.inside) jet.cockpit.inside.visible = seated;
+    takeSeat(jet.cockpit, seated);
     body.position.copy(position);
     body.quaternion.copy(orientation);
     if (flight.onGround) rolled += flight.airspeed * dt;
@@ -368,8 +500,10 @@ function startGame(): void {
       maxSinkRate: spec.gear.maxSinkRate,
       gearDown: controls.gear,
       wheelsBraked: wheelsBraked(flight, controls),
-      gearRefused: flight.time - gearRefusedAt < 2,
+      gearNote: flight.time - gearNote.at < 2.5 ? gearNote.text : null,
       withJet: rig.mode !== 'flyby',
+      glass: seated ? jet.cockpit.panel?.pane ?? null : null,
+      seated,
       steerKey: keyName(settings.keys.mouseSteer[0]!),
       target: tracking ? { name: 'RUNWAY', position: landmark, distance: landmark.distanceTo(position) } : null,
       cameraName: { chase: 'CHASE', cockpit: 'COCKPIT', flyby: 'FLY-BY' }[rig.mode],
@@ -382,7 +516,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get shown() { return shown?.spec.id; }, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, renderer, rig, input, settings, scene },
     });
   }
 }

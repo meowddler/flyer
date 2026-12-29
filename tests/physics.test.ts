@@ -78,8 +78,9 @@ describe('performance against published figures', () => {
 
   it('climbs at roughly 50,000 ft/min and reaches above 50,000 ft', () => {
     near(climbRate(spec, 0) * FEET * 60, 50000, 20);
-    expect(ceiling(spec) * FEET).toBeGreaterThan(50000);
-    expect(ceiling(spec) * FEET).toBeLessThan(65000);
+    const top = ceiling(spec) * FEET;
+    expect(top).toBeGreaterThan(50000);
+    expect(top).toBeLessThan(65000);
   });
 
   it.each([[15, 9], [20.4, 7.26], [25, 1.18]])('allows NASA TP-1538 G at %f degrees', (alpha, g) => {

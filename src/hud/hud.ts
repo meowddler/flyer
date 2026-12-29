@@ -1,6 +1,7 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { indicatedAirspeed } from '../sim/atmosphere';
 import type { FlightState } from '../sim/flight';
+import { onPane, type PaneSpec } from '../render/instruments';
 
 const GREEN = '#8dffa8';
 const AMBER = '#ffc861';
@@ -22,8 +23,11 @@ export interface HudFrame {
   relaxedAlphaDeg: number;
   maxG: number;
   mouse: { x: number; y: number; held: boolean } | null;
-  /** False when the camera stands apart from the jet, where a pitch ladder means nothing. */
+  /** False when the camera stands apart from the jet, where the path marker means nothing. */
   withJet: boolean;
+  /** The view from the pilot's seat, and the glass there that the full display is drawn on. */
+  seated: boolean;
+  glass: PaneSpec | null;
   steerKey: string;
   /** The point being tracked. */
   target: { name: string; position: Vector3; distance: number } | null;
@@ -33,8 +37,8 @@ export interface HudFrame {
   maxSinkRate: number;
   gearDown: boolean;
   wheelsBraked: boolean;
-  /** G was just pressed with weight on the wheels. */
-  gearRefused: boolean;
+  /** Why the gear has just refused to move, or moved by itself. */
+  gearNote: string | null;
   stats: string | null;
 }
 
@@ -57,7 +61,27 @@ export function landingGrade(sinkRate: number, maxSinkRate: number): string {
   return share < 0.25 ? 'SMOOTH' : share < 0.5 ? 'GOOD' : share < 0.75 ? 'FIRM' : 'HARD';
 }
 
-/** Flight instruments on a 2D canvas over the 3D view. */
+/** What is worth a word because it is out, moving or held. Nothing when the jet is clean. */
+export function statusWords({ flight, gearDown, wheelsBraked }: Pick<HudFrame, 'gearDown' | 'wheelsBraked'> & {
+  flight: Pick<FlightState, 'gear' | 'speedBrake' | 'onGround'>;
+}): string[] {
+  const words: string[] = [];
+  if (flight.gear > 0 && flight.gear < 1) words.push(gearDown ? 'GEAR ▼' : 'GEAR ▲');
+  else if (flight.gear === 1 && !flight.onGround) words.push('GEAR DOWN');
+  if (wheelsBraked) words.push('WHEEL BRAKES');
+  else if (flight.speedBrake > 0) words.push('AIR BRAKE');
+  return words;
+}
+
+interface Readout { knots: number; feet: number; words: string[] }
+
+/** Seconds that a changed throttle or camera stays named. */
+const NOTICE = 1.6;
+
+/**
+ * The display over the 3D view. From outside it is only speed, height and where the jet is going, as in an arcade game. From the seat
+ * it is a real head-up display: drawn on the jet's own glass, with angles that match the world behind it.
+ */
 export class Hud {
   private readonly ctx: CanvasRenderingContext2D;
   private width = 0;
@@ -66,6 +90,10 @@ export class Hud {
   private scale = 1;
   private readonly v = new Vector3();
   private readonly inverse = new Quaternion();
+  private throttle = 0;
+  private throttleMoved = -Infinity;
+  private camera = '';
+  private cameraMoved = -Infinity;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -88,52 +116,118 @@ export class Hud {
     ctx.lineCap = 'round';
     ctx.textBaseline = 'middle';
 
-    const forward = this.v.set(0, 0, -1).applyQuaternion(frame.orientation);
-    const { heading, pitch } = headingAndPitch(forward);
-    const nose = !frame.withJet ? null : this.project(forward.x, forward.y, forward.z, frame.camera);
-    if (nose) this.ladder(nose, pitch, frame.camera);
-    if (nose && flight.gear > 0 && !flight.onGround) this.approachLine(nose, pitch, frame.camera);
-    if (nose) this.noseMark(nose);
-    if (flight.airspeed > 5 && frame.withJet) {
-      const { x, y, z } = flight.velocity;
-      const path = this.project(x, y, z, frame.camera);
-      if (path) this.pathMarker(path);
+    const now = performance.now() / 1000;
+    if (Math.abs(frame.throttle - this.throttle) > 0.004) [this.throttle, this.throttleMoved] = [frame.throttle, now];
+    if (frame.cameraName !== this.camera) [this.camera, this.cameraMoved] = [frame.cameraName, now];
+    const reading: Readout = {
+      knots: Math.round(indicatedAirspeed(flight.airspeed, flight.position.y) * KNOTS),
+      feet: Math.round(Math.max(0, flight.position.y - frame.parkedHeight) * FEET),
+      words: statusWords(frame),
+    };
+    if (now - this.throttleMoved < NOTICE) {
+      reading.words.unshift(frame.throttle > frame.afterburnerThreshold ? 'AFTERBURNER' : `THROTTLE ${Math.round(frame.throttle * 100)}%`);
     }
+    if (frame.glass) this.onGlass(frame.glass, frame, reading);
+    else if (!frame.seated) this.outside(frame, reading);
 
     const cx = this.width / 2;
     const cy = this.height / 2;
-    const side = Math.min(this.width * 0.34, 330 * s);
-    const knots = indicatedAirspeed(flight.airspeed, flight.position.y) * KNOTS;
-    const height = Math.max(0, flight.position.y - frame.parkedHeight) * FEET;
-    this.readout(cx - side, cy, Math.round(knots).toString(), 'KIAS', flight.stalled ? RED : GREEN);
-    this.readout(cx + side, cy, Math.round(height).toLocaleString('en-US'), 'FT', GREEN);
-    const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
-    this.text(`${climb < 0 ? '-' : '+'}${Math.abs(climb)} FPM`, cx + side, cy + 34 * s, 13, 'center');
-
-    const left = cx - side;
-    const alpha = flight.alpha * DEG;
-    this.text(`M ${flight.mach.toFixed(2)}`, left, cy + 34 * s, 13, 'center');
-    this.text(`G ${flight.g.toFixed(1)}`, left, cy + 62 * s, 17, 'center', flight.g > frame.maxG - 0.7 ? AMBER : GREEN);
-    this.text(`AOA ${Math.round(alpha) || 0}°`, left, cy + 84 * s, 15, 'center', flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN);
-
-    if (flight.speedBrake > 0) {
-      const opening = flight.speedBrake < 1 ? ` ${Math.round(flight.speedBrake * 100)}%` : '';
-      this.text(`SPD BRK${opening}`, left, cy + 110 * s, 15, 'center', AMBER);
-    }
-
-    if (height < 500 && !flight.onGround) this.text(`HEIGHT ${Math.round(height)}`, cx + side, cy + 62 * s, 15, 'center');
-    const moving = flight.gear > 0 && flight.gear < 1;
-    if (flight.gear > 0) this.text(moving ? (frame.gearDown ? 'GEAR ▼' : 'GEAR ▲') : 'GEAR DOWN', left, cy + 134 * s, 15, 'center', moving ? AMBER : GREEN);
-    if (flight.flaps > 0) this.text(`FLAPS ${Math.round(flight.flaps * 100)}%`, left, cy + 156 * s, 13, 'center');
-    if (frame.wheelsBraked) this.text('WHEEL BRAKES', left, cy + 178 * s, 13, 'center', AMBER);
-
-    this.headingTape(cx, 34 * s, heading);
-    this.throttleBar(left - 74 * s, cy, frame);
     if (frame.target) this.targetMark(frame.target, frame.camera);
     if (frame.mouse) this.stickBox(cx, this.height - 62 * s, frame.mouse, frame.steerKey);
     this.warnings(cx, cy, flight, frame);
-    this.text(frame.cameraName, 18 * s, this.height - 20 * s, 12, 'left');
+    if (now - this.cameraMoved < NOTICE) this.text(frame.cameraName, 18 * s, this.height - 20 * s, 12, 'left');
     if (frame.stats) this.text(frame.stats, 18 * s, 20 * s, 12, 'left');
+  }
+
+  /** Speed on the left, height on the right, and between them where the jet is going. */
+  private outside(frame: HudFrame, { knots, feet, words }: Readout): void {
+    const { ctx, scale: s, height } = this;
+    const { flight } = frame;
+    const [cx, cy] = [this.width / 2, height / 2];
+    const side = Math.min(this.width * 0.32, 300 * s);
+    for (const [d, value, unit, color] of [
+      [-1, String(knots), 'KNOTS', flight.stalled ? RED : GREEN], [1, feet.toLocaleString('en-US'), 'FEET', GREEN],
+    ] as const) {
+      const x = cx + d * side;
+      this.stroke(() => {
+        ctx.moveTo(x - d * 8 * s, cy - 24 * s);
+        ctx.lineTo(x, cy - 24 * s);
+        ctx.lineTo(x, cy + 24 * s);
+        ctx.lineTo(x - d * 8 * s, cy + 24 * s);
+      }, color);
+      const align = d < 0 ? 'right' : 'left';
+      this.text(value, x + d * 12 * s, cy - 5 * s, 28, align, color);
+      this.text(unit, x + d * 12 * s, cy + 17 * s, 12, align, color);
+    }
+    if (frame.withJet) {
+      const { x, y, z } = flight.velocity;
+      const nose = this.v.set(0, 0, -1).applyQuaternion(frame.orientation);
+      // Standing still it has no path, so the icon rests on the nose.
+      const at = flight.airspeed > 5 ? this.project(x, y, z, frame.camera) : this.project(nose.x, nose.y, nose.z, frame.camera);
+      if (at) this.pathMarker(at, s * 1.25);
+    }
+    if (words.length) this.text(words.join('   '), cx, height - 104 * s, 14, 'center', AMBER);
+  }
+
+  /** The full display, on the glass. Nothing of it shows past the edges, or when the pilot looks away. */
+  private onGlass(pane: PaneSpec, frame: HudFrame, { knots, feet, words }: Readout): void {
+    const { ctx } = this;
+    const { flight, camera, orientation } = frame;
+    const at = (across: number, up: number): { x: number; y: number } | null => {
+      const { x, y, z } = onPane(pane, across, up).applyQuaternion(orientation);
+      return this.project(x, y, z, camera);
+    };
+    const corners = [at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)];
+    const [middle, right, foot] = [at(0, 0.5), at(1, 0.5), at(0, 0)];
+    if (!middle || !right || !foot || corners.includes(null)) return;
+    const outer = this.scale;
+    ctx.save();
+    ctx.beginPath();
+    for (const corner of corners) ctx.lineTo(corner!.x, corner!.y);
+    ctx.clip();
+
+    // A hundred units from the middle of the glass to its side.
+    const unit = Math.hypot(right.x - middle.x, right.y - middle.y) / 100;
+    const half = (100 * pane.height) / pane.width;
+    this.scale = unit;
+    const forward = this.v.set(0, 0, -1).applyQuaternion(orientation);
+    const { heading, pitch } = headingAndPitch(forward);
+    const nose = this.project(forward.x, forward.y, forward.z, camera);
+    if (nose) {
+      // The angles stop short of the heading scale.
+      ctx.save();
+      ctx.beginPath();
+      for (const corner of [corners[0], corners[1], at(1, 0.83), at(-1, 0.83)]) if (corner) ctx.lineTo(corner.x, corner.y);
+      ctx.clip();
+      this.ladder(nose, pitch, camera);
+      ctx.restore();
+      if (flight.gear > 0 && !flight.onGround) this.approachLine(nose, pitch, camera);
+      this.noseMark(nose);
+    }
+    if (flight.airspeed > 5) {
+      const path = this.project(flight.velocity.x, flight.velocity.y, flight.velocity.z, camera);
+      if (path) this.pathMarker(path, unit * 0.62);
+    }
+
+    // The figures stay put on the glass, whichever way the pilot looks.
+    ctx.transform((right.x - middle.x) / 100, (right.y - middle.y) / 100, (foot.x - middle.x) / half, (foot.y - middle.y) / half, middle.x, middle.y);
+    this.scale = 1;
+    // Level with the nose, where the eye already is.
+    const level = Math.max(-half * 0.45, half - (-pane.at[1] / pane.height) * 2 * half) + 4;
+    this.headingTape(0, -half + 17, heading);
+    this.readout(-72, level, String(knots), flight.stalled ? RED : GREEN);
+    this.readout(71, level, feet.toLocaleString('en-US'), GREEN);
+    const alpha = flight.alpha * DEG;
+    const line = (i: number): number => level + 19 + i * 12;
+    this.text(`α ${alpha.toFixed(1)}`, -92, line(0), 9.5, 'left', flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN);
+    this.text(`M ${flight.mach.toFixed(2)}`, -92, line(1), 9.5, 'left');
+    this.text(`G ${flight.g.toFixed(1)}`, -92, line(2), 9.5, 'left', flight.g > frame.maxG - 0.7 ? AMBER : GREEN);
+    const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
+    this.text(`${climb < 0 ? '-' : '+'}${Math.abs(climb)}`, 92, line(0), 9.5, 'right');
+    if (feet < 500 && !flight.onGround) this.text(`R ${feet}`, 92, line(1), 9.5, 'right');
+    words.forEach((word, i) => this.text(word, 0, half - 9 - i * 11, 9, 'center', AMBER));
+    ctx.restore();
+    this.scale = outer;
   }
 
   /** Screen point of a world direction, or null when it is behind the camera. */
@@ -158,26 +252,24 @@ export class Hud {
     ctx.save();
     ctx.translate(nose.x, nose.y);
     ctx.rotate(bank);
-    const reach = 215 * s;
-    for (let mark = Math.ceil((pitch - 40) / 10) * 10; mark <= pitch + 40; mark += 10) {
+    const reach = 150 * s;
+    for (let mark = Math.ceil((pitch - 30) / 5) * 5; mark <= pitch + 30; mark += 5) {
       if (Math.abs(mark) > 90) continue;
       const y = -Math.tan((mark - pitch) / DEG) * f;
       if (Math.abs(y) > reach) continue;
-      const gap = 52 * s;
-      const outer = mark === 0 ? 190 * s : 112 * s;
-      const tick = mark === 0 ? 0 : (mark > 0 ? 8 : -8) * s;
-      const alpha = 1 - 0.7 * (Math.abs(y) / reach) ** 2;
-      ctx.globalAlpha = alpha;
+      const gap = 15 * s;
+      const outer = (mark === 0 ? 46 : 34) * s;
+      const tick = mark === 0 ? 0 : (mark > 0 ? 4 : -4) * s;
       this.stroke(() => {
         for (const d of [-1, 1]) {
           ctx.moveTo(d * gap, y);
           ctx.lineTo(d * outer, y);
           ctx.lineTo(d * outer, y + tick);
         }
-      }, GREEN, 1.5, mark < 0 ? [7 * s, 5 * s] : []);
+      }, GREEN, 1, mark < 0 ? [4 * s, 3 * s] : []);
       if (mark !== 0) {
-        this.text(`${mark}`, outer + 18 * s, y, 12, 'center');
-        this.text(`${mark}`, -outer - 18 * s, y, 12, 'center');
+        this.text(`${Math.abs(mark)}`, outer + 7 * s, y, 7.5, 'center');
+        this.text(`${Math.abs(mark)}`, -outer - 7 * s, y, 7.5, 'center');
       }
     }
     ctx.restore();
@@ -193,11 +285,11 @@ export class Hud {
     ctx.rotate(Math.atan2(up.x, up.y));
     this.stroke(() => {
       for (const d of [-1, 1]) {
-        ctx.moveTo(d * 40 * s, y);
-        ctx.lineTo(d * 130 * s, y);
+        ctx.moveTo(d * 12 * s, y);
+        ctx.lineTo(d * 38 * s, y);
       }
-    }, AMBER, 1.5, [3 * s, 5 * s]);
-    this.text('3°', 146 * s, y, 12, 'center', AMBER);
+    }, AMBER, 1, [2 * s, 3 * s]);
+    this.text('3°', 46 * s, y, 7.5, 'center', AMBER);
     ctx.restore();
   }
 
@@ -234,16 +326,17 @@ export class Hud {
   private noseMark({ x, y }: { x: number; y: number }): void {
     const { ctx, scale: s } = this;
     this.stroke(() => {
-      ctx.moveTo(x - 14 * s, y);
-      ctx.lineTo(x - 6 * s, y + 6 * s);
+      ctx.moveTo(x - 8 * s, y);
+      ctx.lineTo(x - 3.5 * s, y + 3.5 * s);
       ctx.lineTo(x, y);
-      ctx.lineTo(x + 6 * s, y + 6 * s);
-      ctx.lineTo(x + 14 * s, y);
-    });
+      ctx.lineTo(x + 3.5 * s, y + 3.5 * s);
+      ctx.lineTo(x + 8 * s, y);
+    }, GREEN, 1);
   }
 
-  private pathMarker({ x, y }: { x: number; y: number }): void {
-    const { ctx, scale: s } = this;
+  /** The small aircraft that shows where the jet is really going. */
+  private pathMarker({ x, y }: { x: number; y: number }, s: number): void {
+    const { ctx } = this;
     this.stroke(() => {
       ctx.moveTo(x + 7 * s, y);
       ctx.arc(x, y, 7 * s, 0, Math.PI * 2);
@@ -256,59 +349,30 @@ export class Hud {
     });
   }
 
-  private readout(x: number, y: number, value: string, unit: string, color: string): void {
-    const { ctx, scale: s } = this;
-    const w = 88 * s;
-    const h = 32 * s;
-    ctx.fillStyle = SHADE;
-    ctx.fillRect(x - w / 2, y - h / 2, w, h);
-    this.stroke(() => ctx.rect(x - w / 2, y - h / 2, w, h), color);
-    this.text(value, x, y + s, 20, 'center', color);
-    this.text(unit, x, y - 27 * s, 12, 'center');
+  private readout(x: number, y: number, value: string, color: string): void {
+    this.stroke(() => this.ctx.rect(x - 25, y - 8.5, 50, 17), color, 1);
+    this.text(value, x, y + 0.5, 12.5, 'center', color);
   }
 
   private headingTape(cx: number, y: number, heading: number): void {
-    const { ctx, scale: s } = this;
-    const perDegree = 5 * s;
-    const range = 32;
+    const { ctx } = this;
+    const perDegree = 2.5;
+    const range = 16;
     this.stroke(() => {
       for (let d = Math.ceil((heading - range) / 5) * 5; d <= heading + range; d += 5) {
         const x = cx + (d - heading) * perDegree;
         ctx.moveTo(x, y);
-        ctx.lineTo(x, y + (d % 10 === 0 ? 9 : 5) * s);
+        ctx.lineTo(x, y + (d % 10 === 0 ? 5 : 3));
       }
-      ctx.moveTo(cx - 6 * s, y + 20 * s);
-      ctx.lineTo(cx, y + 12 * s);
-      ctx.lineTo(cx + 6 * s, y + 20 * s);
-    });
+      ctx.moveTo(cx - 3, y + 11);
+      ctx.lineTo(cx, y + 7);
+      ctx.lineTo(cx + 3, y + 11);
+    }, GREEN, 1);
     const names: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
     for (let d = Math.ceil((heading - range) / 10) * 10; d <= heading + range; d += 10) {
       const h = (d + 360) % 360;
-      this.text(names[h] ?? String(h / 10).padStart(2, '0'), cx + (d - heading) * perDegree, y - 11 * s, 12, 'center');
+      this.text(names[h] ?? String(h / 10).padStart(2, '0'), cx + (d - heading) * perDegree, y - 6, 8.5, 'center');
     }
-    this.text(String(Math.round(heading) % 360).padStart(3, '0'), cx, y + 32 * s, 15, 'center');
-  }
-
-  private throttleBar(x: number, cy: number, frame: HudFrame): void {
-    const { ctx, scale: s } = this;
-    const h = 130 * s;
-    const w = 9 * s;
-    const top = cy - h / 2;
-    const burning = frame.flight.afterburner > 0.02;
-    ctx.fillStyle = SHADE;
-    ctx.fillRect(x, top, w, h);
-    ctx.fillStyle = burning ? AMBER : GREEN;
-    ctx.fillRect(x, top + h * (1 - frame.flight.power), w, h * frame.flight.power);
-    this.stroke(() => {
-      ctx.rect(x, top, w, h);
-      const lever = top + h * (1 - frame.throttle);
-      ctx.moveTo(x - 9 * s, lever);
-      ctx.lineTo(x - 2 * s, lever);
-      const burner = top + h * (1 - frame.afterburnerThreshold);
-      ctx.moveTo(x + w, burner);
-      ctx.lineTo(x + w + 5 * s, burner);
-    });
-    this.text(burning ? 'AB' : `${Math.round(frame.throttle * 100)}%`, x + w / 2, top + h + 15 * s, 13, 'center', burning ? AMBER : GREEN);
   }
 
   private stickBox(cx: number, cy: number, mouse: { x: number; y: number; held: boolean }, key: string): void {
@@ -349,7 +413,7 @@ export class Hud {
     else if (blink && !flight.onGround && tooFast && timeToGround(height, flight.velocity.y) < 4) {
       this.text('PULL UP', cx, cy - 150 * s, 30, 'center', RED);
     }
-    if (frame.gearRefused) this.text('GEAR LOCKED ON THE GROUND', cx, cy - 116 * s, 15, 'center', AMBER);
+    if (frame.gearNote) this.text(frame.gearNote, cx, cy - 116 * s, 15, 'center', AMBER);
     const landing = flight.touchdown;
     if (landing && flight.time - landing.time < 7) {
       const grade = landingGrade(landing.sinkRate, frame.maxSinkRate);

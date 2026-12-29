@@ -4,28 +4,78 @@ import {
   Vector2, Vector3,
 } from 'three';
 
+import type { DayTime } from '../input/settings';
 import type { Airfield } from '../sim/airfield';
 import { Airbase } from './airbase';
 
-const HORIZON = new Color(0xb9cfdf);
-const ZENITH = new Color(0x2f6cae);
-const SUN = new Vector3(0.45, 0.62, -0.5).normalize();
+/** The sky, the haze and the light at one time of day. `glow` is the horizon towards the sun, `ground` tints the unlit ground. */
+interface Light {
+  horizon: Color; glow: Color; zenith: Color; sun: Vector3; sunlight: Color; sunPower: number; sky: Color; earth: Color; skyPower: number; ground: Color;
+}
+const LIGHT: Record<DayTime, Light> = {
+  /** A low, pale gold sun in the east, and blue haze. */
+  morning: {
+    horizon: new Color(0xb4c3d6), glow: new Color(0xffe0ae), zenith: new Color(0x4579b0), sun: new Vector3(0.93, 0.27, -0.25).normalize(),
+    sunlight: new Color(0xffdcae), sunPower: 3, sky: new Color(0xb4cbea), earth: new Color(0x5f6350), skyPower: 1.45, ground: new Color(0.86, 0.88, 0.86),
+  },
+  /** The sun well down in the south-west, warm and clear. */
+  afternoon: {
+    horizon: new Color(0xbccad2), glow: new Color(0xf6dcae), zenith: new Color(0x2c66a6), sun: new Vector3(-0.72, 0.55, 0.42).normalize(),
+    sunlight: new Color(0xffe6bd), sunPower: 3.3, sky: new Color(0xbcd3ec), earth: new Color(0x6a6547), skyPower: 1.4, ground: new Color(1.08, 1, 0.86),
+  },
+  /** The sun going down in the south, and a pink sky across from it. */
+  evening: {
+    horizon: new Color(0xc49c92), glow: new Color(0xffa258), zenith: new Color(0x2c4a80), sun: new Vector3(-0.1, 0.1, 1).normalize(),
+    sunlight: new Color(0xffa05c), sunPower: 4, sky: new Color(0x9aa9d2), earth: new Color(0x6b5a58), skyPower: 1.7, ground: new Color(0.62, 0.51, 0.5),
+  },
+};
 const FOG_DENSITY = 3.4e-5;
 
 const GROUND_RADIUS = 200_000;
 /** The ground follows the camera in jumps of this size, keeping shader numbers small. */
 const GROUND_SNAP = 10_000;
 
-/** The sun, the sky's light and the haze. */
-export function addDaylight(scene: Scene): void {
-  scene.fog = new FogExp2(HORIZON, FOG_DENSITY);
-  const sun = new DirectionalLight(0xfff1dc, 2.6);
-  sun.position.copy(SUN);
-  scene.add(sun, new HemisphereLight(0xbfd8ee, 0x5a6045, 1.5));
+/** What the sky and the ground are painted with. */
+const createPalette = () => ({
+  uHorizon: { value: new Color() }, uGlow: { value: new Color() }, uZenith: { value: new Color() }, uSun: { value: new Vector3() }, uTint: { value: new Color() },
+});
+type Palette = ReturnType<typeof createPalette>;
+
+/** Shared by the sky and the haze over the ground, so that they meet without a seam. */
+const HORIZON_GLSL = /* glsl */ `
+      uniform vec3 uHorizon;
+      uniform vec3 uGlow;
+      uniform vec3 uSun;
+      vec3 horizon(vec3 to) {
+        float facing = max(dot(normalize(to.xz + 1e-5), normalize(uSun.xz)), 0.0);
+        return mix(uHorizon, uGlow, facing * facing);
+      }`;
+
+/**
+ * Add the sun, the sky's light and the haze. Returns a way to set them for a time of day. Nothing casts shadows, so `inside` a cockpit
+ * a low sun, which the seat and the walls would block, is held back.
+ */
+export function addDaylight(scene: Scene, inside = false): (time: DayTime) => void {
+  const haze = new FogExp2(0, FOG_DENSITY);
+  scene.fog = haze;
+  const sun = new DirectionalLight();
+  const sky = new HemisphereLight();
+  scene.add(sun, sky);
+  return (time) => {
+    const light = LIGHT[time];
+    haze.color.copy(light.horizon);
+    sun.position.copy(light.sun);
+    sun.color.copy(light.sunlight);
+    const reach = inside ? Math.min(1, 0.15 + light.sun.y * 1.5) : 1;
+    sun.intensity = light.sunPower * reach;
+    sky.color.copy(light.sky);
+    sky.groundColor.copy(light.earth);
+    sky.intensity = light.skyPower + (1 - reach) * 0.4;
+  };
 }
 
 /** Endless flat ground. Patches and grid lines at several scales show speed and height. */
-function createGround(): { mesh: Mesh; offset: Vector2 } {
+function createGround(palette: Palette): { mesh: Mesh; offset: Vector2 } {
   // Vertices bunch up near the centre so interpolation stays precise there.
   const geometry = new PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2);
   const p = geometry.attributes['position']!;
@@ -33,22 +83,26 @@ function createGround(): { mesh: Mesh; offset: Vector2 } {
 
   const offset = new Vector2();
   const material = new ShaderMaterial({
-    uniforms: { uOffset: { value: offset }, uFogColor: { value: HORIZON }, uFogDensity: { value: FOG_DENSITY } },
+    uniforms: { ...palette, uOffset: { value: offset }, uFogDensity: { value: FOG_DENSITY } },
     vertexShader: /* glsl */ `
       varying vec2 vPlane;
       varying float vDepth;
+      varying vec3 vTo;
       void main() {
         vPlane = position.xz;
+        vTo = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
         vec4 view = modelViewMatrix * vec4(position, 1.0);
         vDepth = -view.z;
         gl_Position = projectionMatrix * view;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec2 uOffset;
-      uniform vec3 uFogColor;
+      uniform vec3 uTint;
+      ${HORIZON_GLSL}
       uniform float uFogDensity;
       varying vec2 vPlane;
       varying float vDepth;
+      varying vec3 vTo;
 
       float hash(vec2 c) {
         vec3 p = fract(vec3(c.xyx) * 0.1031);
@@ -86,7 +140,7 @@ function createGround(): { mesh: Mesh; offset: Vector2 } {
         color *= 0.82 + 0.36 * cells(20.0, 1.0);
         color = mix(color, vec3(0.34, 0.36, 0.3), 0.5 * lines(1000.0, 4.0));
         float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-        gl_FragColor = vec4(mix(color, uFogColor, fog), 1.0);
+        gl_FragColor = vec4(mix(color * uTint, horizon(vTo), fog), 1.0);
         #include <colorspace_fragment>
       }`,
   });
@@ -97,12 +151,12 @@ function createGround(): { mesh: Mesh; offset: Vector2 } {
   return { mesh, offset };
 }
 
-function createSky(): Mesh {
+function createSky(palette: Palette): Mesh {
   const material = new ShaderMaterial({
     side: BackSide,
     depthTest: false,
     depthWrite: false,
-    uniforms: { uHorizon: { value: HORIZON }, uZenith: { value: ZENITH }, uSun: { value: SUN } },
+    uniforms: palette,
     vertexShader: /* glsl */ `
       varying vec3 vDirection;
       void main() {
@@ -110,13 +164,12 @@ function createSky(): Mesh {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uHorizon;
       uniform vec3 uZenith;
-      uniform vec3 uSun;
+      ${HORIZON_GLSL}
       varying vec3 vDirection;
       void main() {
         vec3 d = normalize(vDirection);
-        vec3 color = mix(uHorizon, uZenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
+        vec3 color = mix(mix(horizon(d), uHorizon, smoothstep(0.0, 0.6, d.y)), uZenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
         float s = max(dot(d, uSun), 0.0);
         color += vec3(1.0, 0.85, 0.6) * (0.18 * pow(s, 24.0) + 0.5 * pow(s, 600.0));
         color = mix(color, vec3(1.0, 0.98, 0.92), smoothstep(0.99985, 0.99992, s));
@@ -199,10 +252,12 @@ function hash(x: number, z: number, k: number): number {
 }
 
 export class Environment {
-  private readonly ground = createGround();
-  private readonly sky = createSky();
+  private readonly palette = createPalette();
+  private readonly ground = createGround(this.palette);
+  private readonly sky = createSky(this.palette);
   private readonly markers: Markers;
   private readonly airbase: Airbase;
+  private readonly light: (time: DayTime) => void;
 
   constructor(scene: Scene, field: Airfield) {
     const { runway } = field;
@@ -210,8 +265,20 @@ export class Environment {
     this.markers = new Markers((x, z) =>
       x > runway.minX - 150 && x < east + 60 && z > runway.minZ - 1500 && z < runway.maxZ + 1500);
     this.airbase = new Airbase(field);
-    addDaylight(scene);
+    this.light = addDaylight(scene);
     scene.add(this.ground.mesh, this.sky, this.markers.root, this.airbase.root);
+  }
+
+  setTime(time: DayTime): void {
+    const { palette } = this;
+    const { horizon, glow, zenith, sun, ground } = LIGHT[time];
+    palette.uHorizon.value.copy(horizon);
+    palette.uGlow.value.copy(glow);
+    palette.uZenith.value.copy(zenith);
+    palette.uSun.value.copy(sun);
+    palette.uTint.value.copy(ground);
+    this.airbase.tint(ground);
+    this.light(time);
   }
 
   /** Keep the endless scenery centred on the camera. */

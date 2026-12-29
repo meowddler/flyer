@@ -7,6 +7,7 @@ export interface Settings {
   /** Off: mouse back (towards you) pulls the nose up, like a real stick. */
   invertY: boolean;
   start: StartPlace;
+  time: DayTime;
   /** Id of the chosen aircraft. Empty means the first. */
   jet: string;
   /** The controls list shown while flying. */
@@ -15,10 +16,12 @@ export interface Settings {
 }
 
 export type StartPlace = 'runway' | 'air';
+export const DAY_TIMES = ['morning', 'afternoon', 'evening'] as const;
+export type DayTime = (typeof DAY_TIMES)[number];
 
 export const SENSITIVITY_RANGE = { min: 0.2, max: 3 } as const;
 const KEY = 'flyer.settings';
-const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', jet: '', showControls: true };
+const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, start: 'runway', time: 'evening', jet: '', showControls: true };
 
 /** Merge saved JSON over the defaults, ignoring anything malformed. */
 export function readSettings(json: string | null): Settings {
@@ -38,6 +41,7 @@ export function readSettings(json: string | null): Settings {
     invertY: typeof saved.invertY === 'boolean' ? saved.invertY : DEFAULTS.invertY,
     jet: typeof saved.jet === 'string' ? saved.jet : DEFAULTS.jet,
     start: saved.start === 'air' || saved.start === 'runway' ? saved.start : DEFAULTS.start,
+    time: DAY_TIMES.find((t) => t === saved.time) ?? DEFAULTS.time,
     showControls: typeof saved.showControls === 'boolean' ? saved.showControls : DEFAULTS.showControls,
     keys: readBindings(saved.keys),
   };

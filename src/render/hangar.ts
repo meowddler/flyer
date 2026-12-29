@@ -3,7 +3,7 @@ import {
   PerspectiveCamera, Scene,
 } from 'three';
 
-const BACKDROP = 0x16242d;
+const BACKDROP = 0x1d1e30;
 /** Half the size of the biggest jet, m. All are shown at one scale, so their sizes compare. */
 const REACH = 11.5;
 const FOV = 28;
@@ -14,8 +14,8 @@ const TURN = 0.3;
 export class Hangar {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(FOV, 1, 0.5, 400);
-  private readonly floor = new Mesh(new CircleGeometry(120, 48).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x22343f, roughness: 1 }));
-  private readonly grid = new GridHelper(120, 40, 0x3a5361, 0x2d434f);
+  private readonly floor = new Mesh(new CircleGeometry(120, 48).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: 0x2c2d42, roughness: 1 }));
+  private readonly grid = new GridHelper(120, 40, 0x55506b, 0x3a3a52);
   private readonly fog = new FogExp2(BACKDROP);
   private readonly still = window.matchMedia('(prefers-reduced-motion: reduce)');
   private jet: Object3D | null = null;
@@ -25,7 +25,7 @@ export class Hangar {
   constructor() {
     this.scene.background = new Color(BACKDROP);
     this.scene.fog = this.fog;
-    const sun = new DirectionalLight(0xffffff, 3);
+    const sun = new DirectionalLight(0xffe2c4, 3);
     sun.position.set(6, 9, 7);
     (this.grid.material as Material).depthWrite = false;
     this.scene.add(new HemisphereLight(0xdfeaf5, 0x4a4f4c, 2), sun, this.floor, this.grid);

@@ -70,6 +70,7 @@
     "maxSteer": 32,
     "maxGroundAlpha": 12,
     "maxSinkRate": 6,
+    "maxSpeed": 154.3,
     "paved": { "rollingDrag": 0.025, "brakeGrip": 0.5, "grip": 0.8 },
     "grass": { "rollingDrag": 0.12, "brakeGrip": 0.25, "grip": 0.5 }
   },

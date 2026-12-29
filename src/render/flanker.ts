@@ -2,7 +2,7 @@ import {
   Box3, BufferGeometry, CircleGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { addQuadrants, glassOf, hangLevers } from './cockpits';
+import { addQuadrants, glassOf, hangLevers, raiseArch } from './cockpits';
 import { createFlame } from './flames';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
@@ -163,7 +163,8 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   }
   // The file's stick is a rough one, so it is taken out for a better.
   const { rest } = hangLevers(new Group(), fixed, [STICK]);
-  addPieces(frame, rest, new Vector3());
+  const arch = raiseArch(frame, rest, EYE, { lift: 0.12 });
+  addPieces(frame, arch.rest, new Vector3());
 
   const seat = new Group();
   seat.position.set(...EYE).add(frame.position);
@@ -187,7 +188,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: glassOf(root), panel: FLANKER_PANEL },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), arch.real], raised: arch.raised, panel: FLANKER_PANEL },
     update(pose) {
       moveHands(pose);
       moveQuadrants(pose);

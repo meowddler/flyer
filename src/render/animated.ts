@@ -1,13 +1,13 @@
 import {
-  type Box3, BoxGeometry, type BufferGeometry, CircleGeometry, DoubleSide, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Vector3,
+  Box3, BoxGeometry, type BufferGeometry, CircleGeometry, DoubleSide, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { addHarness, addQuadrants, glassOf, hangLevers, type Lever, repaint } from './cockpits';
+import { addHarness, addQuadrants, type ArchSpec, glassOf, hangLevers, type Lever, raiseArch, repaint } from './cockpits';
 import { createFlame } from './flames';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import type { Panel } from './panels';
-import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split } from './parts';
+import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split, stretch } from './parts';
 
 /*
  * One rig for the user's animated jets. In the scene such a file is in metres with the nose along -Z, its moving parts have names
@@ -45,6 +45,10 @@ export interface JetSpec {
     /** The pilot's eye in the file's frame. */
     eye: Point;
     levers?: readonly Lever[];
+    /** Raise the canopy's front arch in the pilot's view. */
+    arch?: ArchSpec;
+    /** The frame of the head-up display's glass, made bigger so that the horizon shows through it. */
+    glass?: { box: readonly [Point, Point]; wide: number; tall: number };
     /** Paint what faces the pilot in `box` dark, except in `keep`, and add plain side consoles. */
     dark?: { box: readonly [Point, Point]; keep?: readonly [Point, Point]; consoles: readonly (readonly [Point, Point])[]; color?: number };
   };
@@ -202,7 +206,8 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   }
   const shutDoors = hang('shut-doors', covering, new Vector3());
   fixed.push(...body);
-  const { eye, levers = [], dark } = spec.cockpit;
+  const { eye, levers = [], dark, glass } = spec.cockpit;
+  if (glass) stretch(fixed, new Box3(new Vector3(...glass.box[0]), new Vector3(...glass.box[1])), glass.wide, glass.tall);
   // The levers first, so that they keep their own paint.
   const { rest: bare, move: moveLevers } = hangLevers(frame, fixed, levers);
   let lined = bare;
@@ -210,7 +215,8 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
     const paint = new MeshStandardMaterial({ color: dark.color ?? 0x4b5053, roughness: 0.9, side: DoubleSide });
     lined = [...repaint(bare, paint, eye, dark.box, dark.keep), ...dark.consoles.map((box) => ({ geometry: block(...box), material: paint }))];
   }
-  addPieces(frame, lined, new Vector3());
+  const arch = spec.cockpit.arch && raiseArch(frame, lined, eye, spec.cockpit.arch);
+  addPieces(frame, arch ? arch.rest : lined, new Vector3());
   const seat = new Group();
   seat.position.set(...eye).add(frame.position);
   root.add(seat);
@@ -224,7 +230,7 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: glassOf(root), panel: spec.cockpit.panel },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), ...(arch ? [arch.real] : [])], raised: arch?.raised, panel: spec.cockpit.panel },
     update(pose) {
       moveLevers(pose);
       moveHands?.(pose);

@@ -41,6 +41,9 @@ const RAFALE: JetSpec = {
     dark: { box: [[-0.46, -0.5, -4.6], [0.46, 0.72, -3.25]], keep: [[-0.255, -1, -5], [0.255, 2, -2]], consoles: [], color: 0x2b2f32 },
     panel: RAFALE_PANEL,
     eye: [0, 0.88, -3.64],
+    // The frame of the glass reaches up between the feet of the arch.
+    arch: { lift: 0.12, keep: [[[-0.16, -0.3, -0.8], [0.16, 0.015, -0.65]], [[-0.16, 0.08, -0.8], [0.16, 0.11, -0.636]]] },
+    glass: { box: [[-0.13, 0.64, -4.37], [0.13, 0.87, -4.26]], wide: 1.13, tall: 1.58 },
     levers: [
       { kind: 'stick', box: [[0.275, 0.2, -4.21], [0.36, 0.37, -4.08]], foot: [0.315, 0.21, -4.14] },
       { kind: 'throttle', box: [[-0.43, 0.21, -4.18], [-0.3, 0.41, -3.99]], foot: [-0.36, 0.22, -4.08] },

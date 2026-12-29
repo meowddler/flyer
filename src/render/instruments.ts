@@ -60,7 +60,18 @@ export interface PaneSpec {
   tilt: number;
   /** Width of the posts at its sides, m. */
   post?: number;
+  /** How far the posts and glass go on below the foot, to stand on the dashboard, m. */
+  legs?: number;
+  /** The jet's file has the pane already. */
+  own?: boolean;
 }
+
+const standing = ({ at, tilt }: PaneSpec): Matrix4 =>
+  new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(tilt, 0, 0)), new Vector3(1, 1, 1));
+
+/** A point on a pane, from the pilot's eye: `across` from -1 at the left to 1, `up` from 0 at the foot to 1. */
+export const onPane = (pane: PaneSpec, across: number, up: number): Vector3 =>
+  new Vector3((across * pane.width) / 2, up * pane.height, 0).applyMatrix4(standing(pane));
 
 const DEPTH = 0.012;
 const CASE = 0x1d2023;
@@ -123,16 +134,20 @@ export function createInstruments({ screens, pane, quadrants, boards }: Panel): 
     }
     return { page, pen: canvas.getContext('2d')!, canvas, texture, every: 1 / (SMOOTH.includes(page) ? FAST : SLOW), drawn: -Infinity };
   });
-  if (pane) {
-    const { at, width, height, tilt, post = 0.005 } = pane;
-    const place = new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(tilt, 0, 0)), new Vector3(1, 1, 1));
+  if (pane && !pane.own) {
+    const { width, height, post = 0.005, legs = 0 } = pane;
+    const place = standing(pane);
     const bar = (w: number, h: number, x: number, y: number): void => {
       kit.add(new BoxGeometry(w, h, 0.006).translate(x, y, 0).applyMatrix4(place), CASE);
     };
-    for (const side of [-1, 1]) bar(post, height, (side * width) / 2, height / 2);
+    for (const side of [-1, 1]) {
+      bar(post, height + legs, (side * width) / 2, (height - legs) / 2);
+      if (legs) kit.add(new BoxGeometry(0.022, 0.014, 0.04).translate((side * width) / 2, 0.005 - legs, 0).applyMatrix4(place), CASE);
+    }
+    if (legs) bar(width, 0.008, 0, 0.006 - legs);
     bar(width + post, 0.004, 0, height);
-    const glass = new Mesh(new PlaneGeometry(width, height), new MeshBasicMaterial({ color: 0x9fe0b8, transparent: true, opacity: 0.07, depthWrite: false, fog: false }));
-    glass.applyMatrix4(new Matrix4().makeTranslation(0, height / 2, 0).premultiply(place));
+    const glass = new Mesh(new PlaneGeometry(width, height + legs), new MeshBasicMaterial({ color: 0x9fe0b8, transparent: true, opacity: 0.07, depthWrite: false, fog: false }));
+    glass.applyMatrix4(new Matrix4().makeTranslation(0, (height - legs) / 2, 0).premultiply(place));
     root.add(glass);
   }
   const print = (spec: QuadrantSpec | BoardSpec, draw: (pen: CanvasRenderingContext2D, w: number, h: number) => void): void => {

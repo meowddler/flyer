@@ -85,6 +85,17 @@ export function split(source: BufferGeometry, pick: (bounds: Box3, triangle: num
   }) as [BufferGeometry, BufferGeometry];
 }
 
+/** Make whatever has its corners in `box` wider and taller, standing on the box's floor. */
+export function stretch(pieces: readonly Piece[], box: Box3, wide: number, tall: number): void {
+  const corner = new Vector3();
+  for (const { geometry } of pieces) {
+    const position = geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i++) {
+      if (box.containsPoint(corner.fromBufferAttribute(position, i))) position.setXY(i, corner.x * wide, box.min.y + (corner.y - box.min.y) * tall);
+    }
+  }
+}
+
 /** Bounds of the connected piece that each triangle belongs to. Corners in the same place are connected. */
 export function looseParts(source: BufferGeometry): Box3[] {
   const index = source.getIndex()!;

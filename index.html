@@ -13,40 +13,52 @@
       <dl id="controls-list"></dl>
     </aside>
     <main id="menu">
-      <div class="panel">
-        <div id="menu-main">
-          <h1>Flyer</h1>
-          <button id="start" type="button">Fly</button>
-          <button id="change-jet" type="button" class="quiet" hidden>Change jet</button>
-          <fieldset>
-            <legend>Start from</legend>
-            <label><input type="radio" name="start-from" value="runway" /> Runway</label>
-            <label><input type="radio" name="start-from" value="air" /> In the air</label>
-          </fieldset>
-          <fieldset>
-            <legend>Mouse</legend>
-            <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding <span id="steer-key"></span></label>
-            <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
-            <label class="range">
-              <span>Sensitivity <output id="sensitivity-value"></output></span>
-              <input id="sensitivity" type="range" step="0.1" />
-            </label>
-          </fieldset>
-          <button id="open-keys" type="button" class="quiet">Controls</button>
+      <div id="menu-main">
+        <h1 id="menu-title">Flyer</h1>
+        <div id="menu-load">
+          <p id="menu-jet"></p>
+          <progress id="menu-bar" max="1" aria-label="Loading the jet" hidden></progress>
+          <p id="menu-status" role="status"></p>
+          <button id="menu-retry" type="button" class="quiet" hidden>Try again</button>
         </div>
-        <section id="menu-keys" aria-label="Controls" hidden>
-          <h2>Controls</h2>
-          <div id="key-status">
-            <p id="key-message" role="status"></p>
-            <button id="key-swap" type="button" hidden>Swap them</button>
-          </div>
-          <div id="key-list"></div>
-          <div class="row">
-            <button id="reset-keys" type="button" class="quiet">Reset to defaults</button>
-            <button id="close-keys" type="button">Done</button>
-          </div>
-        </section>
+        <button id="start" type="button" class="item">Fly</button>
+        <button id="restart" type="button" class="item" hidden>Restart</button>
+        <div id="start-from" class="choice" role="radiogroup" aria-label="Start from">
+          <label><input type="radio" name="start-from" value="runway" /><span>Runway</span></label>
+          <label><input type="radio" name="start-from" value="air" /><span>In the air</span></label>
+        </div>
+        <div id="day-time" class="choice" role="radiogroup" aria-label="Time of day">
+          <label><input type="radio" name="day-time" value="morning" /><span>Morning</span></label>
+          <label><input type="radio" name="day-time" value="afternoon" /><span>Afternoon</span></label>
+          <label><input type="radio" name="day-time" value="evening" /><span>Evening</span></label>
+        </div>
+        <button id="change-jet" type="button" class="item">Choose jet</button>
+        <button id="open-settings" type="button" class="item">Settings</button>
+        <button id="open-keys" type="button" class="item">Controls</button>
+        <button id="main-menu" type="button" class="item" hidden>Main menu</button>
       </div>
+      <section id="menu-settings" class="panel" aria-labelledby="settings-title" hidden>
+        <h2 id="settings-title">Settings</h2>
+        <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding <span id="steer-key"></span></label>
+        <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
+        <label class="range">
+          <span>Sensitivity <output id="sensitivity-value"></output></span>
+          <input id="sensitivity" type="range" step="0.1" />
+        </label>
+        <div class="row"><button id="close-settings" type="button">Done</button></div>
+      </section>
+      <section id="menu-keys" class="panel" aria-label="Controls" hidden>
+        <h2>Controls</h2>
+        <div id="key-status">
+          <p id="key-message" role="status"></p>
+          <button id="key-swap" type="button" hidden>Swap them</button>
+        </div>
+        <div id="key-list"></div>
+        <div class="row">
+          <button id="reset-keys" type="button" class="quiet">Reset to defaults</button>
+          <button id="close-keys" type="button">Done</button>
+        </div>
+      </section>
     </main>
     <form id="choose" aria-labelledby="choose-title" hidden>
       <header>
@@ -67,6 +79,7 @@
       </section>
       <div id="cards" role="radiogroup" aria-label="Jets"></div>
     </form>
+    <div id="fade"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

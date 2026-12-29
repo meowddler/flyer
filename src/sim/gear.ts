@@ -1,6 +1,6 @@
 import type { AircraftSpec } from './aircraft';
 import { type Airfield, groundHeight, isPaved } from './airfield';
-import { GRAVITY } from './atmosphere';
+import { GRAVITY, indicatedAirspeed } from './atmosphere';
 import type { FlightInputs, FlightState } from './flight';
 import { addScaled, clamp, cross, DEG, dot, length, normalize, rotate, rotateInverse, type Vec3, vec3 } from './math';
 
@@ -14,6 +14,16 @@ export interface WheelState {
 }
 
 export const createWheel = (): WheelState => ({ compression: 0, along: 0, across: 0 });
+
+/** Gear that is already out may go this much past its limit, so that it does not come and go at the limit, m/s. */
+const GEAR_MARGIN = 2.5;
+
+/** Whether the air is too fast for the gear to be out. */
+export function tooFastForGear({ gear, onGround, airspeed, position }: Pick<FlightState, 'gear' | 'onGround' | 'airspeed' | 'position'>, spec: AircraftSpec): boolean {
+  const limit = spec.gear.maxSpeed + (gear > 0 ? GEAR_MARGIN : 0);
+  // Indicated airspeed is never above true airspeed here, so most of the time the first check is enough.
+  return !onGround && airspeed > limit && indicatedAirspeed(airspeed, position.y) > limit;
+}
 
 /** Tyre stretch at which it slides, m. */
 const SLIDE = 0.05;
