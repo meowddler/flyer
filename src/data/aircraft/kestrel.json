@@ -1,0 +1,47 @@
+{
+  "id": "kestrel",
+  "name": "K-1 Kestrel",
+  "model": "placeholder-delta",
+  "mass": 11500,
+  "wingArea": 29,
+  "groundClearance": 1.6,
+  "engine": {
+    "dryThrust": 78000,
+    "afterburnerThrust": 128000,
+    "afterburnerThreshold": 0.9,
+    "spoolTime": 0.9,
+    "altitudeExponent": 0.75
+  },
+  "aero": {
+    "liftCurve": [
+      [-180, 0], [-150, 0.55], [-90, 0], [-45, -0.9], [-30, -0.85], [-18, -1.1],
+      [0, 0.05], [20, 1.42], [24, 1.5], [29, 0.93], [45, 0.83], [90, 0], [150, -0.55], [180, 0]
+    ],
+    "dragCurve": [
+      [-180, 0.1], [-90, 1.5], [-45, 0.8], [-20, 0.09], [-8, 0.022],
+      [0, 0.019], [10, 0.022], [20, 0.07], [24, 0.13], [29, 0.4], [45, 0.8], [90, 1.5], [180, 0.1]
+    ],
+    "inducedDrag": 0.14,
+    "waveDragCurve": [[0, 0], [0.85, 0], [0.95, 0.012], [1.08, 0.028], [1.4, 0.024], [2, 0.018]],
+    "sideForceSlope": 1.1
+  },
+  "stallAngle": 24,
+  "limits": {
+    "maxG": 9,
+    "minG": -3,
+    "maxAlpha": 29,
+    "relaxedAlpha": 19,
+    "minAlpha": -14,
+    "maxSideslip": 9
+  },
+  "handling": {
+    "maxPitchRate": 38,
+    "maxRollRate": 240,
+    "maxYawRate": 25,
+    "pitchResponse": 7,
+    "rollResponse": 8,
+    "yawResponse": 5,
+    "fullAuthoritySpeed": 130
+  },
+  "weapons": []
+}

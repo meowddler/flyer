@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Flyer</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%232f6cae' d='M16 1l3 12 11 9v3l-11-3-1 6 3 2v1H11v-1l3-2-1-6-11 3v-3l11-9z'/></svg>" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <canvas id="hud" aria-hidden="true"></canvas>
+    <main id="menu">
+      <div class="panel">
+        <h1>Flyer</h1>
+        <button id="start" type="button">Fly</button>
+        <fieldset>
+          <legend>Mouse</legend>
+          <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding the left button</label>
+          <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
+          <label class="range">
+            <span>Sensitivity <output id="sensitivity-value"></output></span>
+            <input id="sensitivity" type="range" step="0.1" />
+          </label>
+        </fieldset>
+        <dl>
+          <div><dt><kbd>S</kbd> <kbd>W</kbd></dt><dd>Nose up, nose down</dd></div>
+          <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Roll left, right</dd></div>
+          <div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Rudder left, right</dd></div>
+          <div><dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Throttle up, down (or wheel)</dd></div>
+          <div><dt><kbd>V</kbd></dt><dd>Chase or cockpit view</dd></div>
+          <div><dt><kbd>M</kbd></dt><dd>Mouse steering on, off</dd></div>
+          <div><dt><kbd>C</kbd></dt><dd>Recentre the mouse stick</dd></div>
+          <div><dt><kbd>Backspace</kbd></dt><dd>Start again</dd></div>
+          <div><dt><kbd>P</kbd> <kbd>Esc</kbd></dt><dd>Pause</dd></div>
+          <div><dt><kbd>F3</kbd></dt><dd>Frame rate</dd></div>
+        </dl>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+*.local
+*.log
+.DS_Store
+.vite/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local tooling
+.claude/settings.local.json
+.playwright-mcp/
+test-results/
+
+# Models stay out of the repo until their licence is confirmed
+assets-unlicensed/

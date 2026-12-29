@@ -1,0 +1,7 @@
+{
+  // The simulation must run on a Node server later, so it is also compiled
+  // with no DOM and no ambient types: touching a browser API fails the build.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": [] },
+  "include": ["src/sim"]
+}

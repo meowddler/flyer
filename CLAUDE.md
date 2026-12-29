@@ -1,0 +1,48 @@
+# Flyer
+
+Browser 3D jet dogfighting game. Three.js, TypeScript, Vite.
+
+## Priorities
+Flight feel > combat > visuals. Target 60 FPS on a 6 GB GPU with low memory use.
+Feel is believable but forgiving, not a strict simulator.
+
+## Architecture rules
+- `src/sim` is a fixed-timestep simulation (120 Hz), separate from rendering and input. It must run on Node:
+  no Three.js, no browser APIs, no imports from outside `src/sim`. A test and `tsconfig.sim.json` enforce this.
+- The simulation must stay deterministic: no `Math.random`, `Date` or frame time inside it.
+- Aircraft are JSON files in `src/data/aircraft`. A new plane needs no new flight code.
+- Quaternions for orientation. Axes: +X right, +Y up, -Z forward. SI units; degrees only in data files and the HUD.
+- Humans and AI both fly through `FlightInputs`.
+- `src/render`, `src/input` and `src/hud` read simulation state and never change it.
+- Renderer: `WebGLRenderer` with reversed depth.
+
+## Working rules
+- Build layers strictly in order. Plan first; no code before the plan is approved.
+- After each layer: run it, unit-test the logic, check it in the browser with Playwright, give the user the controls
+  and how to run it, then STOP.
+- When the user approves a layer, commit and push to https://github.com/meowddler/flyer.git (branch `main`).
+- Use context7 for current library documentation.
+- Placeholder models until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
+- Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
+
+## Layers
+1. Flight: one jet, HUD, chase and cockpit cameras, flat terrain. **Done, approved 2026-12-29.**
+2. Airbase: runway, take-off, landing. Defence starts on the runway, attack in the air. **Next. Not started: plan it and wait for approval.**
+3. Combat: guns with bullet drop, guided missiles with limited energy, flares, AI. Configurable missile count.
+4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
+   16 s confused. Casual: shorter. A strain key delays it.
+5. Missions: dogfight and airbase defence.
+6. Variety: at least 6 visibly different fictional jets that handle differently.
+7. Multiplayer: 1v1 and 2v2 over WebSockets, authoritative Node server, room codes, prediction, interpolation.
+8. Visuals: atmospheric scattering, image-based lighting, PBR, bloom, afterburner, shock diamonds, wingtip
+   vortices, vapour cones.
+
+## Controls decided so far
+Keyboard plus mouse as a joystick (on/off key, sensitivity, invert Y, recentre key). The mouse steers only while the
+left button is held: each press starts from centre and release centres it. Any steering key (pitch, roll, rudder)
+centres the mouse stick at once and holds it there; throttle keys do not. Gamepad later. Space is kept
+free for guns. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys).
+
+## Notes
+- The Playwright plugin needs Google Chrome. Without it, use `playwright-core` with `channel: 'msedge'`.
+- In dev builds `window.flyer` exposes the simulation, renderer, camera rig, input and settings for tests.
