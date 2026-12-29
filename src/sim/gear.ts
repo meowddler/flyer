@@ -1,5 +1,5 @@
 import type { AircraftSpec } from './aircraft';
-import { type Airfield, groundHeight, isPaved } from './airfield';
+import { type Airfield, groundHeight, isPaved, inBuilding } from './airfield';
 import { GRAVITY, indicatedAirspeed } from './atmosphere';
 import type { FlightInputs, FlightState } from './flight';
 import { addScaled, clamp, cross, DEG, dot, length, normalize, rotate, rotateInverse, type Vec3, vec3 } from './math';
@@ -143,4 +143,19 @@ export function groundStrike(state: FlightState, spec: AircraftSpec): string | n
     if (state.position.y + rotate(arm, state.orientation, arm).y <= 0) return name;
   }
   return null;
+}
+
+/** The highest any building reaches, with room for the jet's own size, m. */
+const CLEAR_HEIGHT = 60;
+
+/** Whether any solid part of the airframe, or its middle, is inside a building. */
+export function buildingStrike(state: FlightState, spec: AircraftSpec, field: Airfield | null): string | null {
+  const { position: p, orientation } = state;
+  if (!field || p.y > CLEAR_HEIGHT) return null;
+  const struck = inBuilding(field, p.x, p.y, p.z) || spec.hardPoints.some(({ position }) => {
+    [arm.x, arm.y, arm.z] = position;
+    rotate(arm, orientation, arm);
+    return inBuilding(field, p.x + arm.x, p.y + arm.y, p.z + arm.z);
+  });
+  return struck ? 'HIT A BUILDING' : null;
 }

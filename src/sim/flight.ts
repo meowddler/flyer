@@ -1,7 +1,7 @@
 import type { AircraftSpec, ThrustTable } from './aircraft';
 import type { Airfield } from './airfield';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY, speedOfSound } from './atmosphere';
-import { createWheel, groundStrike, parkedHeight, tooFastForGear, wheelForces, type WheelState } from './gear';
+import { buildingStrike, createWheel, groundStrike, parkedHeight, tooFastForGear, wheelForces, type WheelState } from './gear';
 import {
   addScaled, clamp, copyVec, cross, type Curve, DEG, dot, integrateBodyRates, length, lerp, normalize,
   type Quat, quat, rotate, rotateInverse, sampleCurve, setFromHeadingPitchRoll, type Vec3, vec3,
@@ -391,7 +391,7 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const threshold = spec.engine.afterburnerThreshold;
   state.afterburner = clamp((state.power - threshold) / (1 - threshold), 0, 1);
 
-  const strike = touching && sinkRate > spec.gear.maxSinkRate ? 'LANDED TOO HARD' : groundStrike(state, spec);
+  const strike = touching && sinkRate > spec.gear.maxSinkRate ? 'LANDED TOO HARD' : groundStrike(state, spec) ?? buildingStrike(state, spec, field);
   if (strike) {
     // Never sink out of sight at high speed.
     position.y = Math.max(position.y, 0.9);

@@ -15,7 +15,7 @@ export interface Airfield {
   runway: Area;
   /** Taxiways and aprons. */
   paved: readonly Area[];
-  /** Scenery only: nothing collides with it yet. */
+  /** Solid: flying into one is a crash. */
   buildings: readonly { x: number; z: number; width: number; depth: number; height: number; kind: 'hangar' | 'tower' }[];
   starts: { runway: Spawn; air: Spawn };
 }
@@ -24,6 +24,16 @@ export const inside = (a: Area, x: number, z: number): boolean => x >= a.minX &&
 
 export const isPaved = (field: Airfield | null, x: number, z: number): boolean =>
   field !== null && (inside(field.runway, x, z) || field.paved.some((a) => inside(a, x, z)));
+
+/** The control room on a tower stands out above its walls by this much, m. `airbase.ts` draws it so. */
+const TOWER_TOP = 5.6;
+
+/** Whether a point is inside a building. */
+export const inBuilding = (field: Airfield | null, x: number, y: number, z: number): boolean =>
+  field !== null && field.buildings.some((b) => {
+    const [across, along] = b.kind === 'tower' && y < b.height ? [b.width * 0.3, b.depth * 0.3] : [b.width / 2, b.depth / 2];
+    return y < b.height + (b.kind === 'tower' ? TOWER_TOP : 0) && Math.abs(x - b.x) < across && Math.abs(z - b.z) < along;
+  });
 
 /** Height of the ground under a wheel, m. Grass is bumpy. */
 export const groundHeight = (paved: boolean, x: number, z: number): number =>

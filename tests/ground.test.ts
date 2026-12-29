@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HOME_BASE } from '../src/data/airfields';
-import { inside, isPaved } from '../src/sim/airfield';
+import { inBuilding, inside, isPaved } from '../src/sim/airfield';
 import { createFlightState, type FlightInputs, groundEffect, type Spawn } from '../src/sim/flight';
 import { parkedHeight, steerAngle } from '../src/sim/gear';
 import { DEG, rotate, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
@@ -313,5 +313,26 @@ describe('a whole flight', () => {
     expect(f.touchdown!.airspeed * KNOTS).toBeGreaterThan(135);
     expect(f.touchdown!.airspeed * KNOTS).toBeLessThan(165);
     expect(JSON.stringify(circuit().sim.flight)).toBe(JSON.stringify(f));
+  });
+});
+
+describe('the buildings', () => {
+  const level = (x: number, y: number, z: number): Simulation =>
+    new Simulation(spec, { position: vec3(x, y, z), heading: Math.PI / 2, airspeed: 200, throttle: 0.8 }, HOME_BASE);
+
+  it('are solid, from the hangars to the top of the tower', () => {
+    for (const { x, z, height, kind } of HOME_BASE.buildings) {
+      const sim = run(level(x - 150, height * 0.6, z), 2, idle({ gear: false, throttle: 0.8 }));
+      expect(sim.flight.crashReason).toBe('HIT A BUILDING');
+      expect(Math.abs(sim.flight.position.x - x)).toBeLessThan(45);
+      expect(run(level(x - 150, height + 20, z), 1, idle({ gear: false, throttle: 0.8 })).flight.crashed, kind).toBe(false);
+    }
+  });
+
+  it('leave the runway, the taxiways and the gaps between hangars free', () => {
+    for (const { minX, maxX, minZ, maxZ } of [HOME_BASE.runway, ...HOME_BASE.paved]) {
+      for (const x of [minX, maxX]) for (const z of [minZ, maxZ]) expect(inBuilding(HOME_BASE, x, 2, z)).toBe(false);
+    }
+    expect(run(level(215, 8, -1325), 1.4, idle({ gear: false, throttle: 0.8 })).flight.crashReason).not.toBe('HIT A BUILDING');
   });
 });
