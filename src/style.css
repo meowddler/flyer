@@ -224,7 +224,7 @@ kbd {
   background: #2a3b46;
 }
 
-/* The choosing page: the jet turns in #stage, seen through the page. */
+/* The choosing page: the jet stands on the airbase in #stage, seen through the page. */
 #choose {
   position: fixed;
   inset: 0;
@@ -232,7 +232,18 @@ kbd {
   grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 320px;
   gap: 16px 24px;
   padding: 24px clamp(16px, 3vw, 48px);
+  background: linear-gradient(rgb(8 14 20 / 60%), transparent 130px);
+  cursor: grab;
+  touch-action: none;
 }
+
+#choose.dragging { cursor: grabbing; }
+
+#stage { display: grid; place-items: end center; pointer-events: none; }
+
+#stage p { margin: 0; padding: 4px 12px; border-radius: 6px; font-size: 14px; background: rgb(12 22 29 / 70%); }
+
+#choose :is(section, #cards) { cursor: auto; touch-action: auto; }
 
 #choose header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
 

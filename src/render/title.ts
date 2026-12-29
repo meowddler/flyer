@@ -24,15 +24,18 @@ export const ease = (t: number): number => {
 
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 
+/** Soft shade for the ground under a jet, with its nose towards -Z. `behind` lets things standing on the ground hide it. */
+export const groundShade = (behind: boolean) => new Mesh(new PlaneGeometry(13, 21).rotateX(-Math.PI / 2), new ShaderMaterial({
+  transparent: true, depthTest: behind, depthWrite: false, uniforms: { uDark: { value: 0 } },
+  vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uDark * (1.0 - smoothstep(0.1, 1.0, length(vAt)))); }',
+}));
+
 /** The first screen's view of the parked jet, and the move from there to the flight's own camera. */
 export class TitleView {
   readonly camera = new PerspectiveCamera(FOV, 1, 0.3, 300_000);
   /** Soft shade on the ground under the jet. */
-  readonly shade = new Mesh(new PlaneGeometry(13, 21).rotateX(-Math.PI / 2), new ShaderMaterial({
-    transparent: true, depthTest: false, depthWrite: false, uniforms: { uDark: { value: 0 } },
-    vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uDark * (1.0 - smoothstep(0.1, 1.0, length(vAt)))); }',
-  }));
+  readonly shade = groundShade(false);
   private time = 0;
   private readonly look = new Quaternion();
   private readonly matrix = new Matrix4();

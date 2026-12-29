@@ -17,7 +17,7 @@ export class Chooser {
 
   constructor(
     private readonly jets: readonly { spec: AircraftSpec; card: JetCard }[],
-    private readonly on: { pick: (id: string) => void; fly: () => void; back: () => void },
+    private readonly on: { pick: (id: string) => void; fly: () => void; back: () => void; drag: (across: number, down: number) => void; scroll: (direction: number) => void },
   ) {
     for (const { spec, card } of jets) {
       const label = document.createElement('label');
@@ -42,6 +42,32 @@ export class Chooser {
     });
     this.retry.addEventListener('click', () => this.on.pick(this.picked));
     element('choose-back').addEventListener('click', () => this.on.back());
+    // Anywhere but on the panels, the page is a window onto the jet.
+    const onPanel = (e: Event): boolean => (e.target as HTMLElement).closest('section, #cards, button') !== null;
+    let hand: { id: number; x: number; y: number } | null = null;
+    this.root.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || hand || onPanel(e)) return;
+      // Keeps the chosen card focused, so the arrow keys go on working, and selects no text.
+      e.preventDefault();
+      hand = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      this.root.setPointerCapture(e.pointerId);
+      this.root.classList.add('dragging');
+    });
+    this.root.addEventListener('mousedown', (e) => { if (!onPanel(e)) e.preventDefault(); });
+    this.root.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== hand?.id) return;
+      this.on.drag(e.clientX - hand.x, e.clientY - hand.y);
+      [hand.x, hand.y] = [e.clientX, e.clientY];
+    });
+    this.root.addEventListener('lostpointercapture', () => {
+      hand = null;
+      this.root.classList.remove('dragging');
+    });
+    this.root.addEventListener('wheel', (e) => {
+      if (onPanel(e)) return;
+      e.preventDefault();
+      if (e.deltaY) this.on.scroll(e.deltaY);
+    }, { passive: false });
   }
 
   get open(): boolean {

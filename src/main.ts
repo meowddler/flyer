@@ -14,7 +14,7 @@ import { type Command, InputController } from './input/controller';
 import { loadSettings, saveSettings } from './input/settings';
 import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
-import { Hangar } from './render/hangar';
+import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
 import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
@@ -32,7 +32,7 @@ const SEAT_NEAR = 0.03;
 /** The pilot looks this far below the nose, so that the instruments are in sight, rad. */
 const HEAD_BOW = 0.15;
 
-/** Standing on its wheels, as in the hangar. */
+/** Standing on its wheels, as on the apron. */
 const PARKED: JetPose = {
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0,
 };
@@ -54,7 +54,7 @@ function startGame(): void {
   renderer.info.autoReset = false;
   const scene = new Scene();
   const environment = new Environment(scene, HOME_BASE);
-  const hangar = new Hangar();
+  const apron = new Apron(scene);
   const title = new TitleView();
   /** From the seat, the jet is drawn over the world in a pass of its own, so that things near the eye are not cut off. */
   const seatScene = new Scene();
@@ -112,16 +112,16 @@ function startGame(): void {
   };
 
   interface Jet { spec: AircraftSpec; model: JetModel; whole: boolean }
-  /** The jet in the flight, and the one in the hangar. They can be the same one. */
+  /** The jet in the flight, and the one on the apron. They can be the same one. */
   let flown: Jet | null = null;
   let shown: Jet | null = null;
   /** Counts choices, so that a slow load can tell it is no longer wanted. */
   let choices = 0;
-  /** The jet picked for the hangar, loaded or still loading. */
+  /** The jet picked for the apron, loaded or still loading. */
   let wanted: AircraftSpec | null = null;
   let flyWhenLoaded = false;
   const putAway = (): void => {
-    hangar.show(null);
+    apron.show(null);
     if (shown && shown !== flown) {
       shown.model.root.removeFromParent();
       disposeJet(shown.model);
@@ -146,7 +146,7 @@ function startGame(): void {
   const spot = { position: new Vector3(0, 2, HOME_BASE.starts.runway.position.z), orientation: new Quaternion() };
   const park = (): void => {
     if (!shown) return;
-    hangar.show(null);
+    apron.show(null);
     const { flight } = new Simulation(shown.spec, HOME_BASE.starts.runway, HOME_BASE);
     spot.position.copy(flight.position);
     spot.orientation.copy(flight.orientation);
@@ -161,7 +161,7 @@ function startGame(): void {
     shown = next;
     next.model.update(PARKED);
     takeSeat(next.model.cockpit, false);
-    if (chooser.open) hangar.show(next.model.root, parkedHeight(next.spec));
+    if (chooser.open) apron.show(next.model.root, parkedHeight(next.spec));
     else park();
     if (next.whole) {
       chooser.ready();
@@ -191,8 +191,8 @@ function startGame(): void {
     let whole = true;
     try {
       model = await loadJetModel(next.model, wheels, (done) => { if (choice === choices) loading(done); });
-      // Ready its shaders first, so that neither the hangar nor the take-off stutters.
-      if (choice === choices) await renderer.compileAsync(model.root, hangar.camera, hangar.scene);
+      // Ready its shaders first, so that neither the apron nor the take-off stutters.
+      if (choice === choices) await renderer.compileAsync(model.root, apron.camera, scene);
       if (choice === choices) await prepare(model.cockpit);
     } catch (error) {
       console.warn(`Could not load the model of the ${next.name}.`, error);
@@ -209,6 +209,8 @@ function startGame(): void {
   };
   const choose = (): void => {
     menu.hide();
+    title.shade.removeFromParent();
+    flown?.model.root.removeFromParent();
     chooser.show((wanted ?? spec).id);
     if (!wanted) void pick(spec.id);
     else if (shown) present(shown);
@@ -226,7 +228,7 @@ function startGame(): void {
   };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet): void => {
-    hangar.show(null);
+    apron.show(null);
     shown = wanted = null;
     chooser.hide();
     menu.hide();
@@ -259,7 +261,7 @@ function startGame(): void {
     if (next === flown) {
       launch(next);
       resume();
-    } else if (!flown && settings.start === 'runway' && rig.mode === 'chase' && !stillness.matches) {
+    } else if (!flown && !chooser.open && settings.start === 'runway' && rig.mode === 'chase' && !stillness.matches) {
       park();
       launch(next);
       opening = 0;
@@ -359,7 +361,9 @@ function startGame(): void {
     },
   });
   const chooser = new Chooser(
-    CARDS.map((card) => ({ card, spec: jetBy(card.id) })), { pick: (id) => void pick(id), fly, back },
+    CARDS.map((card) => ({ card, spec: jetBy(card.id) })), {
+      pick: (id) => void pick(id), fly, back, drag: (across, down) => apron.drag(across, down), scroll: (direction) => apron.scroll(direction),
+    },
   );
   const keySettings = new KeySettings(settings, () => {
     showKeys();
@@ -407,9 +411,10 @@ function startGame(): void {
     }
     const { innerWidth: width, innerHeight: height } = window;
     if (chooser.open) {
-      hangar.update(Math.min(elapsed, 0.1), chooser.stage.getBoundingClientRect(), width, height);
+      apron.update(chooser.stage.getBoundingClientRect(), width, height);
+      environment.update(apron.camera.position);
       renderer.info.reset();
-      renderer.render(hangar.scene, hangar.camera);
+      renderer.render(scene, apron.camera);
       return;
     }
     if (opening !== null) {
@@ -517,7 +522,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, apron, renderer, rig, input, settings, scene },
     });
   }
 }

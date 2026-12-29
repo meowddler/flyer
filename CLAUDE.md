@@ -36,7 +36,8 @@ Feel is believable but forgiving, not a strict simulator.
   never shown there. From the seat, a full HUD with both warnings, drawn on the jet's own glass (`pane` in
   `panels.ts`), at true angles. Not a full simulator. Nothing may stand before the glass (a test checks every jet): `raiseArch` in
   `cockpits.ts` lifts the canopy's front arch in the pilot's view only.
-- The choosing page is `src/hud/chooser.ts` over the 3D view in `src/render/hangar.ts`. A new jet also needs a card in
+- The choosing page is `src/hud/chooser.ts` over the airbase itself: `src/render/apron.ts` stands the jet before the hangars, and
+  the player drags with the left button to look round it, by the user's choice; nothing turns by itself. Starts from there fade. A new jet also needs a card in
   `src/data/aircraft/cards.ts` (a test checks its figures) and a picture in `public/jets`. Only the chosen jet is loaded.
 - Cockpits: `src/render/cockpits.ts`. A jet's `cockpit` gives the eye point and what to draw from the seat, in a second pass
   (`seatScene` in `src/main.ts`). The F/A-18E's is our own, built from simple shapes in `src/render/hornet-cockpit.ts` and shown only
