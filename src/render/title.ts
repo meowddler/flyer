@@ -11,6 +11,8 @@ const BEARING = -0.55;
 const DRIFT = 0.32;
 const DRIFT_RATE = 0.09;
 const HEIGHT = 2.6;
+/** In the air, how far above the jet. */
+const HEIGHT_ALOFT = 2.2;
 const UP = new Vector3(0, 1, 0);
 
 /** The free part of the window, in pixels. */
@@ -31,7 +33,7 @@ export const groundShade = (behind: boolean) => new Mesh(new PlaneGeometry(13, 2
   fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uDark * (1.0 - smoothstep(0.1, 1.0, length(vAt)))); }',
 }));
 
-/** The first screen's view of the parked jet, and the move from there to the flight's own camera. */
+/** The first screen's view of the jet, parked or flying, and the move from there to the flight's own camera. */
 export class TitleView {
   readonly camera = new PerspectiveCamera(FOV, 1, 0.3, 300_000);
   /** Soft shade on the ground under the jet. */
@@ -40,11 +42,12 @@ export class TitleView {
   private readonly look = new Quaternion();
   private readonly matrix = new Matrix4();
 
-  /** `swing` runs from 0, on the title, to 1, exactly where `end` is. The jet stands at `jet` with its nose towards -Z. */
-  update(dt: number, jet: Vector3, end: PerspectiveCamera, swing: number, stage: Stage, width: number, height: number): void {
+  /** `swing` runs from 0, on the title, to 1, exactly where `end` is. The jet is at `jet`, its nose towards `heading`, clockwise from -Z, rad. */
+  update(dt: number, jet: Vector3, end: PerspectiveCamera, swing: number, stage: Stage, width: number, height: number, heading = 0, aloft = false): void {
     this.time += dt;
     const { camera, shade } = this;
     const k = ease(swing);
+    shade.visible = !aloft;
     shade.position.set(jet.x, 0.02, jet.z);
     shade.material.uniforms['uDark']!.value = 0.85 * (1 - k);
     const across = (REACH * height) / Math.max(stage.width, 1);
@@ -53,10 +56,11 @@ export class TitleView {
     const bearing = BEARING + DRIFT * Math.sin(this.time * DRIFT_RATE);
     // Round the jet rather than straight there, which would go through it.
     const gap = end.position.clone().sub(jet);
-    const behind = -Math.abs(Math.atan2(gap.x, -gap.z));
-    const angle = mix(bearing, behind, k);
+    const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
+    const behind = -Math.abs(Math.atan2(gap.x * cos + gap.z * sin, gap.x * sin - gap.z * cos));
+    const angle = heading + mix(bearing, behind, k);
     const radius = mix(far, Math.hypot(gap.x, gap.z), k);
-    camera.position.set(jet.x + Math.sin(angle) * radius, mix(HEIGHT, end.position.y, k), jet.z - Math.cos(angle) * radius);
+    camera.position.set(jet.x + Math.sin(angle) * radius, mix(aloft ? jet.y + HEIGHT_ALOFT : HEIGHT, end.position.y, k), jet.z - Math.cos(angle) * radius);
     this.look.setFromRotationMatrix(this.matrix.lookAt(camera.position, jet, UP));
     camera.quaternion.copy(this.look).slerp(end.quaternion, k * k);
     camera.fov = mix(FOV, end.fov, k);

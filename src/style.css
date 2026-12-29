@@ -140,6 +140,11 @@ h1, h2, .item, #menu-jet, .choice { font-family: Bahnschrift, 'DIN Alternate', '
 }
 
 /* Covers a jump from one place to another. */
+/* The main screen's picture changes place behind the menu. */
+#view { transition: opacity 180ms linear; }
+
+#view.away { opacity: 0; }
+
 #fade { position: fixed; inset: 0; background: #05080d; opacity: 0; pointer-events: none; transition: opacity 220ms linear; }
 
 #fade.dark { opacity: 1; }

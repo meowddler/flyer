@@ -28,8 +28,8 @@ Feel is believable but forgiving, not a strict simulator.
   `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`. All models are credited in `CREDITS.md`,
   not in the menu, by the user's choice.
 - The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`). Behind them the chosen jet stands on
-  the runway: `src/render/title.ts` holds the drifting camera and its swing into the flight. Better transitions, also into a start in the air,
-  are for later, by the user's choice. Title font: Windows' own Bahnschrift, nothing downloaded. Add Missions and Multiplayer only when they work.
+  the runway or, for a start in the air, circles the airbase (`src/render/patrol.ts`): `src/render/title.ts` holds the drifting camera and its swing into
+  the flight, which starts exactly where the jet is by then. The enemy's jet loads behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded. Add Missions and Multiplayer only when they work.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
   Ace Combat; short words appear only while something is out or changing. STALL flashes in the middle, above the jet; HIGH AOA is

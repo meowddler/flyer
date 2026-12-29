@@ -1,7 +1,11 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { AIRCRAFT } from '../src/data/aircraft';
+import { HOME_BASE } from '../src/data/airfields';
 import { onEscape, type Place, stepTo } from '../src/hud/pages';
+import { Simulation } from '../src/sim/simulation';
 import { CameraRig, PLAIN_VIEW } from '../src/render/cameras';
+import { Patrol, PATROL_RADIUS } from '../src/render/patrol';
 import { TitleView } from '../src/render/title';
 
 const JET = new Vector3(0, 1.9, -60);
@@ -55,6 +59,54 @@ describe('main screen camera', () => {
           expect(across).toBeGreaterThan(stage.x - 10);
           expect(across).toBeLessThan(stage.x + stage.width + 10);
         }
+      }
+    }
+  });
+});
+
+describe('main screen in the air', () => {
+  const middle = { x: 0, z: -1524 };
+  const { air } = HOME_BASE.starts;
+
+  it('flies round the airbase at its own speed, however long the player waits', () => {
+    const patrol = new Patrol(middle, 1500, air.airspeed);
+    const last = patrol.position.clone();
+    for (let t = 0; t < 1200; t += 0.05) {
+      patrol.step(0.05, 0);
+      expect(patrol.position.distanceTo(last) / 0.05).toBeCloseTo(air.airspeed, 1);
+      expect(Math.hypot(patrol.position.x - middle.x, patrol.position.z - middle.z)).toBeCloseTo(PATROL_RADIUS, 3);
+      last.copy(patrol.position);
+    }
+  });
+
+  it('swings in without cutting through the jet, and the flight goes on from exactly there', () => {
+    for (const spec of AIRCRAFT) {
+      for (const waited of [0, 40, 130, 210]) {
+        const [patrol, title, rig] = [new Patrol(middle, 1500, air.airspeed), new TitleView(), new CameraRig()];
+        rig.camera.aspect = WIDTH / HEIGHT;
+        patrol.alpha = new Simulation(spec, air, HOME_BASE).flight.alpha;
+        patrol.step(waited, 0);
+        const behind = (at: { position: Vector3; orientation: Quaternion; airspeed: number; alpha: number }): void => {
+          rig.snap(at.orientation);
+          rig.update({ position: at.position, orientation: at.orientation, airspeed: at.airspeed, alpha: at.alpha, velocity: { x: 0, y: 0, z: 0 }, gear: 0, buffet: 0 }, PLAIN_VIEW, 0);
+        };
+        let last: Vector3 | null = null;
+        for (let i = 0; i <= 100; i++) {
+          if (i) patrol.step(0.015, i / 100);
+          behind(patrol);
+          title.update(0, patrol.position, rig.camera, i / 100, STAGE, WIDTH, HEIGHT, patrol.heading, true);
+          const from = title.camera.position.clone().sub(patrol.position);
+          expect(from.length()).toBeGreaterThan(14);
+          if (last) expect(from.distanceTo(last)).toBeLessThan(3);
+          last = from;
+        }
+        const { flight } = new Simulation(spec, { ...air, position: { ...patrol.position }, heading: patrol.heading }, HOME_BASE);
+        const facing = new Quaternion().copy(flight.orientation);
+        expect(patrol.orientation.angleTo(facing)).toBeLessThan(1e-6);
+        behind({ position: new Vector3().copy(flight.position), orientation: facing, airspeed: flight.airspeed, alpha: flight.alpha });
+        expect(title.camera.position.distanceTo(rig.camera.position)).toBeLessThan(1e-4);
+        expect(title.camera.quaternion.angleTo(rig.camera.quaternion)).toBeLessThan(1e-6);
+        expect(title.camera.fov).toBeCloseTo(rig.camera.fov, 6);
       }
     }
   });

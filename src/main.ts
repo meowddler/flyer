@@ -1,5 +1,5 @@
 import './style.css';
-import { Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
+import { type Object3D, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 import { AIRCRAFT } from './data/aircraft';
 import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
@@ -17,6 +17,7 @@ import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
+import { Patrol } from './render/patrol';
 import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
 import { indicatedAirspeed } from './sim/atmosphere';
@@ -147,41 +148,70 @@ function startGame(): void {
     }
     shown = null;
   };
+  /** Draw all of it once, so that it is on the graphics card. The next frame covers it before it can be seen. */
+  const drawOnce = (thing: Object3D): void => {
+    const cull = (on: boolean): void => thing.traverse((object) => { object.frustumCulled = on; });
+    cull(false);
+    seatScene.add(thing);
+    renderer.render(seatScene, rig.camera);
+    thing.removeFromParent();
+    cull(true);
+  };
   /** Send a cockpit to the graphics card early, so that the first look inside does not stutter. */
   const prepare = async ({ view, inside, raised, instruments }: Cockpit): Promise<void> => {
     for (const own of [inside, raised]) if (own) own.visible = true;
     instruments?.draw(readInstruments(simulation.flight, { throttle: 0, maxG: spec.limits.maxG, parkedHeight: standing, contacts }), 0);
     await renderer.compileAsync(view, rig.camera, seatScene);
-    // Draw all of it once. The next frame covers it before it can be seen.
-    const cull = (on: boolean): void => view.traverse((object) => { object.frustumCulled = on; });
-    cull(false);
-    seatScene.add(view);
-    renderer.render(seatScene, rig.camera);
-    view.removeFromParent();
-    cull(true);
+    drawOnce(view);
     for (const own of [inside, raised]) if (own) own.visible = false;
   };
-  /** The jet on the main screen stands exactly where a flight from the runway starts, so the camera can go straight on into it. */
-  const spot = { position: new Vector3(0, 2, HOME_BASE.starts.runway.position.z), orientation: new Quaternion() };
-  const park = (): void => {
+  /**
+   * The jet on the main screen stands exactly where a flight from the runway starts, so the camera can go straight on into it.
+   * For a start in the air it flies its patrol, and the flight starts wherever that has taken it.
+   */
+  const ramp = { position: new Vector3(0, 2, HOME_BASE.starts.runway.position.z), orientation: new Quaternion() };
+  const patrol = new Patrol(landmark, HOME_BASE.starts.air.position.y, HOME_BASE.starts.air.airspeed);
+  let aloft = settings.start === 'air';
+  const setScene = (): void => {
+    aloft = settings.start === 'air';
     if (!shown) return;
     apron.show(null);
-    const { flight } = new Simulation(shown.spec, HOME_BASE.starts.runway, HOME_BASE);
-    spot.position.copy(flight.position);
-    spot.orientation.copy(flight.orientation);
+    const { flight, spawn } = new Simulation(shown.spec, HOME_BASE.starts[settings.start], HOME_BASE);
+    if (aloft) {
+      patrol.alpha = flight.alpha;
+      patrol.step(0, 0);
+    } else {
+      ramp.position.copy(flight.position);
+      ramp.orientation.copy(flight.orientation);
+    }
     const { root } = shown.model;
-    root.position.copy(spot.position);
-    root.quaternion.copy(spot.orientation);
     const [nose, left, right] = flight.wheels;
-    shown.model.update({ ...PARKED, flaps: flight.flaps, compression: [nose!.compression, left!.compression, right!.compression] });
+    shown.model.update({
+      ...PARKED, throttle: spawn.throttle, gear: flight.gear, flaps: flight.flaps, compression: [nose!.compression, left!.compression, right!.compression],
+    });
+    const { position: at, orientation: facing } = aloft ? patrol : ramp;
+    root.position.copy(at);
+    root.quaternion.copy(facing);
     scene.add(root, title.shade);
+  };
+  /** From the runway to the air and back on the main screen: only the picture dims, and the menu stays in use. */
+  const moveScene = (): void => {
+    if (flown || chooser.open || aloft === (settings.start === 'air')) return;
+    view.classList.add('away');
+    setTimeout(() => {
+      if (!flown && !chooser.open) setScene();
+      view.classList.remove('away');
+    }, 200);
   };
   const present = (next: Jet): void => {
     shown = next;
     next.model.update(PARKED);
     takeSeat(next.model.cockpit, false);
     if (chooser.open) apron.show(next.model.root, parkedHeight(next.spec));
-    else park();
+    else {
+      setScene();
+      void readyRival(next.spec);
+    }
     if (next.whole) {
       chooser.ready();
       menu.ready(next.spec.name);
@@ -250,31 +280,48 @@ function startGame(): void {
     effects.clear();
     rival?.model.root.removeFromParent();
   };
-  /** Bring in the enemy, loaded behind the flight so that the player never waits for it. */
-  const meetRival = async (): Promise<void> => {
-    const own = simulation;
-    const next = jetBy(OPPONENTS.find((id) => id !== spec.id)!);
-    if (rival?.spec !== next) {
-      if (rival) disposeJet(rival.model);
-      rival = null;
+  let rivalLoad: { spec: AircraftSpec; done: Promise<void> } | null = null;
+  /** Have the enemy's jet ready for a flight in `own`. This begins on the main screen, so that neither the way into the flight nor its start stutters. */
+  const readyRival = (own: AircraftSpec): Promise<void> => {
+    const next = jetBy(OPPONENTS.find((id) => id !== own.id)!);
+    if (rival?.spec === next) {
+      rivalLoad = null;
+      return Promise.resolve();
+    }
+    if (rivalLoad?.spec === next) return rivalLoad.done;
+    if (rival) disposeJet(rival.model);
+    rival = null;
+    const load = async (): Promise<void> => {
       const wheels = next.gear.wheels.map((w) => w.position);
       let model: JetModel;
       try {
         model = await loadJetModel(next.model, wheels, next.hudGlass, () => undefined);
         takeSeat(model.cockpit, false);
         await renderer.compileAsync(model.root, rig.camera, scene);
+        if (rivalLoad === mine) drawOnce(model.root);
       } catch (error) {
         console.warn(`Could not load the enemy's jet.`, error);
         model = buildDelta(wheels);
       }
-      // The player has chosen another jet meanwhile, or gone back to the main screen, or another load was faster.
-      if (simulation !== own || !flown || rival) {
+      // The player has chosen another jet meanwhile, which meets another enemy.
+      if (rivalLoad !== mine) {
         disposeJet(model);
         return;
       }
+      rivalLoad = null;
       rival = { spec: next, model };
-    }
-    combat = new Combat(simulation, next, settings.enemy);
+    };
+    const mine: { spec: AircraftSpec; done: Promise<void> } = { spec: next, done: Promise.resolve() };
+    rivalLoad = mine;
+    return mine.done = load();
+  };
+  /** Bring in the enemy. The player never waits for it. */
+  const meetRival = async (): Promise<void> => {
+    const own = simulation;
+    await readyRival(spec);
+    // The player has gone back to the main screen meanwhile, or flies another jet.
+    if (simulation !== own || !flown || !rival || rival.spec === spec) return;
+    combat = new Combat(simulation, rival.spec, settings.enemy);
   };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet): void => {
@@ -313,8 +360,9 @@ function startGame(): void {
     if (next === flown) {
       launch(next);
       resume();
-    } else if (!flown && !chooser.open && settings.start === 'runway' && rig.mode === 'chase' && !stillness.matches) {
-      park();
+    } else if (!flown && !chooser.open && rig.mode === 'chase' && !stillness.matches) {
+      setScene();
+      sound.wake();
       launch(next);
       opening = 0;
       document.body.classList.add('opening');
@@ -329,6 +377,11 @@ function startGame(): void {
   const endOpening = (): void => {
     opening = null;
     document.body.classList.remove('opening');
+    if (aloft) {
+      const { x, y, z } = patrol.position;
+      simulation.spawn = { ...HOME_BASE.starts.air, position: { x, y, z }, heading: patrol.heading };
+      simulation.respawn();
+    }
     resume();
   };
   const skip = (e: Event): void => {
@@ -419,6 +472,7 @@ function startGame(): void {
     leave,
     retry: () => void pick((wanted ?? spec).id),
     change: () => {
+      moveScene();
       setTime();
       setVolume();
       combat?.setLevel(settings.enemy);
@@ -507,15 +561,25 @@ function startGame(): void {
     }
     if (opening !== null) {
       opening += Math.min(elapsed, 0.1) / SWING_TIME;
+      if (aloft) patrol.step(Math.min(elapsed, 0.1), opening);
       if (opening >= 1) endOpening();
     }
     if (!flown || opening !== null) {
       const swing = opening ?? 0;
-      rig.snap(spot.orientation);
-      rig.update({ ...spot, velocity: { x: 0, y: 0, z: 0 }, airspeed: 0, alpha: 0, gear: 1, buffet: 0 }, PLAIN_VIEW, 0);
+      const still = stillness.matches ? 0 : Math.min(elapsed, 0.1);
+      if (aloft && opening === null) patrol.step(still, 0);
+      const { position: at, orientation: facing } = aloft ? patrol : ramp;
+      const root = (flown ?? shown)?.model.root;
+      root?.position.copy(at);
+      root?.quaternion.copy(facing);
+      rig.snap(facing);
+      rig.update({
+        position: at, orientation: facing, velocity: { x: 0, y: 0, z: 0 }, buffet: 0,
+        ...(aloft ? { airspeed: patrol.airspeed, alpha: patrol.alpha, gear: 0 } : { airspeed: 0, alpha: 0, gear: 1 }),
+      }, PLAIN_VIEW, 0);
       const side = Math.min(width * 0.4, 560);
       const stage = width < 800 ? { x: 0, y: 0, width, height: height * 0.4 } : { x: side, y: 0, width: width - side, height };
-      title.update(stillness.matches ? 0 : Math.min(elapsed, 0.1), spot.position, rig.camera, swing, stage, width, height);
+      title.update(still, at, rig.camera, swing, stage, width, height, aloft ? patrol.heading : 0, aloft);
       environment.update(title.camera.position);
       renderer.info.reset();
       renderer.render(scene, title.camera);
@@ -648,7 +712,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, title, apron, sound, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, input, settings, scene },
     });
   }
 }
