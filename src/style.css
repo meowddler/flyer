@@ -138,4 +138,8 @@ kbd {
   background: #2a3b46;
 }
 
+.credits { margin: 16px 0 0; font-size: 12px; color: #b4c4cd; }
+
+.credits a { color: inherit; }
+
 .fatal { max-width: 46ch; margin: 20vh auto; padding: 0 24px; }

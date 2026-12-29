@@ -11,7 +11,7 @@ import { type Command, InputController } from './input/controller';
 import { loadSettings, saveSettings, type StartPlace } from './input/settings';
 import { CameraRig, EYE } from './render/cameras';
 import { Environment } from './render/environment';
-import { createCockpit, createJetModel, WHEEL_RADIUS } from './render/models';
+import { createCockpit, createJetModel } from './render/models';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs } from './sim/flight';
 import { parkedHeight, steerAngle, wheelsBraked } from './sim/gear';
@@ -57,7 +57,8 @@ function startGame(): void {
   /** Where the current flight began. */
   let from: StartPlace = settings.start;
   let gearRefusedAt = -Infinity;
-  let wheelAngle = 0;
+  /** How far the wheels have rolled, m. */
+  let rolled = 0;
   const respawn = (): void => {
     from = settings.start;
     simulation.spawn = HOME_BASE.starts[from];
@@ -167,10 +168,10 @@ function startGame(): void {
     }
     jet.root.visible = rig.mode !== 'cockpit';
     cockpit.visible = rig.mode === 'cockpit';
-    if (flight.onGround) wheelAngle = (wheelAngle + (flight.airspeed * dt) / WHEEL_RADIUS) % (Math.PI * 2);
+    if (flight.onGround) rolled += flight.airspeed * dt;
     jet.update({
       ...controls, afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time,
-      gear: flight.gear, flaps: flight.flaps, steer: steerAngle(spec, controls.yaw, flight.airspeed), wheelAngle,
+      gear: flight.gear, flaps: flight.flaps, steer: steerAngle(spec, controls.yaw, flight.airspeed), rolled,
       compression: [flight.wheels[0]!.compression, flight.wheels[1]!.compression, flight.wheels[2]!.compression],
     });
     renderer.render(scene, rig.camera);

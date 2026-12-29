@@ -71,4 +71,5 @@ Copy `src/data/aircraft/kestrel.json`, change the numbers, and add it to the lis
 `src/data/aircraft/index.ts`. `src/sim/aircraft.ts` describes every field, and a bad
 file fails on load with a list of what is wrong.
 
-All models are placeholders built from simple shapes.
+The jet is a licensed model, credited in [CREDITS.md](CREDITS.md). If it cannot load, a placeholder built from simple
+shapes flies instead.

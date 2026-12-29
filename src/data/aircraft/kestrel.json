@@ -1,7 +1,7 @@
 {
   "id": "kestrel",
   "name": "K-1 Kestrel",
-  "model": "placeholder-delta",
+  "model": "super-hornet",
   "mass": 11340,
   "wingArea": 27.87,
   "wingSpan": 9.96,

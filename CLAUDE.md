@@ -22,7 +22,9 @@ Feel is believable but forgiving, not a strict simulator.
   and how to run it, then STOP.
 - When the user approves a layer, commit and push to https://github.com/meowddler/flyer.git (branch `main`).
 - Use context7 for current library documentation.
-- Placeholder models until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
+- The player jet is `public/models/fa18e.glb` (CC BY 4.0, see `CREDITS.md`), kept as downloaded and rigged in
+  `src/render/super-hornet.ts`. Update the credits when its use changes. The placeholder is the fallback.
+- Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
 ## Layers
