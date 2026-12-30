@@ -32,8 +32,6 @@ Chosen on the main screen, or in the pause menu during a flight:
 
 **Harmless** only flies and turns, **Easy**, **Medium** and **Hard** fight back. It has the same controls and limits as you.
 Every few seconds the three that fight pick the gun or a missile at random. They have six missiles too, under the same rules as yours, and one takes 60 of your 100 health.
-From outside, a jet near the speed of sound goes quiet for a camera ahead of it, and past Mach 1 it is silent there: it outruns its own noise.
-
 You hear it coming: a slow alarm while an enemy is locking on (one that is only behind you makes no sound, as in a real jet), a fast one once it has locked on and until its missile is gone, and then two low beeps. In the cockpit a lamp blinks amber, then red, MISSILE blinks in red on the glass and on a big screen, and the missile is an amber ring on the radar. From outside, `ENEMY LOCK ON` and `INCOMING MISSILE` flash in red. With a missile in the air a red arrow round the middle of the view points to the side it comes from. Break the lock by
 turning hard across its nose; against a missile from far off, turn as hard as you can in the last two or three seconds.
 Press X for flares: six bursts of twelve on each flight. They leave one after another in a tight line, and your flying shapes it: a ribbon to the outside of a hard turn, a corkscrew in a roll. A burst fools a missile within 2 km about one time in three when you fly straight, and three times in four in a hard turn, so turn first, then
@@ -52,6 +50,8 @@ The enemy feels G too. It can all be switched off in Settings.
 
 In a hard turn low down, white cloud bursts out over the wings, as on real jets, and thin lines trail from their tips. It stands only above the wing and stops before its back edge, at the shock wave. In level flight from about Mach 0.9 to just past Mach 1 a cone of cloud wraps the whole jet; slow and nose high, two streams run back from the wing roots. The reason: lift is low pressure, the air expands and cools, and its water becomes visible.
 The heavy F/A-18 and Su-30 show it sooner than the lighter Rafale and Tejas. High up the air is too dry for it.
+
+From outside, a jet near the speed of sound goes quiet for a camera ahead of it, and past Mach 1 it is silent there: it outruns its own noise.
 
 ## Controls
 
