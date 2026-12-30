@@ -1,9 +1,10 @@
+import type { Warning } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import { rotate, vec3, type Vec3 } from '../sim/math';
 
 /** Something a screen can show: the runway and other jets. */
 export interface Contact {
-  kind: 'runway' | 'enemy' | 'friend';
+  kind: 'runway' | 'enemy' | 'friend' | 'missile';
   position: Vec3;
   /** Direction it points, rad clockwise from north. */
   heading: number;
@@ -50,6 +51,8 @@ export interface Reading {
   flaps: number;
   speedBrake: number;
   tracks: Track[];
+  /** What the enemy's missiles are doing. */
+  warning: Warning;
 }
 
 const DEG = 180 / Math.PI;
@@ -58,7 +61,8 @@ const METRES_PER_MILE = 1852;
 export const RADAR_REACH = 40;
 
 export function readInstruments(
-  flight: FlightState, { throttle, maxG, parkedHeight, contacts }: { throttle: number; maxG: number; parkedHeight: number; contacts: readonly Contact[] },
+  flight: FlightState,
+  { throttle, maxG, parkedHeight, contacts, warning = null }: { throttle: number; maxG: number; parkedHeight: number; contacts: readonly Contact[]; warning?: Warning },
 ): Reading {
   const { position, orientation } = flight;
   const forward = rotate(vec3(), orientation, vec3(0, 0, -1));
@@ -84,6 +88,7 @@ export function readInstruments(
     gear: flight.gear,
     flaps: flight.flaps,
     speedBrake: flight.speedBrake,
+    warning,
     tracks: contacts.map((contact) => {
       const away = vec3(contact.position.x - position.x, contact.position.y - position.y, contact.position.z - position.z);
       const range = Math.hypot(away.x, away.z) / METRES_PER_MILE;

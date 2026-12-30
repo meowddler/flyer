@@ -23,5 +23,6 @@
   "turnDrag": 400,
   "life": 26,
   "minSpeed": 120,
-  "blast": 15
+  "blast": 15,
+  "playerDamage": 60
 }

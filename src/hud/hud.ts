@@ -1,4 +1,5 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import type { Warning } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import type { Point } from '../sim/aircraft';
 import { below, type GlassLayout, inside, layOut, meetsReadings, type Outline, outlineOf, type Spot } from './glass';
@@ -45,6 +46,9 @@ export interface HudFrame {
     health: number;
     /** The enemy is behind, close and pointing this way. */
     chased: boolean;
+    /** What its missiles are doing, and how far off the nearest one in the air is, m. */
+    warning: Warning;
+    incoming: number;
     kills: number;
     /** Just shot down. */
     down: boolean;
@@ -381,7 +385,7 @@ export class Hud {
   }
 
   /** A frame and a health bar on the enemy; in reach, a circle to fly the cross onto. */
-  private gunSight({ enemy, aim, missiles, sinceHit, sinceHurt, chased, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation }: HudFrame): void {
+  private gunSight({ enemy, aim, missiles, sinceHit, sinceHurt, chased, warning, incoming, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation, seated, paused }: HudFrame): void {
     const { ctx, scale: s } = this;
     if (flight.crashed) return;
     if (down) this.text(`ENEMY DOWN   ${kills}`, this.width / 2, this.height / 2 - 170 * s, 26, 'center', AMBER);
@@ -393,7 +397,11 @@ export class Hud {
       ctx.fillStyle = edge;
       ctx.fillRect(0, 0, this.width, this.height);
     }
-    if (chased && !down && flight.time % 0.6 < 0.4) this.text('BEHIND YOU', this.width / 2, this.height / 2 + 130 * s, 20, 'center', RED);
+    // From the seat, lamps on the panel say it.
+    const threat = seated || warning === null || warning === 'locking' ? null : warning === 'missile' ? `MISSILE   ${Math.round(incoming / 100) / 10} KM` : 'ENEMY LOCK';
+    if (threat) {
+      if (paused || flight.time % 0.3 < 0.2) this.text(threat, this.width / 2, this.height / 2 + 222 * s, 24, 'center', RED);
+    } else if (chased && !down && flight.time % 0.6 < 0.4) this.text('BEHIND YOU', this.width / 2, this.height / 2 + 130 * s, 20, 'center', RED);
     const at = enemy && this.place(enemy.position, camera);
     if (enemy && at) {
       // It grows with the jet, so that it never covers it.

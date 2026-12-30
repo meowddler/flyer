@@ -3,7 +3,7 @@ import { type Reading, RADAR_REACH, scaleFor, type Track } from './readings';
 /* The pages of the cockpit's screens and dials, drawn on 2D canvases. Everything is large: a screen is about 150 pixels wide in flight. */
 
 export type Page = 'flight' | 'radar' | 'map' | 'engine' | 'engine-strip' | 'upfront'
-  | 'speed' | 'height' | 'attitude' | 'airspeed' | 'altitude' | 'climb' | 'compass' | 'alpha' | 'g' | 'rpm' | 'gear';
+  | 'warning' | 'speed' | 'height' | 'attitude' | 'airspeed' | 'altitude' | 'climb' | 'compass' | 'alpha' | 'g' | 'rpm' | 'gear';
 
 type Pen = CanvasRenderingContext2D;
 type Draw = (pen: Pen, w: number, h: number, reading: Reading) => void;
@@ -99,7 +99,7 @@ const flight: Draw = (pen, w, h, reading) => {
   text(pen, `${reading.g.toFixed(1)}G`, w * 0.97, h * 0.93, h * 0.1, reading.g > reading.maxG - 0.7 ? AMBER : GREEN, 'right');
 };
 
-const COLORS: Record<Track['kind'], string> = { runway: CYAN, enemy: RED, friend: GREEN };
+const COLORS: Record<Track['kind'], string> = { runway: CYAN, enemy: RED, friend: GREEN, missile: AMBER };
 
 function drawTrack(pen: Pen, track: Track, x: number, y: number, size: number, milesToPixels: number): void {
   pen.save();
@@ -110,6 +110,8 @@ function drawTrack(pen: Pen, track: Track, x: number, y: number, size: number, m
     const side = size * 0.35;
     line(pen, CYAN, size * 0.3, -side, -half, -side, half);
     line(pen, CYAN, size * 0.3, side, -half, side, half);
+  } else if (track.kind === 'missile') {
+    ring(pen, AMBER, size * 0.35, 0, 0, size * 0.5);
   } else {
     pen.fillStyle = COLORS[track.kind];
     pen.beginPath();
@@ -124,7 +126,7 @@ function drawTrack(pen: Pen, track: Track, x: number, y: number, size: number, m
 /** All the way round, seen from above with the nose up: what is behind the jet is below its mark. */
 const radar: Draw = (pen, w, h, { tracks, time, heading }) => {
   const seen = tracks.filter((t) => t.onRadar);
-  const jets = seen.filter((t) => t.kind !== 'runway');
+  const jets = seen.filter((t) => t.kind === 'enemy' || t.kind === 'friend');
   // Other jets set the scale. The runway, which may be near, waits on the rim when it does not fit.
   const scale = seen.length ? scaleFor(jets.length ? jets : seen) : RADAR_REACH;
   const [x, y, r] = [w / 2, h * 0.53, Math.min(w * 0.46, h * 0.41)];
@@ -297,7 +299,22 @@ function figure(pen: Pen, w: number, h: number, name: string, value: string, col
   text(pen, below, w * 0.95, h * 0.86, h * 0.19, GREEN, 'right');
 }
 
+/** Three lamps in a row: dark, blinking amber while the enemy locks on, flashing red once it has. */
+const warning: Draw = (pen, w, h, { warning: state, time }) => {
+  const blink = state === 'locking' ? time % 0.6 < 0.35 : time % 0.24 < 0.14;
+  const color = state === null || !blink ? null : state === 'locking' ? AMBER : RED;
+  const lamp = (x: number, wide: number, label: string): void => {
+    pen.fillStyle = color ?? '#1a0f0d';
+    pen.fillRect(x + h * 0.06, h * 0.12, wide - h * 0.12, h * 0.76);
+    text(pen, label, x + wide / 2, h * 0.53, h * 0.44, color ? '#120604' : '#6b3a34');
+  };
+  lamp(0, w * 0.2, '!');
+  lamp(w * 0.2, w * 0.6, state === 'missile' ? 'MISSILE' : 'LOCK');
+  lamp(w * 0.8, w * 0.2, '!');
+};
+
 const PAGES: Record<Page, Draw> = {
+  warning,
   speed: (pen, w, h, reading) =>
     figure(pen, w, h, 'KT', String(Math.round(reading.knots)), speedColor(reading), `M${reading.mach.toFixed(2)}`),
   height: (pen, w, h, { feet, feetPerMinute }) =>

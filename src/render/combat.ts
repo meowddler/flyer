@@ -55,7 +55,7 @@ export class CombatEffects {
   constructor(scene: Scene, rounds: number, private readonly missile: MissileSpec) {
     const soft = softSpot();
     const glow = (color: Color, map: CanvasTexture | null = null): MeshBasicMaterial => new MeshBasicMaterial({ color, map, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
-    this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 1, 1)), rounds + missile.count);
+    this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 1, 1)), rounds + missile.count * 2);
     this.smoke = new InstancedMesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ color: 0x55514d, map: soft, transparent: true, opacity: 0.6, depthWrite: false }), PUFFS);
     this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS + FLASHES);
     for (const mesh of [this.streaks, this.smoke, this.fire]) {
@@ -107,7 +107,7 @@ export class CombatEffects {
       this.streaks.setColorAt(count, burning ? this.flame : this.ours);
       this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(burning ? 4 : 2, burning ? 4 : 2, burning ? 0.32 : 0.16)));
     }
-    for (const { live, age, position, velocity } of combat.missiles) {
+    for (const { live, age, position, velocity } of [...combat.mine.missiles, ...combat.theirs.missiles]) {
       if (!live) continue;
       this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);
       this.turn.setFromUnitVectors(AHEAD, this.way.normalize());

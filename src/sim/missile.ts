@@ -45,10 +45,12 @@ export interface MissileSpec {
   minSpeed: number;
   /** It goes off this near the target, m. */
   blast: number;
+  /** What the enemy's takes off the player's 100 points. The player's own always brings the enemy down. */
+  playerDamage: number;
 }
 
 const FIELDS = [
-  'count', 'lockNear', 'lockAngle', 'lockTime', 'lockRange', 'lockAngleFar', 'lockTimeFar', 'lockRangeFront', 'lockKeep', 'lockMemory', 'lockSweep', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'launchG', 'burnTurnDrag', 'turnDrag', 'life', 'minSpeed', 'blast',
+  'count', 'lockNear', 'lockAngle', 'lockTime', 'lockRange', 'lockAngleFar', 'lockTimeFar', 'lockRangeFront', 'lockKeep', 'lockMemory', 'lockSweep', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'launchG', 'burnTurnDrag', 'turnDrag', 'life', 'minSpeed', 'blast', 'playerDamage',
 ] as const satisfies readonly (keyof MissileSpec)[];
 
 /** Check a missile file, naming every bad field. */
@@ -72,6 +74,20 @@ export interface Missile {
 }
 
 export const createMissile = (): Missile => ({ live: false, homing: false, age: 0, position: vec3(), velocity: vec3(), steer: vec3() });
+
+/** One side's homing missiles: those in the air, how many still hang under its wings, and what they are locked on to. */
+export interface Rack {
+  readonly missiles: Missile[];
+  readonly lock: MissileLock;
+  left: number;
+  /** Seconds since one was asked for without a lock, or with none left. */
+  sinceRefused: number;
+  /** The key is still down from the last one: each press sends one. */
+  held: boolean;
+}
+
+export const createRack = (count: number): Rack =>
+  ({ missiles: Array.from({ length: count }, createMissile), lock: new MissileLock(), left: count, sinceRefused: Infinity, held: false });
 
 /** Where the nth missile to leave hangs: from the left and the right wing in turn. */
 export function stationOf(pylons: readonly Point[], n: number): Point {

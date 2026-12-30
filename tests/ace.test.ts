@@ -137,12 +137,13 @@ describe('the enemy pilot', () => {
 
   it('can be locked on to and hit in a real dogfight, by a pilot who slows down to turn', () => {
     let [locks, sent, hits] = [0, 0, 0];
-    for (const [jet, foe, height] of [['fa-18e', 'tejas', 1500], ['rafale', 'su-30mki', 2200], ['rafale', 'tejas', 3000]] as const) {
+    // Many short fights: one alone depends on luck.
+    for (const [i, [jet, foe, height]] of Array.from({ length: 9 }, (_, i) => [i, ([['fa-18e', 'tejas', 1500], ['rafale', 'su-30mki', 2200], ['rafale', 'tejas', 3000]] as const)[i % 3]!] as const)) {
       const player = new Simulation(by(jet), { position: vec3(0, height, 0), heading: 1, airspeed: 220, throttle: 0.7 }, null);
-      const combat = new Combat(player, by(foe), 'hard', MISSILE);
+      const combat = new Combat(player, by(foe), 'hard', MISSILE, i + 1);
       let pilot = new Ace('hard', player.spec, aimPoint);
       let [spawns, was, before] = [player.spawnCount, false, 0];
-      for (let i = 0; i < 200 / STEP; i++) {
+      for (let i = 0; i < 100 / STEP; i++) {
         if (player.spawnCount !== spawns) {
           spawns = player.spawnCount;
           pilot = new Ace('hard', player.spec, aimPoint);
@@ -162,8 +163,84 @@ describe('the enemy pilot', () => {
       }
     }
     expect(locks).toBeGreaterThan(3);
-    expect(hits / sent).toBeGreaterThan(0.6);
+    expect(hits / sent).toBeGreaterThan(0.75);
   }, 30000);
+
+  /** A player who flies straight on, with the enemy put behind, until its first missile has hit or gone. */
+  const hunted = (level: Level, seed: number) => {
+    const player = new Simulation(by('rafale'), { position: vec3(0, 3000, 0), heading: 0, airspeed: 200, throttle: 0.75 }, null);
+    const combat = new Combat(player, by('tejas'), level, MISSILE, seed);
+    const seen: (string | null)[] = [];
+    let shots = 0;
+    for (let i = 0; i < 150 / STEP && combat.losses === 0; i++) {
+      player.step(idle({ gear: false, throttle: 0.75 }));
+      player.flight.position.y = 3000;
+      const { left } = combat.theirs;
+      combat.step(false);
+      if (combat.theirs.left < left) {
+        shots++;
+        // Never without a lock, and one at a time.
+        expect(seen.at(-1)).toBe('locked');
+        expect(combat.theirs.missiles.filter((m) => m.live).length).toBe(1);
+      }
+      if (combat.warning !== seen.at(-1)) seen.push(combat.warning);
+    }
+    return { combat, seen, shots };
+  };
+
+  it('fires missiles too, warning the player first: locking, locked, on its way', () => {
+    const fights = [1, 2, 3, 4].map((seed) => hunted('hard', seed));
+    expect(fights.some((f) => f.shots > 0)).toBe(true);
+    for (const { seen, shots } of fights) if (shots) expect(seen.join()).toContain('locking,locked,missile');
+    expect(hunted('practice', 1).shots).toBe(0);
+    expect(hunted('practice', 1).seen.filter(Boolean)).toEqual([]);
+    expect(JSON.stringify(hunted('hard', 2).combat.enemy.flight)).toBe(JSON.stringify(fights[1]!.combat.enemy.flight));
+  }, 30000);
+
+  it('sends missiles when it sits close behind the player, and does not only shoot', () => {
+    for (const level of ['easy', 'normal', 'hard'] as const) {
+      for (const seed of [1, 2, 3, 4]) {
+        const player = new Simulation(by('rafale'), { position: vec3(0, 3000, 0), heading: 0, airspeed: 200, throttle: 0.75 }, null);
+        const combat = new Combat(player, by('tejas'), level, MISSILE, seed);
+        const pilot = new Drone(3000);
+        let [time, shots, sent] = [0, 0, Infinity];
+        while (time < 45 && sent === Infinity) {
+          player.step(pilot.next(player.flight, STEP));
+          combat.me.health = 100;
+          // On the player's six, in gun range, as soon as it may fight.
+          if (Math.abs(time - 7) < STEP / 2) {
+            const { position: p, velocity: v } = player.flight;
+            const f = combat.enemy.flight;
+            Object.assign(f.position, { x: p.x - v.x * 2, y: p.y, z: p.z - v.z * 2 });
+            copyVec(f.velocity, v);
+            Object.assign(f.orientation, player.flight.orientation);
+          }
+          const { ammo } = combat.foe;
+          combat.step(false);
+          shots += Number(combat.foe.ammo < ammo);
+          time += STEP;
+          if (combat.theirs.left < MISSILE.count) sent = time;
+        }
+        expect(sent, `${level} ${seed}, ${shots} rounds`).toBeLessThan(45);
+      }
+    }
+  }, 30000);
+
+  it('its missile takes most of the health of the player, but not all', () => {
+    const player = new Simulation(by('rafale'), { position: vec3(0, 3000, 0), heading: 0, airspeed: 200, throttle: 0.75 }, null);
+    const combat = new Combat(player, by('tejas'), 'easy', MISSILE);
+    const send = (): void => {
+      Object.assign(combat.theirs.missiles[0]!, { live: true, homing: true, age: 1, position: vec3(0, 3000, 500), velocity: vec3(0, 0, -500) });
+      for (let i = 0; i < 4 / STEP && combat.theirs.missiles[0]!.live; i++) {
+        player.step(idle({ gear: false, throttle: 0.75 }));
+        combat.step(false);
+      }
+    };
+    send();
+    expect([combat.me.health, player.flight.crashed]).toEqual([100 - MISSILE.playerDamage, false]);
+    send();
+    expect([combat.losses, player.flight.crashReason, combat.warning]).toEqual([1, 'SHOT DOWN', null]);
+  });
 
   it('never dodges when it is harmless', () => {
     const { hits, moods } = shots('practice', 4200);

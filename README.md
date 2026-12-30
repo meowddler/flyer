@@ -31,6 +31,10 @@ Chosen on the main screen, or in the pause menu during a flight:
 ## The enemy
 
 **Harmless** only flies and turns, **Easy**, **Medium** and **Hard** fight back. It has the same controls and limits as you.
+Every few seconds the three that fight pick the gun or a missile at random. They have six missiles too, under the same rules as yours, and one takes 60 of your 100 health.
+You hear it coming: two beeps when an enemy starts to lock on, a slow alarm while it does, a fast one once it has or when its missile is on the way, and two low beeps when
+you are safe. In the cockpit a lamp blinks amber, then red, and the missile is an amber ring on the radar. From outside, `ENEMY LOCK` and `MISSILE` flash in red. Break the lock by
+turning hard across its nose; against a missile from far off, turn as hard as you can in the last two or three seconds.
 It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun and the missiles.
 Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of the runway and pointing anywhere. A start in the air puts you somewhere in that circle too.
 

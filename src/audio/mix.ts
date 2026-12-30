@@ -1,4 +1,5 @@
 import type { FlightState } from '../sim/flight';
+import type { Warning } from '../sim/combat';
 import { clamp } from '../sim/math';
 
 /** How loud and how high everything that sounds without a break is, 0 to 1 unless noted. */
@@ -55,3 +56,45 @@ export type Alarm = 'pull up' | 'gear' | 'stall' | 'behind' | null;
 /** One alarm at a time, the most urgent first. */
 export const alarmOf = (danger: { ground: 'PULL UP' | 'GEAR UP' | null; stalled: boolean; chased: boolean }): Alarm =>
   danger.ground === 'PULL UP' ? 'pull up' : danger.stalled ? 'stall' : danger.ground ? 'gear' : danger.chased ? 'behind' : null;
+
+/** The parts of the missile warning: two beeps when the enemy begins to lock on, then a slow alarm, a fast one while locked or with a missile on its way, and two low beeps when it is over. */
+export type WarningPart = 'begin' | 'slow' | 'fast' | 'over' | null;
+/** How long the parts last that play once, s. */
+export const WARNING_ONCE = { begin: 1.41, over: 1 } as const;
+/** The fast alarm goes on this long after the lock, and the slow one this long after the enemy last had the player in its sight, s: in a hard turn it finds and loses the player over and over. */
+const GONE = 0.5;
+const LOST = 2;
+
+/** Which part plays now. An enemy that loses sight for a moment does not make it stutter. */
+export class WarningTune {
+  part: WarningPart = null;
+  private since = 0;
+  /** When the danger was last this great. */
+  private locking = -Infinity;
+  private locked = -Infinity;
+
+  update(warning: Warning, now: number): WarningPart {
+    if (warning === 'locking' || warning === 'locked') this.locking = now;
+    if (warning === 'locked' || warning === 'missile') this.locked = now;
+    const { part } = this;
+    const age = now - this.since;
+    if (now - this.locked < GONE) this.turnTo('fast', now);
+    else if (now - this.locking < LOST) {
+      if (part === null || part === 'over') this.turnTo('begin', now);
+      else if (part === 'fast' || (part === 'begin' && age >= WARNING_ONCE.begin)) this.turnTo('slow', now);
+    } else if (part === 'fast' || part === 'slow') this.turnTo('over', now);
+    else if ((part === 'begin' && age >= WARNING_ONCE.begin) || (part === 'over' && age >= WARNING_ONCE.over)) this.turnTo(null, now);
+    return this.part;
+  }
+
+  clear(): void {
+    this.part = null;
+    this.locking = this.locked = -Infinity;
+  }
+
+  private turnTo(part: WarningPart, now: number): void {
+    if (part === this.part) return;
+    this.part = part;
+    this.since = now;
+  }
+}

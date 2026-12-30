@@ -54,7 +54,7 @@ function plainShape(): MissileShape {
 
 const quarter = (k: number): Matrix4 => new Matrix4().makeRotationZ((k * Math.PI) / 2);
 
-/** The homing missiles: those in the air, and those still hanging under the player's wings. */
+/** The homing missiles: those of both sides in the air, and those still hanging under the player's wings. */
 export class Missiles {
   private shape = plainShape();
   private readonly bodies: InstancedMesh;
@@ -73,8 +73,8 @@ export class Missiles {
 
   constructor(scene: Scene, private readonly count: number) {
     const { body, fin, material } = this.shape;
-    this.bodies = new InstancedMesh(body, material, count);
-    this.fins = new InstancedMesh(fin, material, count * 4);
+    this.bodies = new InstancedMesh(body, material, count * 2);
+    this.fins = new InstancedMesh(fin, material, count * 8);
     this.hung = new InstancedMesh(this.whole(), material, count);
     this.pylons = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ color: 0x6f777c, roughness: 0.8 }));
     for (const mesh of [this.bodies, this.fins]) {
@@ -128,7 +128,7 @@ export class Missiles {
   /** Draw those in the air. `late` is how far this frame lags the latest step, s. */
   fly(combat: Combat | null, late: number): void {
     let n = 0;
-    for (const { live, position, velocity, steer } of combat?.missiles ?? []) {
+    for (const { live, position, velocity, steer } of combat ? [...combat.mine.missiles, ...combat.theirs.missiles] : []) {
       if (!live) continue;
       this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);
       this.turn.setFromUnitVectors(AHEAD, this.way.normalize());

@@ -104,7 +104,7 @@ The author does not endorse this game.
 
 ## Sounds
 
-All in `public/sounds`. The recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
+All in `public/sounds`. Except for the last two in this list, the recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
 required, and it is given with thanks. They were taken from the site's MP3 previews, cut, evened out and made into loops.
 
 - `gun.mp3`, `gun-end.mp3`: "M61A2 Minigun" by Seidhepriest, https://freesound.org/s/611449/. Short cracks cut from it, 75 a second, each with a
@@ -127,5 +127,8 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
   The `hull` ones are pitched down, dulled and cut short, each behind a sharp crack and a deep punch made in code.
 - `voice-*.mp3`: computer speech made for this game with Piper and its voice "kristin", trained on public domain LibriVox recordings:
   https://huggingface.co/rhasspy/piper-voices. Not a recording of any aircraft's warning system.
+
+- `missilelock.mp3` (the enemy's missile warning) and `flare.mp3`: added by the project's owner, from Zedge. **Not Creative Commons:** their makers and licences are not known,
+  so they are not free to reuse from here.
 
 Every other sound is made in code (`src/audio/sound.ts`).

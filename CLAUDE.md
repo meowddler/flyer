@@ -104,12 +104,18 @@ Permanent, by the user's order, for every session and every time a browser is op
    Three missiles hang under each wing at the aircraft file's `pylons` and leave left and right in turn (`stationOf`); `src/render/missiles.ts` draws them, hung and flying, from the user's model.
    **Lock square and beeps, by the user's choice ("the beeps are perfect": keep their pitch and rhythm; they must be loud):** a small square (never a ring) roams about the nose while the enemy is in front, slides onto it and follows it with
    beeps that speed up (`beepGap`), then one long beep while locked. `src/hud/seeker.ts` moves the square, for show only.
-   **The enemy dodges, waiting for the user's approval:** the mood `evade` in `ace.ts`: it notices a missile after `notice` s, runs downhill for speed (`runs`, not Easy), and breaks hard
+   **The enemy dodges: done, approved 2026-12-30:** the mood `evade` in `ace.ts`: it notices a missile after `notice` s, runs downhill for speed (`runs`, not Easy), and breaks hard
    `breakAt` s before the hit. Within 2 km nobody gets away. Of 16 shots each at 3, 4 and 4.8 km, 14, 10 and 5 hit Medium, 8, 6 and 0 hit Hard. A slow enemy cannot turn, so it is an easy target.
    Harmless never tries (`tests/ace.test.ts`).
    A new jet needs `pylons` clear of its own tanks and pods.
-   **Random enemies, waiting for the user's approval:** every new enemy comes in another jet, picked in `src/main.ts` out of all four, the player's own type too, and handed to
+   **Random enemies: done, approved 2026-12-30:** every new enemy comes in another jet, picked in `src/main.ts` out of all four, the player's own type too, and handed to
    `Combat.next`, because the simulation holds no chance. All four are loaded once, from the main screen on, and kept (`hangar`, about 160 MB): loading one in a fight froze the picture.
+   **The enemy fires missiles: done, approved 2026-12-30:** `mine` and `theirs` in `combat.ts` are the same `Rack` under the same rules. `ace.ts` picks gun or missile at random every 5 to 10 s
+   (`missiles`, `patience`, `reload` in `SKILLS`), never the gun twice running while a missile is ready, hangs back at 900 m to lock, one in the air at a time. The user met one that sat on
+   their six and only shot: judge changes with an enemy behind a player who turns gently, not only in hard dogfights. One takes 60 health (`playerDamage`). `Combat.warning` feeds everything: `WarningTune` in
+   `mix.ts` plays the parts of the user's `missilelock.mp3` (from Zedge, in git since 2026-12-30 by the user's order, as is `flare.mp3`; plain beeps without it). By the user's choice the slow part is quick, separate beeps
+   (`SLOW` in `sound.ts`) that go on while the enemy finds and loses the player, the page `warning` is the lamp in each cockpit, clear of radar and map, and from
+   outside `ENEMY LOCK` and `MISSILE` flash, because `MISSILE LOCK` is the player's own. "Pull up" and "stall" are heard over it. Next: flares on key 1.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

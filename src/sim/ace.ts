@@ -1,6 +1,7 @@
 import type { AircraftSpec } from './aircraft';
 import { GRAVITY } from './atmosphere';
 import { type FlightInputs, type FlightState, turnPull } from './flight';
+import type { Rack } from './missile';
 import { addScaled, clamp, copyVec, DEG, dot, length, normalize, rotate, rotateInverse, type Vec3, vec3 } from './math';
 
 export const LEVELS = ['practice', 'easy', 'normal', 'hard'] as const;
@@ -30,6 +31,11 @@ export interface Skill {
   evade: number;
   /** Whether it runs from the missile until then, which wears it out. */
   runs: boolean;
+  /** How often it takes a missile for an attack and not the gun, 0 to 1. */
+  missiles: number;
+  /** It waits this long after a lock before it fires, and this long from one missile to the next, s. */
+  patience: number;
+  reload: number;
 }
 
 /** A missile that is after this jet. */
@@ -40,9 +46,9 @@ export interface Threat {
 }
 
 export const SKILLS: Record<FightingLevel, Skill> = {
-  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9, notice: 2.5, breakAt: 1, evade: 0.6, runs: false },
-  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6, notice: 2, breakAt: 1.5, evade: 0.7, runs: true },
-  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3, notice: 0.5, breakAt: 2.8, evade: 1, runs: true },
+  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9, notice: 2.5, breakAt: 1, evade: 0.6, runs: false, missiles: 0.5, patience: 2, reload: 25 },
+  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6, notice: 2, breakAt: 1.5, evade: 0.7, runs: true, missiles: 0.6, patience: 1.2, reload: 18 },
+  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3, notice: 0.5, breakAt: 2.8, evade: 1, runs: true, missiles: 0.6, patience: 0.7, reload: 14 },
 };
 
 export type Mood = 'attack' | 'defend' | 'speed' | 'rest' | 'evade' | 'pull up';
@@ -53,6 +59,11 @@ const CEILING = 5000;
 /** Slower than this it stops turning to win speed, until it is this fast, m/s. */
 const SLOW = 115;
 const FAST = 175;
+/** Nearer than this it uses its gun, m. With a missile chosen it hangs back at the second distance. */
+const CLOSE = 250;
+const STAND_OFF = 900;
+/** It keeps to a weapon for so long, s, and up to as much again. */
+const RETHINK = 5;
 /** Faster than this a turn only gets wider, m/s. */
 const TURNING = 215;
 const UP = vec3(0, 1, 0);
@@ -67,6 +78,9 @@ export type Aim = (own: FlightState, other: Pick<FlightState, 'position' | 'velo
 export class Ace {
   mood: Mood = 'attack';
   firing = false;
+  /** It has taken a missile for this attack: its seeker looks for the other jet, and it sends one now. */
+  seeking = false;
+  launching = false;
   private readonly skill: Skill;
   /** What it has seen: the other's place and speed, oldest first. */
   private readonly seen: { position: Vec3; velocity: Vec3 }[] = [];
@@ -80,14 +94,21 @@ export class Ace {
   private circling = 0;
   private burst = 0;
   private side = 1;
+  private weapon: 'gun' | 'missile' = 'gun';
+  /** Seconds until it chooses again. */
+  private rethink = 0;
+  /** Seconds it has been locked on, and until the next missile. */
+  private sure = 0;
+  private wait = 0;
   /** In its last turn away from a missile. */
   private breaking = false;
 
-  constructor(level: FightingLevel, private readonly spec: AircraftSpec, private readonly aim: Aim) {
+  constructor(level: FightingLevel, private readonly spec: AircraftSpec, private readonly aim: Aim, private readonly chance: () => number = () => 1) {
     this.skill = SKILLS[level];
+    this.choose();
   }
 
-  next(f: FlightState, other: FlightState, dt: number, missile: Threat | null = null): FlightInputs {
+  next(f: FlightState, other: FlightState, dt: number, missile: Threat | null = null, rack: Rack | null = null): FlightInputs {
     const { skill } = this;
     this.time += dt;
     this.moodTime += dt;
@@ -121,7 +142,7 @@ export class Ace {
         normalize(want);
         if (theirOff > 80 * DEG) {
           // Behind it: come in fast from far off, and match its speed at gun range.
-          const wanted = clamp((distance - 280) / 7, -10, 110);
+          const wanted = clamp((distance - (this.seeking ? STAND_OFF : 280)) / 7, -10, 110);
           throttle = clamp(0.6 + (wanted - closing) / 40, 0, 1);
           brake = closing > wanted + 35;
           // Far too fast to stay behind: go high rather than past.
@@ -185,6 +206,7 @@ export class Ace {
     // Never dive at the ground, whatever it chases.
     if (this.mood !== 'pull up') want.y = clamp(want.y, -clamp((f.position.y - FLOOR) / 900, -0.2, 0.9), clamp((CEILING - f.position.y) / 1500, -0.2, 1));
     normalize(want);
+    this.hunt(dt, distance, rack);
     this.shoot(f, dt, nose, target, distance);
     const { pitch, roll } = this.steer(f, nose, want, dt, lead);
     return { pitch, roll, yaw: 0, throttle, speedBrake: brake, gear: false };
@@ -250,13 +272,37 @@ export class Ace {
     return length(miss) < 25 ? addScaled(right, UP, 0.4) : normalize(addScaled(vec3(), miss, -1));
   }
 
+  /** Gun or missile: the player cannot know. Never the gun twice running while a missile is ready, or one who stays behind the player would only shoot. */
+  private choose(): void {
+    const again = this.weapon === 'gun' && this.wait <= 0 && this.time > 0;
+    this.weapon = this.wait <= 0 && (again || this.chance() < this.skill.missiles) ? 'missile' : 'gun';
+    this.rethink = RETHINK * (1 + this.chance());
+  }
+
+  /** Lock on and send a missile, one at a time. Close in, the gun is the better weapon. */
+  private hunt(dt: number, distance: number, rack: Rack | null): void {
+    const { skill } = this;
+    this.wait -= dt;
+    // It does not change its mind in the middle of a lock.
+    if (this.mood === 'attack' && !(this.seeking && rack && rack.lock.hold > 0)) this.rethink -= dt;
+    if (this.rethink <= 0) this.choose();
+    this.seeking = rack !== null && this.weapon === 'missile' && (this.mood === 'attack' || this.mood === 'speed') && this.wait <= 0
+      && distance > CLOSE && rack.left > 0 && !rack.missiles.some((m) => m.live);
+    this.sure = this.seeking && rack!.lock.locked ? this.sure + dt : 0;
+    this.launching = this.sure > skill.patience;
+    if (!this.launching) return;
+    this.wait = skill.reload;
+    this.sure = 0;
+    this.choose();
+  }
+
   private shoot(f: FlightState, dt: number, nose: Vec3, target: { position: Vec3; velocity: Vec3 }, distance: number): void {
     const { skill } = this;
     const { point } = this.aim(f, target);
     const wrong = angle(nose, addScaled(point, f.position, -1));
     this.burst -= dt;
     this.firing = this.burst > 0;
-    if (this.burst < -skill.pause && this.mood === 'attack' && distance < skill.reach && wrong < Math.max(1.5 * DEG, 12 / distance)) this.burst = skill.burst;
+    if (this.burst < -skill.pause && !this.seeking && this.mood === 'attack' && distance < skill.reach && wrong < Math.max(1.5 * DEG, 12 / distance)) this.burst = skill.burst;
   }
 
   /** Stick to bring the nose round to a direction: roll until the wanted turn is overhead, then pull. */

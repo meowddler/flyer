@@ -71,7 +71,7 @@ const BUTTON = 0.009;
 /** Pictures a second for what must look smooth, and for the rest. */
 const FAST = 30;
 const SLOW = 10;
-const SMOOTH: readonly Page[] = ['flight', 'attitude', 'radar'];
+const SMOOTH: readonly Page[] = ['flight', 'attitude', 'radar', 'warning'];
 /** Most screens drawn in one frame, so the work is spread out. */
 const PER_FRAME = 2;
 

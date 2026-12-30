@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { alarmOf, lateness, loudnessAt, mixOf, strikeLoudness } from '../src/audio/mix';
+import { alarmOf, lateness, loudnessAt, mixOf, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
 import { ENGINES, engineOf } from '../src/audio/engines';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { groundWarning } from '../src/hud/hud';
 import { defaultBindings, readBindings } from '../src/input/bindings';
+import type { Warning } from '../src/sim/combat';
 import { vec3 } from '../src/sim/math';
 
 const jet = { power: 0.5, afterburner: 0, airspeed: 200, speedBrake: 0, onGround: false, gear: 0, crashed: false };
@@ -83,5 +84,37 @@ describe('the engines', () => {
       expect(bigger.burnerPitch).toBeLessThan(order[i]!.burnerPitch);
     }
     expect(engineOf('a jet from later')).toBeDefined();
+  });
+});
+
+describe('the missile warning', () => {
+  /** Which parts play, and for how long, s. */
+  const play = (story: readonly (readonly [Warning, number])[]): [string, number][] => {
+    const tune = new WarningTune();
+    const parts: [string, number][] = [];
+    let now = 100;
+    for (const [warning, seconds] of story) {
+      for (let i = 0; i < seconds * 60; i++) {
+        const part = tune.update(warning, now += 1 / 60) ?? 'quiet';
+        if (parts.at(-1)?.[0] === part) parts.at(-1)![1] += 1 / 60;
+        else parts.push([part, 1 / 60]);
+      }
+    }
+    return parts;
+  };
+  const names = (story: readonly (readonly [Warning, number])[]): string[] => play(story).map(([part]) => part);
+
+  it('begins, warns slowly, then fast, and says when it is over', () => {
+    expect(names([[null, 1], ['locking', 3], ['locked', 1], ['missile', 5], [null, 3]])).toEqual(['quiet', 'begin', 'slow', 'fast', 'over', 'quiet']);
+    expect(names([['locking', 0.3], ['locked', 1], [null, 5]])).toEqual(['begin', 'fast', 'slow', 'over', 'quiet']);
+    const over = play([['locked', 1], [null, 6]]).find(([part]) => part === 'over')!;
+    expect(over[1]).toBeCloseTo(WARNING_ONCE.over, 1);
+  });
+
+  it('does not stutter when the enemy loses sight for a moment', () => {
+    expect(names([['locking', 3], [null, 0.3], ['locking', 1], ['locked', 1], ['locking', 0.3], ['locked', 1]])).toEqual(['begin', 'slow', 'fast']);
+    // A hard turn, in which it finds and loses the player over and over: one steady alarm.
+    expect(names(Array.from({ length: 12 }, () => [['locking', 0.6], [null, 1.5]] as const).flat())).toEqual(['begin', 'slow']);
+    expect(names([['locking', 0.2], [null, 6]])).toEqual(['begin', 'slow', 'over', 'quiet']);
   });
 });

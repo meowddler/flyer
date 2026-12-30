@@ -564,7 +564,7 @@ function startGame(): void {
   let smoothedFrame = 1 / 60;
 
   /** What the display needs to know about the fight. */
-  const gunFrame = ({ enemy, me, foe, kills, chased, lock, missilesLeft, sinceRefused }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
+  const gunFrame = ({ enemy, me, foe, kills, chased, warning, theirs, lock, missilesLeft, sinceRefused }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
     const { crashed, crashReason } = enemy.flight;
     const distance = rivalPosition.distanceTo(from);
     const drawn = (point: { x: number; y: number; z: number }): { circle: Vector3; nose: Vector3 } => {
@@ -573,7 +573,8 @@ function startGame(): void {
     };
     const aim = !crashed && distance < GUN_REACH ? drawn(aimPoint(simulation.flight, enemy.flight).point) : null;
     return {
-      ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim,
+      ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim, warning,
+      incoming: Math.min(...theirs.missiles.filter((m) => m.live && m.homing).map(({ position: { x, y, z } }) => Math.hypot(x - from.x, y - from.y, z - from.z))),
       missiles: { left: missilesLeft, locked: lock.locked, square: seeker.shown ? seeker.at : null, key: keyName(settings.keys.missile[0]!).toUpperCase(), sinceRefused },
       down: crashed && crashReason === 'SHOT DOWN',
       enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health: foe.health },
@@ -677,6 +678,7 @@ function startGame(): void {
       const nose = new Vector3(0, 0, -1).applyQuaternion(root.quaternion);
       contacts.length = 1;
       if (!foe.crashed) contacts.push({ kind: 'enemy', position: rivalPosition, heading: Math.atan2(nose.x, -nose.z) });
+      for (const m of combat.theirs.missiles) if (m.live && m.homing) contacts.push({ kind: 'missile', position: m.position, heading: 0 });
       effects.update(combat, events, (1 - t) * STEP, dt, [
         ...(!foe.crashed && combat.foe.health <= 50 ? [rivalPosition] : []), ...(!flight.crashed && combat.me.health <= 50 ? [position] : []),
       ], [
@@ -699,7 +701,7 @@ function startGame(): void {
     if (!paused) {
       sound.update({
         jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
-        sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false,
+        sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false, warning: combat?.warning ?? null,
         missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),
@@ -722,7 +724,7 @@ function startGame(): void {
     });
     if (seated) {
       jet.cockpit.instruments?.draw(readInstruments(flight, {
-        throttle: controls.throttle, maxG: spec.limits.maxG, parkedHeight: standing, contacts,
+        throttle: controls.throttle, maxG: spec.limits.maxG, parkedHeight: standing, contacts, warning: combat?.warning ?? null,
       }), now / 1000);
     }
     renderer.info.reset();

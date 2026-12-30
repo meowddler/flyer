@@ -34,6 +34,7 @@ export const HORNET_PANEL: Panel = {
     { page: 'altitude', at: onHornet(0.264, -0.424), size: 0.028, tilt: 0.15, frame: 0.005 },
     { page: 'climb', at: onHornet(0.164, -0.49), size: 0.026, tilt: 0.15, frame: 0.005 },
     { page: 'compass', at: onHornet(0.23, -0.49), size: 0.026, tilt: 0.15, frame: 0.005 },
+    { page: 'warning', at: onHornet(0.137, -0.193, 0.04), size: [0.086, 0.022], tilt: 0.1, frame: 0.004 },
   ],
   pane: { post: 0.011 },
   quadrants: [
@@ -70,6 +71,7 @@ export const RAFALE_PANEL: Panel = {
     { page: 'height', at: onRafale(-0.305, -0.495), size: [0.062, 0.052], tilt: 0.2, frame: 0.005 },
     { page: 'attitude', at: onRafale(0.301, -0.43), size: [0.062, 0.052], tilt: 0.2, frame: 0.005 },
     { page: 'compass', at: onRafale(0.305, -0.495), size: [0.054, 0.054], tilt: 0.2, frame: 0.005 },
+    { page: 'warning', at: [0, -0.307, -0.415], size: [0.074, 0.019], tilt: 0.1, frame: 0.004 },
   ],
   pane: { own: true },
   quadrants: [{ levers: ['gear', 'flaps'], at: [-0.322, -0.716, -0.53], size: [0.076, 0.09], tilt: 0.81, depth: 0.012 }],
@@ -105,6 +107,7 @@ export const TEJAS_PANEL: Panel = {
     { page: 'upfront', at: [0, -0.143, -0.35], size: [0.13, 0.072], tilt: -0.1, frame: 0.006 },
     { page: 'compass', at: [-0.15, -0.185, -0.485], size: 0.027, tilt: 0.27, frame: 0.005 },
     { page: 'attitude', at: [0.15, -0.185, -0.485], size: 0.027, tilt: 0.27, frame: 0.005 },
+    { page: 'warning', at: [0.223, -0.2, -0.47], size: [0.076, 0.02], tilt: 0.27, frame: 0.004 },
   ],
   pane: {},
   quadrants: [
@@ -135,6 +138,7 @@ export const FLANKER_PANEL: Panel = {
     { page: 'rpm', at: [0.173, -0.564, -0.65], size: 0.024, tilt: 0.17, frame: 0.006 },
     { page: 'gear', at: [0.236, -0.564, -0.65], size: 0.024, tilt: 0.17, frame: 0.006 },
     { page: 'compass', at: [0.306, -0.564, -0.65], size: 0.03, tilt: 0.17, frame: 0.007 },
+    { page: 'warning', at: [0, -0.222, -0.52], size: [0.076, 0.02], tilt: 0.17, frame: 0.004 },
   ],
   pane: { legs: 0.122 },
   quadrants: [

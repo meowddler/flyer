@@ -1,8 +1,8 @@
-import type { CombatEvent } from '../sim/combat';
+import type { CombatEvent, Warning } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import type { Vec3 } from '../sim/math';
 import { engineOf, type EngineVoice } from './engines';
-import { alarmOf, beepGap, lateness, loudnessAt, mixOf, strikeLoudness } from './mix';
+import { alarmOf, beepGap, lateness, loudnessAt, mixOf, strikeLoudness, type WarningPart, WarningTune } from './mix';
 
 export interface SoundFrame {
   /** Which jet, for its engines. */
@@ -23,6 +23,8 @@ export interface SoundFrame {
   enemy: { jet: string; position: Vec3; power: number; afterburner: number; ammo: number } | null;
   ground: 'PULL UP' | 'GEAR UP' | null;
   chased: boolean;
+  /** What the enemy's missiles are doing. */
+  warning: Warning;
   /** Missiles left, and how far the sight has locked on: 0 not at all, 1 locked. */
   missiles: number;
   lock: number;
@@ -39,11 +41,18 @@ const VOICE = { 'pull up': 'voice-pullup', gear: 'voice-gear', stall: 'voice-sta
 const HULL = ['hull-1', 'hull-2', 'hull-3', 'hull-4'] as const;
 const STRIKE = ['hit-1', 'hit-2', 'hit-3', 'hit-4'] as const;
 /** The recordings in `public/sounds`, all free to use: see `CREDITS.md`. */
-const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-end', 'voice-pullup', 'voice-stall', 'voice-gear', ...HULL, ...STRIKE] as const;
+const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-end', 'voice-pullup', 'voice-stall', 'voice-gear', 'missilelock', ...HULL, ...STRIKE] as const;
 type File = (typeof FILES)[number];
 /** Where the loops repeat, s. Each file has a little more of itself at both ends, so that the join cannot be heard. */
 const LOOP_FROM = 0.1;
 const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, rattle: 8, gun: 1.6 } as const;
+/** The missile warning is one recording with all its parts, each from here to there, s. It is quiet, so it is turned up. */
+const WARNING = { begin: [0.54, 1.95], fast: [9.2, 14.46354], over: [15.5, 16.5] } as const;
+const WARNING_LOUD = 4;
+/** The slow alarm is beeps cut from its two tones, by the user's choice: the recording changes tone only every 0.27 s. Where each is cut, how long a beep is, and from one to the next, s. */
+const SLOW = { cuts: [3.15, 3.42], beep: 0.11, step: 0.15, fade: 0.006 } as const;
+/** Without the recording, which is not in the repository, plain beeps take its place: Hz, and seconds from one to the next. */
+const WARNING_BEEPS = { begin: [780, 0.5], slow: [700, 0.15], fast: [900, 0.16], over: [420, 0.4] } as const;
 /** The gun counts as firing until this long after its last round, s. */
 const GUN_HOLD = 0.12;
 /** Rounds hit faster than the ear can tell apart: no more than one strike on the enemy in this time, s. */
@@ -88,7 +97,7 @@ export class Sound {
   private nextPound = 0;
   private lastPound: File | null = null;
   private noise!: AudioBuffer;
-  private live!: Record<'cabin' | 'wind' | 'buffet' | 'rolling' | 'gear' | 'rattle' | 'lock', GainNode> & {
+  private live!: Record<'cabin' | 'wind' | 'buffet' | 'rolling' | 'gear' | 'rattle' | 'lock' | 'warning', GainNode> & {
     windFilter: BiquadFilterNode;
   };
   private readonly clips = new Map<File, AudioBuffer>();
@@ -102,6 +111,10 @@ export class Sound {
   private quiet = true;
   private nextNote = 0;
   private nextBeep = 0;
+  private readonly alert = new WarningTune();
+  private warned: { part: WarningPart; source: AudioBufferSourceNode | null } = { part: null, source: null };
+  private nextWarning = 0;
+  private slowAlarm: AudioBuffer | null = null;
   private before: { ammo: number; missiles: number; enemyAmmo: number; struck: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
 
   /** Browsers allow sound only after a click or key press, so this is called from one. */
@@ -128,6 +141,8 @@ export class Sound {
     this.ease(this.strikes.gain, 0, 0.04);
     this.cease(this.gun);
     this.cease(this.enemyGun);
+    this.alert.clear();
+    this.warn(null, false);
   }
 
   update(frame: SoundFrame): void {
@@ -192,10 +207,12 @@ export class Sound {
       // The player's own end has just been heard.
       if (kind === 'down' && !(flight.crashed && distance(position, flight.position) < 40)) this.boom(Math.max(0.25, loudnessAt(far)), lateness(far));
     }
-    const alarm = flight.crashed ? null : alarmOf({ ground: frame.ground, stalled: flight.stalled, chased: frame.chased });
+    const alarm = flight.crashed ? null : alarmOf({ ground: frame.ground, stalled: flight.stalled, chased: frame.chased && frame.warning === null });
+    if (flight.crashed) this.alert.clear();
+    this.warn(flight.crashed ? null : this.alert.update(frame.warning, ctx.currentTime), alarm !== null && alarm !== 'behind');
     const lock = flight.crashed ? 0 : frame.lock;
     // A warning is heard over it.
-    this.ease(live.lock.gain, lock < 1 ? 0 : alarm ? LOCK_TONE.long * 0.25 : LOCK_TONE.long, 0.012);
+    this.ease(live.lock.gain, lock < 1 ? 0 : alarm || this.warned.part === 'fast' ? LOCK_TONE.long * 0.25 : LOCK_TONE.long, 0.012);
     if (lock === 0) this.nextBeep = 0;
     else if (lock < 1 && ctx.currentTime >= this.nextBeep) {
       this.nextBeep = ctx.currentTime + beepGap(lock);
@@ -276,7 +293,7 @@ export class Sound {
     };
     const flutter = this.filter('lowpass', 60, 1, this.world);
     this.live = {
-      cabin: this.gain(0, this.airframe), gear: this.gain(0, this.airframe), rattle: this.gain(0, this.strikes), lock: this.gain(0, this.alarms),
+      cabin: this.gain(0, this.airframe), gear: this.gain(0, this.airframe), rattle: this.gain(0, this.strikes), lock: this.gain(0, this.alarms), warning: this.gain(1, this.gain(WARNING_LOUD, this.alarms)),
       wind: hiss(windFilter), buffet: hiss(flutter, 0.5), rolling: hiss(this.filter('lowpass', 150, 1, this.world), 0.4),
       windFilter,
     };
@@ -355,6 +372,47 @@ export class Sound {
     source.start(this.ctx!.currentTime + wait, length ? LOOP_FROM : 0);
     source.onended = () => gain.disconnect();
     return source;
+  }
+
+  /** Play this part of the missile warning. A voice that speaks is heard over it. */
+  private warn(part: WarningPart, spoken: boolean): void {
+    const now = this.ctx!.currentTime;
+    this.ease(this.live.warning.gain, spoken ? 0.25 : 1, 0.05);
+    if (part !== this.warned.part) {
+      this.warned.source?.stop(now + 0.02);
+      this.warned = { part, source: null };
+      this.nextWarning = now;
+      const clip = this.clips.get('missilelock');
+      if (part && clip) {
+        const [from, to] = part === 'slow' ? [0, SLOW.cuts.length * SLOW.step] : WARNING[part];
+        const source = this.ctx!.createBufferSource();
+        source.buffer = part === 'slow' ? this.slowAlarm ??= this.cutSlow(clip) : clip;
+        source.connect(this.live.warning);
+        source.loop = part === 'slow' || part === 'fast';
+        [source.loopStart, source.loopEnd] = [from, to];
+        if (source.loop) source.start(now, from);
+        else source.start(now, from, to - from);
+        this.warned.source = source;
+      }
+    }
+    if (part && !this.warned.source && now >= this.nextWarning) {
+      const [pitch, gap] = WARNING_BEEPS[part];
+      this.nextWarning = now + gap;
+      this.note(pitch, pitch, gap * 0.5, 0.07, 'square', 0, this.live.warning);
+    }
+  }
+
+  private cutSlow(clip: AudioBuffer): AudioBuffer {
+    const { sampleRate: rate } = clip;
+    const [long, step, fade] = [SLOW.beep, SLOW.step, SLOW.fade].map((s) => Math.round(s * rate)) as [number, number, number];
+    const from = clip.getChannelData(0);
+    const out = this.ctx!.createBuffer(1, step * SLOW.cuts.length, rate);
+    const to = out.getChannelData(0);
+    SLOW.cuts.forEach((cut, n) => {
+      const start = Math.round(cut * rate);
+      for (let i = 0; i < long; i++) to[n * step + i] = from[start + i]! * Math.min(1, i / fade, (long - i) / fade);
+    });
+    return out;
   }
 
   /** A round has left: start the burst, or keep it going. */
