@@ -244,7 +244,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
   if (pylons.length === 0 || pylons.some(([x]) => x <= 0)) problems.push('pylons must be points under the right wing');
   const shape = root['wing'];
   const wing = (Array.isArray(shape) && shape.every((w) => isNumbers(w) && w.length === 4) ? shape : []) as [number, number, number, number][];
-  if (wing.length < 2 || wing.some(([x, , front, back], i) => x <= (wing[i - 1]?.[0] ?? 0) || front >= back)) problems.push('wing must be a list of [right, up, front, back] from the body to the tip');
+  if (wing.length < 2 || wing.length > 6 || wing.some(([x, , front, back], i) => x <= (wing[i - 1]?.[0] ?? 0) || front >= back)) problems.push('wing must be a list of [right, up, front, back] from the body to the tip');
   const glass = root['hudGlass'];
   const corners = Array.isArray(glass) ? glass.map((p, i) => point(p, `hudGlass.${i}`)) : null;
   if (glass !== undefined && !(corners && corners.length >= 4 && corners.every((p) => p[2] < 0))) {

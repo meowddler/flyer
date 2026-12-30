@@ -184,8 +184,10 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   `docs/flight-model.md`; `tests/physics.test.ts` holds the tolerances. Never copy GPL data (such as JSBSim's).
 - Keep the clean 1 g stall near 125 knots indicated. By the user's choice, a limiter like a real F-16's
   (`limits.gLimitCurve`) stops hard pulls short of the stall; the jet stalls only when slow.
-- Cloud on the wings, by the user's order from the real physics: `src/sim/vapour.ts` (suction, cooling, dew point; `HASTE`, `PEAK` and `CORE` are fitted by eye), drawn by `src/render/vapour.ts` on the
-  shape in `wing` of each aircraft's file, measured from its model (`D:\flyer-work\pw\wingmap.mjs`). First version pushed 2026-12-30; the user wants it far more extensive, like DCS, Microsoft Flight Simulator and the real thing.
+- Cloud on the wings, by the user's order from the real physics: `src/sim/vapour.ts` (suction, cooling, dew point, whirls from the wing roots; its constants are fitted by eye). `src/render/vapour.ts` draws it as a
+  real 3D cloud: slices across the line of sight, each point's cooling worked out from the shape in `wing` of each aircraft's file, measured from its model (`D:\flyer-work\pw\wingmap.mjs`). The user found flat sheets
+  on the wing far too little; the models are US Navy photographs of Super Hornets on Wikimedia Commons ("high-g maneuver causing vapor to form"): a dome over the whole jet when fast, two bursting streams from the wing
+  roots when slow and nose high. Straight from behind the player's own is thinner (`BEHIND`), so that it never hides the enemy. Second version pushed 2026-12-30; the user then asked for where, when and how much as the physics has it (blind behind the Su-30).
 - `handling.turnDrag` (0.65) lets the jets off part of a turn's drag, because the user found they lost speed too fast. Top speeds stay as published:
   about Mach 1.1 low down, Mach 2 for the Su-30 at 40,000 ft.
 - `handling.turnBoost` (1.35) makes every jet turn quicker than real, because the user found a full circle too slow, and the F/A-18E has 9 G instead of its real 7.5, so that

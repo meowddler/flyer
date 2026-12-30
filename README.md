@@ -48,7 +48,7 @@ The enemy feels G too. It can all be switched off in Settings.
 
 ## Cloud on the wings
 
-In a hard turn low down, white cloud flashes over the wings and thin lines trail from their tips, as on real jets: lift is low pressure, the air expands and cools, and its water becomes visible.
+In a hard turn low down, white cloud bursts out over the wings, as on real jets, and thin lines trail from their tips. Near the speed of sound it grows into a dome; slow and nose high, it streams from the wing roots. The reason: lift is low pressure, the air expands and cools, and its water becomes visible.
 The heavy F/A-18 and Su-30 show it sooner than the lighter Rafale and Tejas. High up the air is too dry for it.
 
 ## Controls

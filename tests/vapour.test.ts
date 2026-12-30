@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
-import { wingSheets } from '../src/render/vapour';
+import { cloudBox } from '../src/render/vapour';
 import { humidity, vapourOf } from '../src/sim/vapour';
 
 const by = (id: string) => AIRCRAFT.find((a) => a.id === id)!;
-const at = (id: string, g: number, y = 500, airspeed = 230) => vapourOf(by(id), { g, airspeed, position: { y } });
+const at = (id: string, g: number, y = 500, airspeed = 230, alpha = 0.1) => vapourOf(by(id), { g, airspeed, mach: airspeed / 340, alpha, position: { y } });
 /** The least G with cloud on the wing. */
 const onset = (id: string, y = 500): number => {
   let g = 1;
@@ -23,7 +23,7 @@ describe('cloud on the wings', () => {
   });
 
   it('comes sooner the more each square metre of wing has to lift', () => {
-    const flight = { g: 6, airspeed: 230, position: { y: 500 } };
+    const flight = { g: 6, airspeed: 230, mach: 0.68, alpha: 0.1, position: { y: 500 } };
     for (const spec of AIRCRAFT) expect(vapourOf({ ...spec, mass: spec.mass * 1.2 }, flight).wing).toBeGreaterThan(vapourOf(spec, flight).wing * 1.1);
   });
 
@@ -42,18 +42,31 @@ describe('cloud on the wings', () => {
     expect(at('rafale', 6, 500, 160).tip).toBeGreaterThan(at('rafale', 6, 500, 260).tip * 1.5);
   });
 
-  it('lies on the real wings: as wide as the jet, over the missiles, and on both sides', () => {
+  it('grows from the wing into a dome near the speed of sound', () => {
+    const height = (g: number, airspeed: number): number => 2 * cloudBox(by('fa-18e').wing, at('fa-18e', g, 500, airspeed)).half.y;
+    expect(height(9, 200)).toBeGreaterThan(height(5, 200) * 1.3);
+    expect(height(9, 310)).toBeGreaterThan(5);
+    expect(height(9, 310)).toBeGreaterThan(height(9, 200) * 1.5);
+  });
+
+  it('streams from the wing roots with the nose high, and bursts sooner the higher it is', () => {
+    const [low, high] = [at('fa-18e', 4, 500, 120, 0.12), at('fa-18e', 4, 500, 120, 0.42)];
+    expect(low.root).toBeLessThan(low.need);
+    expect(high.root).toBeGreaterThan(high.need * 1.5);
+    expect(high.burst).toBeLessThan(low.burst - 3);
+  });
+
+  it('fits round the real wings: as wide as the jet, and over the missiles', () => {
     for (const { id, wing, wingSpan, pylons } of AIRCRAFT) {
-      const geometry = wingSheets(wing);
-      geometry.computeBoundingBox();
-      const { min, max } = geometry.boundingBox!;
-      expect(max.x, id).toBeCloseTo(-min.x, 5);
-      expect(Math.abs(2 * max.x - wingSpan), id).toBeLessThan(1.4);
+      const { middle, half } = cloudBox(wing, at(id, 9));
+      expect(middle.x, id).toBe(0);
+      expect(half.x, id).toBeGreaterThan(wingSpan / 2 - 0.4);
+      expect(middle.z - half.z, id).toBeLessThan(wing[0]![2]);
+      expect(middle.z + half.z, id).toBeGreaterThan(wing[0]![3]);
       for (const [x, y] of pylons) {
         const n = wing.findIndex((w) => w[0] >= x);
         expect(Math.max(wing[n - 1]![1], wing[n]![1]), id).toBeGreaterThan(y);
       }
-      expect([...geometry.attributes['position']!.array].every(Number.isFinite), id).toBe(true);
     }
   });
 });

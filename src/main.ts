@@ -829,7 +829,7 @@ function startGame(): void {
     missiles.fly(combat, (1 - t) * STEP);
     body.position.copy(position);
     body.quaternion.copy(orientation);
-    vapours.me.update(spec, flight, position, orientation, place, rig.camera.position, dt);
+    vapours.me.update(spec, flight, position, orientation, place, rig.camera.position, dt, true);
     if (flight.onGround) rolled += flight.airspeed * dt;
     jet.update({
       ...(simulation.hands ?? controls), afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time,

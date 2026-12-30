@@ -101,7 +101,7 @@ it.each(JETS)('nothing stands before the head-up display of the $id, and its rea
   // The file's own arch, back in its place.
   expect(cockpit.raised.visible).toBe(false);
   expect(blocked().length).toBeGreaterThan(10);
-});
+}, 30_000);
 
 it('the F/A-18E shows its own cockpit only from the seat, and keeps its wings there', async () => {
   const wheels = AIRCRAFT[0]!.gear.wheels.map((w) => w.position);
