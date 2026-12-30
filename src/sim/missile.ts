@@ -7,10 +7,13 @@ import { addScaled, clamp, copyVec, cross, DEG, dot, length, normalize, rotate, 
 export interface MissileSpec {
   /** Carried on a flight. */
   count: number;
-  /** A jet this near the nose, degrees, and this near, m, is locked on to after so many seconds. */
+  /** Up to `lockNear`, m, the target is big: it may be this far off the nose, degrees, and takes so many seconds. Out at `lockRange` it is small, and the `Far` ones hold. */
+  lockNear: number;
   lockAngle: number;
-  lockRange: number;
   lockTime: number;
+  lockRange: number;
+  lockAngleFar: number;
+  lockTimeFar: number;
   /** Only from behind, where the hot engines show: this near to straight behind the target, degrees. */
   tailAngle: number;
   /** It turns this many times as fast as the line to the target does. */
@@ -35,7 +38,7 @@ export interface MissileSpec {
 }
 
 const FIELDS = [
-  'count', 'lockAngle', 'lockRange', 'lockTime', 'tailAngle', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'turnDrag', 'life', 'minSpeed', 'blast',
+  'count', 'lockNear', 'lockAngle', 'lockTime', 'lockRange', 'lockAngleFar', 'lockTimeFar', 'tailAngle', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'turnDrag', 'life', 'minSpeed', 'blast',
 ] as const satisfies readonly (keyof MissileSpec)[];
 
 /** Check a missile file, naming every bad field. */
@@ -113,6 +116,12 @@ export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec,
   return speed > spec.minSpeed && !(missile.homing && closing <= 0);
 }
 
+/** What a lock takes at a distance: how near the nose, degrees, and how long, s. Harder the farther away. */
+export function lockAt(spec: MissileSpec, distance: number): { angle: number; time: number } {
+  const t = clamp((distance - spec.lockNear) / (spec.lockRange - spec.lockNear), 0, 1);
+  return { angle: spec.lockAngle + (spec.lockAngleFar - spec.lockAngle) * t, time: spec.lockTime + (spec.lockTimeFar - spec.lockTime) * t };
+}
+
 /** Locks on to the jet near the nose, and lets go at once when it leaves that area. */
 export class MissileLock {
   /** 0 with nothing there, 1 locked on. */
@@ -125,10 +134,12 @@ export class MissileLock {
   update(shooter: FlightState, target: FlightState, spec: MissileSpec, dt: number): void {
     const away = addScaled(copyVec(vec3(), target.position), shooter.position, -1);
     const far = length(away);
-    const ahead = dot(rotate(vec3(), shooter.orientation, vec3(0, 0, -1)), away) > far * Math.cos(spec.lockAngle * DEG);
+    const { angle, time } = lockAt(spec, far);
+    // Once locked, it holds on more easily than it took hold.
+    const ahead = dot(rotate(vec3(), shooter.orientation, vec3(0, 0, -1)), away) > far * Math.cos((this.locked ? spec.lockAngle : angle) * DEG);
     const behind = dot(rotate(vec3(), target.orientation, vec3(0, 0, -1)), away) > far * Math.cos(spec.tailAngle * DEG);
     const seen = ahead && behind && far < spec.lockRange && !shooter.crashed && !shooter.onGround && !target.crashed;
     // The hair makes up for rounding, so that it takes the time it says.
-    this.hold = seen ? Math.min(1, this.hold + dt / spec.lockTime + 1e-9) : 0;
+    this.hold = seen ? Math.min(1, this.hold + dt / time + 1e-9) : 0;
   }
 }

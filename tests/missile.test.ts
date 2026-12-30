@@ -77,21 +77,31 @@ const fly = (player: Simulation, combat: Combat, seconds: number, off = 0, homin
 const flying = (combat: Combat) => combat.missiles.filter((m) => m.live).length;
 
 describe('the lock', () => {
-  it('takes two seconds, within 12 degrees and 5 km', () => {
-    const { player, combat } = meet(2500);
-    combat.lock.hold = 0;
-    fly(player, combat, 1.95, 10);
-    expect(combat.lock.locked).toBe(false);
-    fly(player, combat, 0.1, 10);
-    expect(combat.lock.locked).toBe(true);
-    const far = meet(5400);
-    fly(far.player, far.combat, 3);
-    expect(far.combat.lock.hold).toBe(0);
+  it('is quick and easy close behind the jet, slow and hard far away, and impossible beyond 5 km', () => {
+    const takes = (ahead: number, off: number): number => {
+      const { player, combat } = meet(ahead);
+      combat.lock.hold = 0;
+      let t = 0;
+      // Both fly at one speed, so the distance hardly changes.
+      for (; t < 6 && !combat.lock.locked; t += STEP) fly(player, combat, STEP, off);
+      return combat.lock.locked ? t : Infinity;
+    };
+    const times = [600, 1000, 2333, 3500, 4800].map((d) => takes(d, 0));
+    expect(times[0]).toBeCloseTo(1, 1);
+    expect(times[1]).toBeCloseTo(1, 1);
+    expect(times[2]).toBeGreaterThan(1.8);
+    expect(times[2]).toBeLessThan(2.2);
+    expect(times[3]).toBeGreaterThan(times[2]! + 0.5);
+    expect(times[4]).toBeGreaterThan(3.5);
+    expect(takes(5400, 0)).toBe(Infinity);
+    expect(takes(800, 11)).toBeLessThan(1.1);
+    expect(takes(4500, 11)).toBe(Infinity);
+    expect(takes(4500, 6)).toBeLessThan(5);
   });
 
   it('drops at once when the jet leaves that area', () => {
     const { player, combat } = meet(2500);
-    fly(player, combat, 2.1);
+    fly(player, combat, 2.5);
     expect(combat.lock.locked).toBe(true);
     fly(player, combat, STEP, 13);
     expect(combat.lock.hold).toBe(0);
@@ -109,9 +119,9 @@ describe('the lock', () => {
   it('is needed to launch, and each press sends one', () => {
     const { player, combat } = meet(2500);
     fly(player, combat, 0.5, 0, true);
-    fly(player, combat, 1.7);
+    fly(player, combat, 2.2);
     expect(flying(combat)).toBe(0);
-    expect(combat.sinceRefused).toBeCloseTo(2.2, 1);
+    expect(combat.sinceRefused).toBeCloseTo(2.7, 1);
     fly(player, combat, 0.5, 0, true);
     expect([flying(combat), combat.missilesLeft]).toEqual([1, MISSILE.count - 1]);
     fly(player, combat, STEP);
@@ -252,7 +262,7 @@ describe('the missiles under the wings', () => {
       expect(new Set(xs).size, id).toBe(6);
     }
     const { player, combat } = meet(2500);
-    fly(player, combat, 2.1);
+    fly(player, combat, 2.5);
     const sides = [0, 1].map(() => {
       fly(player, combat, STEP);
       const before = combat.missiles.filter((m) => m.live);

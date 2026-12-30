@@ -1,8 +1,11 @@
 {
   "count": 6,
+  "lockNear": 1000,
   "lockAngle": 12,
+  "lockAngleFar": 7,
   "lockRange": 5000,
-  "lockTime": 2,
+  "lockTime": 1,
+  "lockTimeFar": 4,
   "tailAngle": 60,
   "gain": 3,
   "maxOffNose": 45,

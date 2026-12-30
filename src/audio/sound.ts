@@ -2,7 +2,7 @@ import type { CombatEvent } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import type { Vec3 } from '../sim/math';
 import { engineOf, type EngineVoice } from './engines';
-import { alarmOf, lateness, loudnessAt, mixOf, strikeLoudness } from './mix';
+import { alarmOf, beepGap, lateness, loudnessAt, mixOf, strikeLoudness } from './mix';
 
 export interface SoundFrame {
   /** Which jet, for its engines. */
@@ -23,13 +23,13 @@ export interface SoundFrame {
   enemy: { jet: string; position: Vec3; power: number; afterburner: number; ammo: number } | null;
   ground: 'PULL UP' | 'GEAR UP' | null;
   chased: boolean;
-  /** Missiles left, and whether one is locked on. */
+  /** Missiles left, and how far the sight has locked on: 0 not at all, 1 locked. */
   missiles: number;
-  locked: boolean;
+  lock: number;
 }
 
-/** The quiet, nearly unbroken tone while a missile is locked on: Hz, and seconds from one note to the next. */
-const LOCK_TONE = [960, 0.16] as const;
+/** Short beeps while the sight locks on, then one long one for as long as it holds: Hz, and how loud. */
+const LOCK_TONE = { pitch: 1050, beep: 0.36, long: 0.3 } as const;
 
 /** Seconds between the starts of each alarm. */
 const BEAT = { 'pull up': 1.7, gear: 2.6, stall: 1.9, behind: 0.18 } as const;
@@ -88,7 +88,7 @@ export class Sound {
   private nextPound = 0;
   private lastPound: File | null = null;
   private noise!: AudioBuffer;
-  private live!: Record<'cabin' | 'wind' | 'buffet' | 'rolling' | 'gear' | 'rattle', GainNode> & {
+  private live!: Record<'cabin' | 'wind' | 'buffet' | 'rolling' | 'gear' | 'rattle' | 'lock', GainNode> & {
     windFilter: BiquadFilterNode;
   };
   private readonly clips = new Map<File, AudioBuffer>();
@@ -192,12 +192,15 @@ export class Sound {
       // The player's own end has just been heard.
       if (kind === 'down' && !(flight.crashed && distance(position, flight.position) < 40)) this.boom(Math.max(0.25, loudnessAt(far)), lateness(far));
     }
-    if (frame.locked && !flight.crashed && ctx.currentTime >= this.nextBeep) {
-      const [pitch, gap] = LOCK_TONE;
-      this.nextBeep = ctx.currentTime + gap;
-      this.note(pitch, pitch, gap * 0.9, 0.03, 'sine');
-    }
     const alarm = flight.crashed ? null : alarmOf({ ground: frame.ground, stalled: flight.stalled, chased: frame.chased });
+    const lock = flight.crashed ? 0 : frame.lock;
+    // A warning is heard over it.
+    this.ease(live.lock.gain, lock < 1 ? 0 : alarm ? LOCK_TONE.long * 0.25 : LOCK_TONE.long, 0.012);
+    if (lock === 0) this.nextBeep = 0;
+    else if (lock < 1 && ctx.currentTime >= this.nextBeep) {
+      this.nextBeep = ctx.currentTime + beepGap(lock);
+      this.note(LOCK_TONE.pitch, LOCK_TONE.pitch, 0.055, LOCK_TONE.beep, 'sine');
+    }
     if (alarm && ctx.currentTime >= this.nextNote) {
       this.nextNote = ctx.currentTime + BEAT[alarm];
       if (alarm === 'behind') this.note(420, 420, 0.1, 0.17, 'square');
@@ -273,10 +276,14 @@ export class Sound {
     };
     const flutter = this.filter('lowpass', 60, 1, this.world);
     this.live = {
-      cabin: this.gain(0, this.airframe), gear: this.gain(0, this.airframe), rattle: this.gain(0, this.strikes),
+      cabin: this.gain(0, this.airframe), gear: this.gain(0, this.airframe), rattle: this.gain(0, this.strikes), lock: this.gain(0, this.alarms),
       wind: hiss(windFilter), buffet: hiss(flutter, 0.5), rolling: hiss(this.filter('lowpass', 150, 1, this.world), 0.4),
       windFilter,
     };
+    const tone = ctx.createOscillator();
+    tone.frequency.value = LOCK_TONE.pitch;
+    tone.connect(this.live.lock);
+    tone.start();
     this.gun = { out: this.gain(1, this.guns), burst: null, last: -Infinity };
     this.enemyGun = { out: this.gain(1, this.guns), burst: null, last: -Infinity };
     void Promise.all(FILES.map((file) => this.load(file)));

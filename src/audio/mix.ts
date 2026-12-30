@@ -47,6 +47,9 @@ export const strikeLoudness = (distance: number): number => clamp(loudnessAt(dis
 /** Seconds a far sound comes late. Kept short, so that a hit still belongs to its shot. */
 export const lateness = (distance: number): number => Math.min(0.9, distance / 340);
 
+/** Seconds from one beep to the next while the sight locks on, `hold` going from 0 to 1. */
+export const beepGap = (hold: number): number => 0.3 - 0.21 * clamp(hold, 0, 1);
+
 export type Alarm = 'pull up' | 'gear' | 'stall' | 'behind' | null;
 
 /** One alarm at a time, the most urgent first. */

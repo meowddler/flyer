@@ -98,8 +98,10 @@ Permanent, by the user's order, for every session and every time a browser is op
    **Homing missile: done, approved 2026-12-30:** `src/sim/missile.ts`, every number in `src/data/weapons/missile.json` (made up for
    play), passed into `Combat`. Z sends one, six for every jet, only with a lock (otherwise NO LOCK shows). `drag` and `turnDrag` are tuned so that close shots hit and a
    late hard break beats one that has slowed down (`tests/missile.test.ts`). Only the player has them; `ace.ts` does not know of them yet.
-   **Harder shot: done, approved 2026-12-30:** a lock takes 2 s, within 12 degrees and 5 km, and only from behind (`tailAngle`). `burn`, `drag` and `life` let it catch a jet 5 km ahead.
+   **Harder shot: done, approved 2026-12-30:** a lock takes 1 s within 12 degrees up to 1 km, rising to 4 s within 7 degrees at 5 km (`lockAt`), by the user's choice, and only from behind (`tailAngle`). `burn`, `drag` and `life` let it catch a jet 5 km ahead.
    Three missiles hang under each wing at the aircraft file's `pylons` and leave left and right in turn (`stationOf`); `src/render/missiles.ts` draws them, hung and flying, from the user's model.
+   **Lock square and beeps, by the user's choice ("the beeps are perfect": keep their pitch and rhythm; they must be loud):** a small square (never a ring) roams about the nose while the enemy is in front, slides onto it and follows it with
+   beeps that speed up (`beepGap`), then one long beep while locked. `src/hud/seeker.ts` moves the square, for show only.
    A new jet needs `pylons` clear of its own tanks and pods.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then

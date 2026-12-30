@@ -51,8 +51,8 @@ export interface HudFrame {
     enemy: { name: string; position: Vector3; distance: number; health: number } | null;
     /** While in reach: where to put the nose, and where the nose is at that distance. */
     aim: { circle: Vector3; nose: Vector3 } | null;
-    /** Homing missiles left, whether one is locked on, and seconds since the key was pressed in vain. */
-    missiles: { left: number; locked: boolean; key: string; sinceRefused: number };
+    /** Homing missiles left, whether one is locked on, where the square that looks for the enemy is, and seconds since the key was pressed in vain. */
+    missiles: { left: number; locked: boolean; square: Vector3 | null; key: string; sinceRefused: number };
   } | null;
   /** Height of the aircraft origin when standing on its wheels, m. */
   parkedHeight: number;
@@ -415,11 +415,13 @@ export class Hud {
         ctx.fillRect(at.x - 18 * s, at.y - r - 9 * s, 0.36 * enemy.health * s, 4 * s);
       }
     }
-    if (enemy && at && missiles.locked && missiles.left > 0) {
-      // Close round the red frame, and its words below the distance.
-      const r = Math.max(13 * s, (9 / Math.max(enemy.distance, 20)) * this.focal(camera)) + 4 * s;
-      this.stroke(() => ctx.rect(at.x - r, at.y - r, 2 * r, 2 * r), AMBER, 2);
-      this.text(`MISSILE LOCK   ${missiles.key}`, at.x, at.y + r + 25 * s, 14, 'center', AMBER);
+    const square = missiles.square && this.place(missiles.square, camera);
+    if (enemy && square) {
+      const frame = Math.max(13 * s, (9 / Math.max(enemy.distance, 20)) * this.focal(camera));
+      const r = missiles.locked ? frame + 4 * s : 9 * s;
+      this.stroke(() => ctx.rect(square.x - r, square.y - r, 2 * r, 2 * r), AMBER, missiles.locked ? 2.5 : 1.8);
+      // Below the distance.
+      if (missiles.locked) this.text(`MISSILE LOCK   ${missiles.key}`, square.x, square.y + frame + 29 * s, 14, 'center', AMBER);
     }
     if (!aim) return;
     const [circle, nose] = [this.place(aim.circle, camera), this.place(aim.nose, camera)];

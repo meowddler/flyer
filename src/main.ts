@@ -18,6 +18,7 @@ import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
+import { Seeker } from './hud/seeker';
 import { Missiles } from './render/missiles';
 import { Patrol } from './render/patrol';
 import { SWING_TIME, TitleView } from './render/title';
@@ -105,6 +106,7 @@ function startGame(): void {
   const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE);
   const missiles = new Missiles(scene, MISSILE.count);
   void missiles.load();
+  const seeker = new Seeker();
   let paused = true;
   let started = false;
   /** The camera's way from the main screen to the flight, 0 to 1, or null. */
@@ -539,7 +541,7 @@ function startGame(): void {
     const aim = !crashed && distance < GUN_REACH ? drawn(aimPoint(simulation.flight, enemy.flight).point) : null;
     return {
       ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim,
-      missiles: { left: missilesLeft, locked: lock.locked, key: keyName(settings.keys.missile[0]!), sinceRefused },
+      missiles: { left: missilesLeft, locked: lock.locked, square: seeker.shown ? seeker.at : null, key: keyName(settings.keys.missile[0]!), sinceRefused },
       down: crashed && crashReason === 'SHOT DOWN',
       enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health: foe.health },
     };
@@ -662,7 +664,7 @@ function startGame(): void {
       sound.update({
         jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
         sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false,
-        missiles: combat?.missilesLeft ?? 0, locked: combat !== null && combat.lock.locked && combat.missilesLeft > 0,
+        missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.hold : 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),
       });
@@ -702,6 +704,10 @@ function startGame(): void {
       camera.updateProjectionMatrix();
     }
 
+    const { onGround, crashed: lost } = flight;
+    seeker.update(position, orientation, foe && !foe.crashed ? rivalPosition : null, {
+      hold: combat?.lock.hold ?? 0, left: combat?.missilesLeft ?? 0, lockRange: MISSILE.lockRange, ready: !onGround && !lost,
+    }, dt);
     hud.draw({
       flight,
       orientation,
