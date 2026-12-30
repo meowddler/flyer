@@ -160,7 +160,8 @@ const CLEAR_HEIGHT = 60;
 /** Whether any solid part of the airframe, or its middle, is inside a building. */
 export function buildingStrike(state: FlightState, spec: AircraftSpec, field: Airfield | null): string | null {
   const { position: p, orientation } = state;
-  if (!field || p.y > CLEAR_HEIGHT) return null;
+  // On a shelf in a mountain a building stands high above the airbase, but not above the ground.
+  if (!field || (p.y > CLEAR_HEIGHT && p.y - surfaceAt(field, p.x, p.z) > CLEAR_HEIGHT)) return null;
   const struck = inBuilding(field, p.x, p.y, p.z) || spec.hardPoints.some(({ position }) => {
     [arm.x, arm.y, arm.z] = position;
     rotate(arm, orientation, arm);

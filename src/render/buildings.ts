@@ -38,7 +38,11 @@ const SURFACE = {
   inside: `c *= 1.0 - 0.25 * line(h, 5.0, 0.35); c *= 0.8 + 0.3 * noise(vec2(h, v) * 0.6); c *= 0.42; glow = c * vec3(1.0, 0.8, 0.55) * 1.6;`,
 } as const;
 
-function surface(color: number, kind: keyof typeof SURFACE): MeshLambertMaterial {
+/** Each surface with snow lying on whatever looks up. */
+const SNOWED = new Map<Material, MeshLambertMaterial>();
+const NEVER_SNOWED = new Set<keyof typeof SURFACE>(['inside', 'lamp', 'glass']);
+
+function surface(color: number, kind: keyof typeof SURFACE, snowy = false): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ color });
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uNight'] = night;
@@ -69,11 +73,15 @@ function surface(color: number, kind: keyof typeof SURFACE): MeshLambertMaterial
           float v = upright > 0.5 ? vPlace.y : vPlace.z;
           vec3 c = diffuseColor.rgb;
           ${SURFACE[kind]}
+          ${snowy ? `float lies = smoothstep(0.45, 0.8, way.y) * smoothstep(0.12, 0.42, noise(vPlace.xz * 0.35) * 0.6 + noise(vPlace.xz * 1.7) * 0.4);
+          c = mix(c, vec3(0.74, 0.78, 0.84), lies);
+          glow *= 1.0 - lies;` : ''}
           diffuseColor.rgb = c;
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n        totalEmissiveRadiance += glow * ${kind === 'inside' ? '(0.35 + 0.65 * uNight)' : 'uNight'};`);
   };
-  material.customProgramCacheKey = () => kind;
+  material.customProgramCacheKey = () => `${kind}${snowy ? ' snow' : ''}`;
+  if (!snowy && !NEVER_SNOWED.has(kind)) SNOWED.set(material, surface(color, kind, true));
   return material;
 }
 
@@ -118,9 +126,9 @@ const ARCH_RISE = 1.6;
 const ARCH_TALL = ARCH_BOARD - ARCH_RISE;
 
 /** One building, its front to the north before it is turned. What stands out from it is thin or small: the solid part is what the simulation has. */
-export function build({ x, z, width, depth, height, facing, kind, site, open = false }: Building): Group {
+export function build({ x, z, width, depth, height, facing, kind, site, up: shelf = 0, open = false }: Building): Group {
   const root = new Group();
-  root.position.set(x, 0, z);
+  root.position.set(x, shelf, z);
   root.rotation.y = (-facing * Math.PI) / 180;
   /** `up` is its middle, `ahead` towards the front. */
   const put = (material: Material, geometry: BufferGeometry, right: number, up: number, ahead: number): Mesh => {
@@ -169,6 +177,30 @@ export function build({ x, z, width, depth, height, facing, kind, site, open = f
         for (const s of [-0.3, 0, 0.3]) block(LAMP, 1.8, 0.12, 0.5, door.h - 0.55, -depth / 2 + (depth * (row + 0.6)) / 4, s * door.w);
       }
     } else for (const s of [-0.25, 0.25]) block(LAMP, 1.2, 0.3, 0.4, door.h + 0.9, depth / 2 + 0.3, s * width);
+  } else if (kind === 'cavern') {
+    // A concrete front let into the rock, a gallery behind it, and doors of steel slid open into the walls.
+    const door = { w: width * DOORWAY.width, h: height * DOORWAY.height };
+    const side = (width - door.w) / 2;
+    const front = depth / 2;
+    for (const s of [-1, 1]) {
+      block(CONCRETE, side, height, depth, height / 2, 0, s * (width / 2 - side / 2));
+      // Buttresses.
+      block(CONCRETE, side + 0.6, height * 0.8, 2.4, height * 0.4, front + 0.2, s * (width / 2 - side / 2));
+      block(DOORS, 0.5, door.h, 2.6, door.h / 2, front - 1.7, s * (door.w / 2 - 0.1));
+      block(INSIDE, 0.1, door.h, depth - 4, door.h / 2, -1.5, s * (door.w / 2 - 0.05));
+    }
+    block(CONCRETE, width - 0.2, height, DOORWAY.back, height / 2, -front + DOORWAY.back / 2);
+    block(CONCRETE, door.w, height - door.h, depth - 0.4, (height + door.h) / 2);
+    block(CONCRETE, width, 1, 2.8, height - 0.5, front - 0.6);
+    block(DARK, door.w, 0.5, 0.5, door.h + 0.3, front + 0.1);
+    block(INSIDE, door.w, door.h, 0.1, door.h / 2, -front + DOORWAY.back + 0.1);
+    block(INSIDE, door.w, 0.1, depth - 4, door.h - 0.06, -1.5);
+    for (let row = 0; row < 6; row++) {
+      const ahead = -front + 4 + ((depth - 8) * row) / 5;
+      block(DARK, door.w, 0.4, 0.4, door.h - 0.25, ahead);
+      for (const s of [-0.3, 0, 0.3]) block(LAMP, 1.8, 0.12, 0.5, door.h - 0.5, ahead, s * door.w);
+    }
+    for (const s of [-0.4, 0.4]) block(LAMP, 1.2, 0.3, 0.4, door.h + 1, front + 0.3, s * width);
   } else if (kind === 'tower') {
     put(WHITEWASH, new CylinderGeometry(width * 0.27, width * 0.33, height, 8), 0, height / 2, 0);
     for (const y of [0.3, 0.55, 0.8]) block(GLASS, 1.4, 2.2, width * 0.62, height * y);
@@ -343,7 +375,7 @@ export function build({ x, z, width, depth, height, facing, kind, site, open = f
 }
 
 /** All that share a material become one mesh: hundreds of buildings, a handful of draws. */
-export function merge(groups: Group[]): Mesh[] {
+export function merge(groups: Group[], snowy = false): Mesh[] {
   const parts = new Map<Material, BufferGeometry[]>();
   for (const group of groups) {
     group.updateMatrixWorld(true);
@@ -356,7 +388,7 @@ export function merge(groups: Group[]): Mesh[] {
       parts.set(material, list);
     });
   }
-  return [...parts].map(([material, geometries]) => new Mesh(mergeGeometries(geometries), material));
+  return [...parts].map(([material, geometries]) => new Mesh(mergeGeometries(geometries), (snowy && SNOWED.get(material)) || material));
 }
 
 /** A name painted on a board. */

@@ -1,14 +1,17 @@
-import { AdditiveBlending, BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Points, ShaderMaterial, type Vector3 } from 'three';
-import { type Airfield, isPaved, SHOULDER } from '../sim/airfield';
+import { AdditiveBlending, BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Points, ShaderMaterial, Vector3 } from 'three';
+import { type Airfield, isPaved, type Outpost, SHOULDER, toOutpost } from '../sim/airfield';
 import { build, merge, night, sign } from './buildings';
 import type { Palette } from './haze';
 import { AIM_DISTANCE } from './markings';
 import { JetShade, Tarmac } from './tarmac';
-import { plantTrees, Trees } from './trees';
+import { firShape, plantTrees, treeShape, Trees } from './trees';
 
 const PAPI_ANGLES = [2.5, 2.83, 3.17, 3.5];
 const WHITE = new Color(0xe2e2da);
 const RED = new Color(1, 0.12, 0.08);
+
+const UP = new Vector3(0, 1, 0);
+const local = new Vector3();
 
 interface Lamp { x: number; y: number; z: number; color: Color; /** Its size, m. */ size: number }
 
@@ -64,7 +67,10 @@ function wire(field: Airfield): LineSegments {
   return new LineSegments(geometry, new LineBasicMaterial({ color: 0x3a3c3c, transparent: true, opacity: 0.55 }));
 }
 
-/** Runways, taxiways, lights, trees and buildings, built from the airfield file. */
+/** Beyond this nothing is drawn of an outpost, m: only from high up would there be anything to see. */
+const SEEN = 15_000;
+
+/** Runways, taxiways, lights, trees and buildings, built from the airfield file. One that lies elsewhere on the map (`at`) is turned and set down there. */
 export class Airbase {
   readonly root = new Group();
   readonly jetShade = new JetShade();
@@ -75,11 +81,16 @@ export class Airbase {
   /** Lamps on the ground are hard to see by day. */
   private readonly lamps = { value: 1 };
 
-  constructor(field: Airfield, palette: Palette) {
+  constructor(field: Airfield, palette: Palette, private readonly at: Outpost | null = null) {
     const trees = plantTrees(field);
-    this.trees = new Trees(trees);
+    this.trees = new Trees(trees, field.snowy ? firShape : treeShape);
     this.tarmac = new Tarmac(field, palette, trees);
-    this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.jetShade.mesh, this.trees.root, wire(field));
+    this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.trees.root, wire(field));
+    // There is one jet to throw shade, and the first base has it.
+    if (at) {
+      this.root.position.set(at.x, at.height, at.z);
+      this.root.rotation.y = (-at.turn * Math.PI) / 180;
+    } else this.root.add(this.jetShade.mesh);
 
     const lamps: Lamp[] = [];
     const floods: Lamp[] = [];
@@ -141,7 +152,7 @@ export class Airbase {
     (this.papi.geometry.getAttribute('color') as Float32BufferAttribute).setUsage(DynamicDrawUsage);
     this.root.add(this.papi);
 
-    this.root.add(...merge(field.buildings.map(build)));
+    this.root.add(...merge(field.buildings.map(build), !!field.snowy));
     for (const b of field.buildings) if (b.name) this.root.add(sign(b.name, b));
     for (const { name, hangar } of field.squadrons) {
       const home = field.buildings.find((b) => b.x === hangar.x && b.z === hangar.z);
@@ -151,14 +162,22 @@ export class Airbase {
 
   /** For a sun in this direction. `dark` is 0 by day and 1 in the evening. */
   setLight(sun: Vector3, dark: number): void {
-    this.tarmac.shade(sun);
+    this.tarmac.shade(this.at ? sun.clone().applyAxisAngle(UP, (this.at.turn * Math.PI) / 180) : sun);
     this.jetShade.setSun(sun);
     night.value = dark;
     this.lamps.value = 0.55 + 0.45 * dark;
   }
 
   /** Colour the approach lights for where they are seen from: red too low, white too high, two of each on the slope. */
-  update(eye: Vector3): void {
+  update(from: Vector3): void {
+    const { at } = this;
+    let eye = from;
+    if (at) {
+      const [x, z] = toOutpost(at, from.x, from.z);
+      eye = local.set(x, from.y - at.height, z);
+      this.root.visible = eye.length() < SEEN;
+      if (!this.root.visible) return;
+    }
     this.trees.update(eye);
     const color = this.papi.geometry.getAttribute('color');
     const position = this.papi.geometry.getAttribute('position');

@@ -173,7 +173,13 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
 - The map (`src/hud/map.ts`, key L, and Map in both menus): in Free flight click where to fly from and drag for the way; a low start near a canyon goes into it (`src/sim/drop.ts`). Starting again returns to
   that spot. In Practice it only shows where both jets are. No small map in the corner, to keep the screen clean. Its picture is painted from the real land by `src/render/map-picture.ts`.
 - Controller support comes soon. Phone is far off: the user said not to think about it, design for it or test it now (2026-12-30).
-- Second base (blueprint approved 2026-12-30): in the Snow mountains where the East canyon meets the Great valley, near x 26000, z -6600, one runway along the valley, shelters in the rock, no homes. It replaces the Green plain spot (`SECOND_BASE`).
+- Mountain base (blueprint approved 2026-12-30, **done, approved 2026-12-30**): `src/data/airfields/mountain.json`, written by the same `tools/airbase-layout.py`, at `SECOND_BASE` in the Snow
+  mountains. One runway (01/19) along the valley, four shelters in the rock (`cavern`), missiles on shelves in the slopes, no homes. It is an `Outpost` in `HOME_BASE.others` with axes of its own, turned with the valley: go through
+  `toOutpost` and `fromOutpost`. `basin` in `terrain.ts` shapes the floor, the cliff and the shelves, `COLD` brings the snow down. Inside a cavern `surfaceAt` gives its floor and `land.ts` leaves a hole in the hillside (`isHollow`).
+  `tests/mountain.test.ts` rolls every jet out of a shelter. Flights cannot start parked there yet: Free flight, Map, click beside it.
+- Land kept for drawing (`KEPT` in `land.ts`): patches asked for a moment ago are never dropped (`IN_USE`), or a start from the map could wait for ever in the dark.
+- Pilots: `src/render/crew.ts`, our own, made from simple shapes, one `CrewSpec` for each jet and two people in the Su-30, as in life. Their hands follow the stick and throttle; hidden from the seat (`takeSeat`).
+  **Done, approved 2026-12-30.** A new jet needs one (`tests/crew.test.ts`).
 - Ask `surfaceAt(field, x, z)` for the ground anywhere, never y = 0: wheels, crashes, rounds, missiles, flares, cameras, HUD and scenery do. Water counts as a crash. Enemies measure height from `landAhead`;
   a lock needs a clear line (`isClear`); PULL UP looks along the path (`timeToImpact`).
 - `src/render/land.ts` draws it: patches of 64 x 64 squares, finest near the eye, each melting into the coarser one, worked out in `patch-worker.ts`. Close by they are exactly the solid

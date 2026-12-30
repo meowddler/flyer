@@ -70,7 +70,7 @@ export interface Spawn {
   heading: number;
   airspeed: number;
   throttle: number;
-  /** Parked on its wheels. The height in `position` is then ignored. */
+  /** Parked on its wheels. The height in `position` is then the ground's. */
   onGround?: boolean;
 }
 
@@ -126,7 +126,7 @@ export function createFlightState(spec: AircraftSpec, spawn: Spawn): FlightState
     stalled: false,
     afterburner: 0,
   };
-  if (parked) state.position.y = parkedHeight(spec);
+  if (parked) state.position.y = spawn.position.y + parkedHeight(spec);
   return state;
 }
 

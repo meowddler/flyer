@@ -4,6 +4,7 @@ import {
 import type { Point } from '../sim/aircraft';
 import { addHarness, addQuadrants, type ArchSpec, glassOf, hangLevers, type Lever, raiseArch, repaint } from './cockpits';
 import { createFlame } from './flames';
+import { type CrewSpec, seatCrew } from './crew';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import type { Panel } from './panels';
@@ -42,6 +43,7 @@ export interface JetSpec {
   brakeRods?: readonly string[];
   cockpit: {
     panel: Panel;
+    crew: readonly CrewSpec[];
     /** The pilot's eye in the file's frame. */
     eye: Point;
     levers?: readonly Lever[];
@@ -223,6 +225,7 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   const moveQuadrants = addQuadrants(seat, spec.cockpit.panel.quadrants);
   const moveHands = spec.cockpit.panel.hands && addHands(seat, spec.cockpit.panel.hands);
   if (spec.cockpit.panel.harness) addHarness(seat, spec.cockpit.panel.harness);
+  const { crew, move: moveCrew } = seatCrew(root, seat, spec.cockpit.crew);
   // Glass is drawn without hiding what is behind it.
   frame.traverse((object) => {
     if (object instanceof Mesh && (object.material as Material).transparent) (object.material as Material).depthWrite = false;
@@ -230,10 +233,11 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), ...(arch ? [arch.real] : [])], raised: arch?.raised, panel: spec.cockpit.panel },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), ...(arch ? [arch.real] : [])], crew, raised: arch?.raised, panel: spec.cockpit.panel },
     update(pose) {
       moveLevers(pose);
       moveHands?.(pose);
+      moveCrew(pose);
       moveQuadrants(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       const up = 1 - gear;

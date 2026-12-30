@@ -1,5 +1,5 @@
 import { clamp } from '../sim/math';
-import { DRY, MAP, SEA } from '../sim/terrain';
+import { COLD, DRY, MAP, SEA } from '../sim/terrain';
 
 /** Side of the square shown on the map, m, and of its picture, pixels. */
 export const MAP_SPAN = 68_000;
@@ -32,6 +32,8 @@ export function paintMap(shape: (x: number, z: number) => number, from: number, 
       const [x, z] = [(x0 + i * step) / 1000, (z0 + j * step) / 1000];
       const dry = Math.min(...DRY.map((d) => Math.hypot((x - d.x) / d.rx, (z - d.z) / d.rz)));
       if (h > 0 && h < 1100) color = mix(color, [172, 128, 88], 0.75 * clamp((1.1 - dry) / 0.35, 0, 1));
+      const cold = clamp((COLD.far - Math.hypot(x * 1000 - COLD.x, z * 1000 - COLD.z)) / (COLD.far - COLD.near), 0, 1);
+      color = mix(color, [214, 220, 227], cold * 0.8);
       const [gx, gz] = [(heights[at + 1]! - h) / step, (heights[at + wide]! - h) / step];
       const light = clamp((1 + (gx + gz) * 0.75) / Math.sqrt(1 + gx * gx + gz * gz), 0.3, 1.35);
       color = [color[0] * light, color[1] * light, color[2] * light];

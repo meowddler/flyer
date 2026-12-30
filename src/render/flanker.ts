@@ -4,6 +4,7 @@ import {
 import type { Point } from '../sim/aircraft';
 import { addQuadrants, glassOf, hangLevers, raiseArch } from './cockpits';
 import { createFlame } from './flames';
+import { FLANKER_CREW, seatCrew } from './crew';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import { FLANKER_PANEL } from './panels';
@@ -204,6 +205,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   root.add(seat);
   const moveQuadrants = addQuadrants(seat, FLANKER_PANEL.quadrants);
   const moveHands = addHands(seat, FLANKER_PANEL.hands!);
+  const { crew, move: moveCrew } = seatCrew(root, seat, FLANKER_CREW);
 
   const metal = new MeshStandardMaterial({ color: 0x5f5349, roughness: 0.5, metalness: 0.35, flatShading: true, side: DoubleSide });
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });
@@ -221,9 +223,10 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), arch.real], raised: arch.raised, panel: FLANKER_PANEL },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), arch.real], crew, raised: arch.raised, panel: FLANKER_PANEL },
     update(pose) {
       moveHands(pose);
+      moveCrew(pose);
       moveQuadrants(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);

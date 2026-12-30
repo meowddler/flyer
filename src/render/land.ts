@@ -1,8 +1,8 @@
 import {
   BufferAttribute, BufferGeometry, CustomBlending, DataTexture, Group, LinearFilter, Mesh, PlaneGeometry, ShaderMaterial, Sphere, Vector2, Vector3, Vector4,
 } from 'three';
-import { type Airfield, inOutline } from '../sim/airfield';
-import { DRY, MAP, SEA } from '../sim/terrain';
+import { type Airfield, DOORWAY, fromOutpost, HOLE_EDGE, inOutline } from '../sim/airfield';
+import { COLD, DRY, MAP, SEA } from '../sim/terrain';
 import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
 import { FINEST, isSunk, type Patch, patchIndex } from './patch';
 import { groundTexture } from './tarmac';
@@ -16,8 +16,10 @@ export const REACH = 3.6;
 export const MELT = 0.9;
 const WHOLE = FINEST * 2 ** (LEVELS - 1);
 const CORNER = { x: Math.round((MAP.x - WHOLE / 2) / FINEST) * FINEST, z: Math.round((MAP.z - WHOLE / 2) / FINEST) * FINEST };
-/** Patches kept, about 130 KB each. */
+/** Patches kept, about 130 KB each, and more only while they are in use. */
 const KEPT = 520;
+/** One asked for this short a time ago is in use, ms: while a far place is got ready the old one is still being drawn, and neither may push the other out. */
+const IN_USE = 4000;
 const WORKERS = Math.min(4, Math.max(2, Math.floor((globalThis.navigator?.hardwareConcurrency ?? 4) / 3)));
 
 /** One square of the map at one level. */
@@ -78,6 +80,15 @@ function baseMask(field: Airfield): { map: DataTexture; box: Vector4 } {
   return { map, box: new Vector4(x0, z0, w, d) };
 }
 
+/** Where the mountain is hollow behind the open front of a shelter: its middle and the way in, half its size, and its roof, m on the map. */
+function hollowsOf(field: Airfield): { at: Vector4; size: Vector3 }[] {
+  return (field.others ?? []).flatMap((o) => o.field.buildings.filter((b) => b.kind === 'cavern').map((b) => {
+    const [x, z] = fromOutpost(o, b.x, b.z);
+    const way = ((b.facing + o.turn) * Math.PI) / 180;
+    return { at: new Vector4(x, z, Math.sin(way), -Math.cos(way)), size: new Vector3((b.width * DOORWAY.width) / 2 + HOLE_EDGE, b.depth / 2, o.height + b.height * DOORWAY.height + HOLE_EDGE) };
+  }));
+}
+
 /** Light on a slope, 1 on level ground. */
 const LIGHT_GLSL = /* glsl */ `
       float lightOn(vec3 n) {
@@ -97,6 +108,7 @@ export class Land {
   private readonly index = new BufferAttribute(patchIndex(), 1);
   /** What has been worked out: a mesh, or null for the bottom of the sea. In the order they were last used. */
   private readonly patches = new Map<string, Mesh | null>();
+  private readonly asked = new Map<string, number>();
   private readonly pinned = new Set<string>();
   private readonly waiting = new Set<string>();
   private readonly workers: Worker[] = [];
@@ -106,11 +118,13 @@ export class Land {
   /** `ground` tells how high the land is. */
   constructor(field: Airfield, palette: Palette, private readonly ground: (x: number, z: number) => number) {
     const base = baseMask(field);
+    const hollows = hollowsOf(field);
     const uniforms = {
+      uHollows: { value: hollows.map((h) => h.at) }, uHollowSizes: { value: hollows.map((h) => h.size) },
       ...palette, uOffset: { value: this.offset }, uEye: { value: this.eye }, uTime: this.time, uFogDensity: { value: FOG_DENSITY },
       uGrass: { value: groundTexture('grass') }, uBase: { value: base.map }, uBox: { value: base.box },
     };
-    this.materials = Array.from({ length: LEVELS }, (_, level) => landMaterial(uniforms, level));
+    this.materials = Array.from({ length: LEVELS }, (_, level) => landMaterial(uniforms, level, hollows.length));
     this.sea = createSea(uniforms);
     this.root.add(this.sea, this.land);
     for (let i = 0; i < WORKERS; i++) {
@@ -119,6 +133,7 @@ export class Land {
         if ('from' in data) return this.strips.forEach((tell) => tell(data.from, data.pixels));
         this.busy[i]!--;
         this.waiting.delete(data.key);
+        this.asked.set(data.key, performance.now());
         this.patches.set(data.key, this.meshOf(data.key, data.patch));
       };
       this.workers.push(worker);
@@ -155,12 +170,14 @@ export class Land {
     this.eye.set(camera.x, up, camera.z);
     const missing: { square: Square; distance: number }[] = [];
     const used = new Set<string>();
+    const clock = performance.now();
     const ready = ({ key }: Square): boolean => {
       const mesh = this.patches.get(key);
       if (mesh === undefined) return false;
       if (!used.has(key)) {
         // Used now, so it goes to the end of the line.
         used.add(key);
+        this.asked.set(key, clock);
         this.patches.delete(key);
         this.patches.set(key, mesh);
       }
@@ -186,7 +203,7 @@ export class Land {
       this.busy[least]!++;
       this.workers[least]!.postMessage({ key, x, z, size });
     }
-    this.forget(used);
+    this.forget(used, clock);
     return missing.length === 0;
   }
 
@@ -201,21 +218,22 @@ export class Land {
     for (const key of this.patches.keys()) this.pinned.add(key);
   }
 
-  private forget(used: ReadonlySet<string>): void {
+  private forget(used: ReadonlySet<string>, clock: number): void {
     if (this.patches.size <= KEPT) return;
     for (const [key, mesh] of this.patches) {
       if (this.patches.size <= KEPT * 0.9) return;
-      if (used.has(key) || this.pinned.has(key) || Number(key[0]) >= LEVELS - 3) continue;
+      if (used.has(key) || this.pinned.has(key) || Number(key[0]) >= LEVELS - 3 || clock - (this.asked.get(key) ?? 0) < IN_USE) continue;
       mesh?.geometry.deleteAttribute('position').deleteAttribute('coarse').deleteAttribute('slope').setIndex(null);
       mesh?.geometry.dispose();
       this.patches.delete(key);
+      this.asked.delete(key);
     }
   }
 }
 
 type Uniforms = Record<string, { value: unknown }>;
 
-function landMaterial(uniforms: Uniforms, level: number): ShaderMaterial {
+function landMaterial(uniforms: Uniforms, level: number, hollows: number): ShaderMaterial {
   const reach = level === LEVELS - 1 ? 1e9 : FINEST * 2 ** level * REACH;
   return new ShaderMaterial({
     // Drawn with everything solid, but the last pixel at the water's edge is mixed with the sea behind it.
@@ -251,6 +269,8 @@ function landMaterial(uniforms: Uniforms, level: number): ShaderMaterial {
       uniform sampler2D uBase;
       uniform vec4 uBox;
       uniform vec3 uTint;
+      ${hollows ? `uniform vec4 uHollows[${hollows}];
+      uniform vec3 uHollowSizes[${hollows}];` : ''}
       ${HORIZON_GLSL}
       uniform float uFogDensity;
       varying vec2 vPlane;
@@ -281,11 +301,23 @@ function landMaterial(uniforms: Uniforms, level: number): ShaderMaterial {
         return 1.0 - smoothstep(0.75, 1.1, least);
       }
 
+      // The face of a rock from close by, round 1: grain, ledges and gullies. Along it and up it, m.
+      float rockFace(vec2 face) {
+        float grit = noise(face * vec2(0.35, 0.9)) * 0.45 + noise(face * vec2(1.1, 2.6) + 7.0) * 0.35 + noise(face * 6.0) * 0.2;
+        float crack = smoothstep(0.12, 0.55, noise(face * vec2(0.24, 0.045) + 31.0)) * (0.55 + 0.45 * smoothstep(0.1, 0.4, noise(face * vec2(0.8, 0.12) + 5.0)));
+        return (0.5 + grit) * (0.55 + 0.6 * crack);
+      }
+
       void main() {
         // The sea is already painted, and lies below everything else.
         float edge = clamp((vHeight - (${SEA.toFixed(1)})) / max(fwidth(vHeight), 1e-4) + 0.5, 0.0, 1.0);
         if (edge <= 0.0) discard;
         vec2 at = vPlane + uOffset;
+        ${hollows ? `if (vDepth < 6000.0) for (int i = 0; i < ${hollows}; i++) {
+          vec2 off = at - uHollows[i].xy;
+          vec2 way = uHollows[i].zw;
+          if (vHeight < uHollowSizes[i].z && abs(dot(off, vec2(-way.y, way.x))) < uHollowSizes[i].x && abs(dot(off, way)) < uHollowSizes[i].y) discard;
+        }` : ''}
         vec2 seen = (at - uBox.xy) / uBox.zw;
         vec2 own = all(lessThan(abs(seen - 0.5), vec2(0.5))) ? texture2D(uBase, seen).rg : vec2(0.0);
         float inside = smoothstep(0.35, 0.65, own.r);
@@ -295,11 +327,12 @@ function landMaterial(uniforms: Uniforms, level: number): ShaderMaterial {
         float rough = cells(400.0, 1.0) * 0.4 + cells(100.0, 1.0) * 0.35 + cells(20.0, 1.0) * 0.25;
         float arid = clamp(dryness(at) + (rough - 0.5) * 0.4, 0.0, 1.0);
 
+        float cold = 1.0 - smoothstep(${COLD.near.toFixed(1)}, ${COLD.far.toFixed(1)}, length(at - vec2(${COLD.x.toFixed(1)}, ${COLD.z.toFixed(1)})) + (rough - 0.5) * 1500.0);
         float field = cells(250.0, 0.02);
         vec3 farm = mix(vec3(0.075, 0.13, 0.045), vec3(0.2, 0.2, 0.085), field);
         farm *= 0.82 + 0.36 * cells(20.0, 1.0);
         // Nobody ploughs a hillside.
-        float wild = max(smoothstep(0.0012, 0.006, steep + (rough - 0.5) * 0.003), smoothstep(90.0, 170.0, vHeight));
+        float wild = max(smoothstep(0.0012, 0.006, steep + (rough - 0.5) * 0.003), max(smoothstep(90.0, 170.0, vHeight), cold));
         vec3 meadow = mix(vec3(0.045, 0.09, 0.03), vec3(0.135, 0.15, 0.06), smoothstep(0.3, 0.7, rough));
         meadow = mix(meadow, vec3(0.17, 0.165, 0.09), smoothstep(700.0, 1700.0, vHeight + (rough - 0.5) * 500.0));
         vec3 scrub = mix(vec3(0.27, 0.19, 0.105), vec3(0.2, 0.175, 0.085), smoothstep(0.35, 0.7, rough));
@@ -310,10 +343,21 @@ function landMaterial(uniforms: Uniforms, level: number): ShaderMaterial {
         layer = mix(layer, 0.5, smoothstep(0.3, 1.2, fwidth(vHeight / 17.0)));
         vec3 rock = mix(vec3(0.15, 0.142, 0.13), vec3(0.27, 0.255, 0.23), layer);
         rock = mix(rock, mix(vec3(0.23, 0.115, 0.06), vec3(0.42, 0.27, 0.16), layer), arid);
+        if (cold > 0.0 && vDepth < 2500.0) {
+          // Gullies and ledges to be seen from close by, where jets roll up to the rock.
+          float seen = 1.0 - smoothstep(0.4, 1.4, max(max(fwidth(at.x), fwidth(at.y)), fwidth(vHeight)));
+          float turn = smoothstep(0.35, 0.65, abs(n.z) / (abs(n.x) + abs(n.z) + 1e-4));
+          rock *= mix(1.0, mix(rockFace(vec2(at.y, vHeight)), rockFace(vec2(at.x, vHeight)), turn), cold * seen);
+        }
         float bare = smoothstep(0.1, 0.24, steep + (rough - 0.5) * 0.1);
         open = mix(open, rock * (0.75 + 0.5 * rough), bare);
         // Snow, not on the steepest faces.
         float snow = smoothstep(1750.0, 2250.0, vHeight + (rough - 0.5) * 700.0 - 1500.0 * max(steep - 0.25, 0.0));
+        // Round the mountain base it lies all the way down, thinner on the valley floor, with grass and stones showing.
+        vec2 askew = vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8);
+        float fine = mix(noise(askew / 1.3), 0.5, smoothstep(0.3, 1.0, fwidth(askew.x) / 1.3));
+        float drift = noise(at / 61.0) * 0.4 + noise(askew / 19.0) * 0.28 + noise(at / 5.7) * 0.18 + fine * 0.14;
+        snow = max(snow, cold * smoothstep(0.24, 0.56, drift + 0.16 * smoothstep(10.0, 500.0, vHeight) - 0.55 * max(steep - 0.2, 0.0)));
         open = mix(open, vec3(0.72, 0.76, 0.82), snow * (1.0 - smoothstep(0.42, 0.62, steep)));
         // A beach, wet where the sea reaches it.
         float shore = vHeight - (${SEA.toFixed(1)}) + (rough - 0.5) * 2.5;
@@ -333,7 +377,7 @@ function landMaterial(uniforms: Uniforms, level: number): ShaderMaterial {
         vec3 blades = texture2D(uGrass, vPlane / 2.5).rgb / mean;
         vec3 tufts = texture2D(uGrass, turned / 12.5).rgb / mean;
         // No grass on rock.
-        float grown = 1.0 - bare * (1.0 - inside);
+        float grown = 1.0 - max(bare, snow) * (1.0 - inside);
         color *= mix(vec3(1.0), blades, 0.75 * grown * exp(-vDepth / 60.0)) * mix(vec3(1.0), tufts, 0.7 * grown * exp(-vDepth / 450.0));
         float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
         gl_FragColor = vec4(mix(color * uTint * lightOn(n), horizon(vTo), fog), edge);

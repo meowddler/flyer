@@ -111,6 +111,7 @@ class Ground {
 export class JetShade {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly away = new Vector2();
+  private readonly ground = { value: 0 };
   private readonly soft = { value: 0 };
   private readonly dark = { value: 0 };
 
@@ -118,15 +119,16 @@ export class JetShade {
     this.mesh = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new ShaderMaterial({
       depthWrite: false, side: DoubleSide,
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
-      uniforms: { uAway: { value: this.away }, uSoft: this.soft, uDark: this.dark },
+      uniforms: { uAway: { value: this.away }, uGround: this.ground, uSoft: this.soft, uDark: this.dark },
       vertexShader: /* glsl */ `
         uniform vec2 uAway;
+        uniform float uGround;
         varying vec2 vOn;
         void main() {
           vOn = position.xz;
           vec4 at = modelMatrix * vec4(position, 1.0);
-          at.xz += uAway * at.y;
-          at.y = 0.0;
+          at.xz += uAway * (at.y - uGround);
+          at.y = uGround;
           gl_Position = projectionMatrix * viewMatrix * at;
           ${LIFT_GLSL}
         }`,
@@ -153,14 +155,17 @@ export class JetShade {
     this.away.copy(awayFrom(sun));
   }
 
-  update(at: { x: number; y: number; z: number }, facing: Quaternion, span: number): void {
+  /** `ground` is the height of the level ground below. */
+  update(at: { x: number; y: number; z: number }, facing: Quaternion, span: number, ground = 0): void {
     const { mesh } = this;
-    mesh.visible = at.y < SHADE_HEIGHT;
+    const up = at.y - ground;
+    this.ground.value = ground;
+    mesh.visible = up < SHADE_HEIGHT;
     mesh.position.set(at.x, at.y, at.z);
     mesh.quaternion.copy(facing);
     mesh.scale.setScalar(span);
-    this.soft.value = 0.02 + at.y * 0.0025;
-    this.dark.value = 0.62 * Math.max(0, 1 - at.y / SHADE_HEIGHT);
+    this.soft.value = 0.02 + up * 0.0025;
+    this.dark.value = 0.62 * Math.max(0, 1 - up / SHADE_HEIGHT);
   }
 }
 
@@ -173,8 +178,9 @@ export class Tarmac {
 
   constructor(private readonly field: Airfield, palette: Palette, private readonly trees: readonly { x: number; z: number; size: number }[]) {
     const strip = (i: number): Vector3 => {
-      const r = field.runways[i] ?? field.runways[0];
-      return new Vector3(middleOf(r).x, r.minZ, r.maxZ);
+      const r = field.runways[i];
+      // One that is not there lies where nobody comes.
+      return r ? new Vector3(middleOf(r).x, r.minZ, r.maxZ) : new Vector3(1e6, 0, 0);
     };
     this.material = new ShaderMaterial({
       depthWrite: false,
@@ -182,7 +188,7 @@ export class Tarmac {
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
       uniforms: {
         ...palette, uFogDensity: { value: FOG_DENSITY }, uAsphalt: { value: groundTexture('asphalt') }, uConcrete: { value: groundTexture('concrete') },
-        uStrips: { value: [strip(0), strip(1)] },
+        uStrips: { value: [strip(0), strip(1)] }, uSnow: { value: field.snowy ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
         attribute vec2 stuff;
@@ -206,6 +212,7 @@ export class Tarmac {
         uniform vec3 uStrips[2];
         uniform float uFogDensity;
         uniform float uNight;
+        uniform float uSnow;
         ${HORIZON_GLSL}
         ${NOISE_GLSL}
         varying vec2 vAt;
@@ -286,6 +293,10 @@ export class Tarmac {
             color = vec3(1.0, 0.72, 0.36);
             alpha = uNight * 0.5 * much * much;
           }
+          // Ploughed snow along the edges, and a little blown over what has been cleared.
+          vec3 white = vec3(0.7, 0.74, 0.8) * (0.86 + 0.2 * fine);
+          if (kind == 5) color = mix(color, white, uSnow);
+          else if (kind < 3) color = mix(color, white, uSnow * (kind == 1 ? 0.25 : 0.5) * smoothstep(0.5, 0.85, broad * 0.6 + noise(vAt / vec2(3.0, 9.0)) * 0.5));
           if (kind == 1 || kind == 3) color = mix(color, vec3(0.012), rubber());
           float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
           vec3 lit = kind == 7 ? color : color * uTint * 1.12;
@@ -305,7 +316,7 @@ export class Tarmac {
       [r.minX - SHOULDER, r.maxZ + 45], [r.maxX + SHOULDER, r.maxZ + 45], [r.maxX + SHOULDER, r.minZ - 45], [r.minX - SHOULDER, r.minZ - 45],
     ]);
     const [concrete, roads] = [pavementOf(field), roadsOf(field)];
-    for (const b of field.buildings) if (b.kind !== 'wall' && b.kind !== 'mast' && b.kind !== 'arch' && !ON_CONCRETE.has(b.kind)) ground.fringe('dirt', floorOf(b), 3);
+    for (const b of field.buildings) if (!b.up && b.kind !== 'cavern' && b.kind !== 'wall' && b.kind !== 'mast' && b.kind !== 'arch' && !ON_CONCRETE.has(b.kind)) ground.fringe('dirt', floorOf(b), 3);
     for (const s of concrete) ground.fringe('dirt', s, 5);
     for (const s of shoulders) ground.fringe('dirt', s, 7);
     for (const s of roads) ground.fringe('dirt', s, 2.5);
@@ -330,8 +341,11 @@ export class Tarmac {
       ground.fringe('shade', whole, 0.4 + height * 0.05, dark);
     };
     for (const b of this.field.buildings) {
+      // Up on a slope there is no level ground to paint it on.
+      if (b.up) continue;
       const top = ['shelter', 'radar', 'bunker', 'bank'].includes(b.kind) ? b.height * 0.8 : b.height;
       if (b.kind === 'mast') cast(floorOf({ ...b, width: 0.4, depth: 0.4 }), top);
+      else if (b.kind === 'cavern') ground.fill('shade', floorOf(b), 0.6);
       else if (b.kind === 'arch') {
         // The board hangs in the air, so its shade lies away from it.
         const low = floorOf({ ...b, depth: 0.3 }).map(([x, z]): Spot => [x + away[0] * (top - ARCH_BOARD), z + away[1] * (top - ARCH_BOARD)]);

@@ -1,4 +1,4 @@
-"""Lays out the home base and writes src/data/airfields/home.json. Change it here, not by hand."""
+"""Lays out the home base and the mountain base and writes src/data/airfields/home.json and mountain.json. Change them here, not by hand."""
 import json,math,random
 rnd=random.Random(7)
 roads=[];taxi=[];aprons=[];B=[];squads=[];pads=[]
@@ -43,7 +43,7 @@ def strip(to,pts,w,name=None,r=None):
     """A strip with curved bends. Its ends are moved onto whatever they were meant to meet."""
     pts=[(x-OFF,z) for x,z in pts]
     pts=rounded(pts,r if r is not None else 75 if to is taxi else 32)
-    lines=[o["points"] for o in to]+([[(0,0),(0,-3048)],[(1065.99,-980),(1065.99,-3420)]] if to is taxi else [])
+    lines=[o["points"] for o in to]+(MIDDLES if to is taxi else [])
     for k in(0,-1):
         near=min((nearest(pts[k],l) for l in lines),default=(1e9,0,0))
         if near[0]<9: pts[k]=near[1]
@@ -118,6 +118,7 @@ def add(kind,x,z,w,d,h,f,check=True,m=1.5,pave=True):
         if w_: print("CLASH",kind,x,z,w_)
     B.append(b); return b
 # ---- runways and taxiways
+MIDDLES=[[(0,0),(0,-3048)],[(1065.99,-980),(1065.99,-3420)]]
 R=[{"minX":-22.86,"maxX":22.86,"minZ":-3048,"maxZ":0},{"minX":1043.14,"maxX":1088.86,"minZ":-3420,"maxZ":-980}]
 # Straight lines beside and across the runways; a curve only where a jet turns.
 A=[(0,-23.5),(161.5,-23.5),(161.5,-3024.5),(0,-3024.5)]
@@ -290,11 +291,80 @@ prop("radar",585,-1580,7,7,13,40)
 for x,z,f in((520,-1478,350),(512,-1477,352),(505,-1525,80),(452,-1640,10),(447,-1652,10),(655,-1445,95),(410,-1610,0),(410,-1622,0),(600,-1440,30),(404,-258,96),(466,-2800,10),(757,-3240,84),(640,-1035,100),(500,-1312,3),(492,-1312,3)): prop("truck",x,z,2.6,7.5,3,f)
 F={"name":"Home base","runways":R,"taxiways":taxi,"aprons":aprons,"roads":roads,"pads":pads,"boundary":[list(p) for p in P[:-1]],"supply":[list(p) for p in D],"stands":stands,"squadrons":squads,"buildings":B,
  "starts":{"runway":{"position":{"x":0,"y":0,"z":-60},"heading":0,"airspeed":0,"throttle":0,"onGround":True},"air":{"position":{"x":0,"y":1500,"z":9000},"heading":0,"airspeed":257,"throttle":0.9}}}
-out=['{']
-for i,(k,v) in enumerate(F.items()):
-    c=',' if i<len(F)-1 else ''
-    if isinstance(v,list): out.append(f'  "{k}": [\n'+',\n'.join('    '+json.dumps(e) for e in v)+f'\n  ]{c}')
-    elif isinstance(v,dict): out.append(f'  "{k}": {{\n'+',\n'.join(f'    "{a}": {json.dumps(e)}' for a,e in v.items())+f'\n  }}{c}')
-    else: out.append(f'  "{k}": {json.dumps(v)}{c}')
-open(__import__('os').path.join(__import__('os').path.dirname(__file__),'../src/data/airfields/home.json'),'w',encoding='utf8',newline='\n').write('\n'.join(out)+'\n}\n')
+def write(F,name):
+    out=['{']
+    for i,(k,v) in enumerate(F.items()):
+        c=',' if i<len(F)-1 else ''
+        if isinstance(v,list): out.append(f'  "{k}": [\n'+',\n'.join('    '+json.dumps(e) for e in v)+f'\n  ]{c}')
+        elif isinstance(v,dict): out.append(f'  "{k}": {{\n'+',\n'.join(f'    "{a}": {json.dumps(e)}' for a,e in v.items())+f'\n  }}{c}')
+        else: out.append(f'  "{k}": {json.dumps(v)}{c}')
+    open(__import__('os').path.join(__import__('os').path.dirname(__file__),'../src/data/airfields/'+name),'w',encoding='utf8',newline='\n').write('\n'.join(out)+'\n}\n')
+write(F,'home.json')
 from collections import Counter; print(len(P));print(Counter(b["kind"] for b in B),len(taxi),len(roads))
+
+# ==== The mountain base, after the blueprint the user approved. Its own axes: 0,0 is the middle of the runway, north along it.
+# `at` turns the blueprint's metres (from x 26000, z -6600 of the map) into them. The land round it is `BASIN` and `LEDGES` in src/sim/terrain.ts.
+TURN=5.97; GROUND=14
+roads=[];taxi=[];aprons=[];B=[];pads=[];stands=[]
+def at(x,z):
+    a=math.radians(TURN); x,z=x+20,z+60; return round(x*math.cos(a)+z*math.sin(a),1),round(z*math.cos(a)-x*math.sin(a),1)
+MIDDLES=[[(0,-1200),(0,1200)]]
+R=[{"minX":-22.86,"maxX":22.86,"minZ":-1200,"maxZ":1200}]
+strip(taxi,[(0,-1176.5),(300,-1176.5),(300,1176.5),(0,1176.5)],23,"A")
+# Four shelters in the rock on the east side, each with its own way in.
+FACE=772
+CAVES=(-420,-140,140,420)
+for z in CAVES: strip(taxi,[(300,z),(FACE-1,z)],23)
+turns(taxi,[([(0,-1200),(0,1200)],True)])
+for z in CAVES: aprons.append(corners([[FACE-46,z-21],[FACE-1,z-21],[FACE-1,z+21],[FACE-46,z+21]],10))
+# One road round the north end joins the two sides; lorries never cross the runway.
+strip(roads,[(-330,1240),(-330,-1330),(560,-1330),(560,650)],8)
+strip(roads,[(-330,786),(-745,786)],8); strip(roads,[(-330,-882),(-880,-882)],8); strip(roads,[(-330,1240),(-405,1240)],8); strip(roads,[(560,-1040),(760,-1040)],8); strip(roads,[(560,650),(860,690)],8)
+turns(roads,[])
+HX,HZ=at(-640,1170); aprons.append(corners([[HX-155,HZ-75],[HX+90,HZ-75],[HX+90,HZ+30],[HX-155,HZ+30]],16))
+def put(site,kind,x,z,w,d,h,f,name=None,m=.5,pave=True):
+    b=add(kind,x,z,w,d,h,f,m=m,pave=pave)
+    if site: b["site"]=site
+    if name: b["name"]=name
+    return b
+for i,z in enumerate(CAVES): put(None,"cavern",FACE+23,z,36,46,14,270,f"SHELTER {i+1}",m=0,pave=False)["open"]=True
+for z in(-280,0,280): put(None,"mast",FACE-14,z,1.2,1.2,19,270)
+# Helicopters, their hangar behind.
+for i in range(4): pads.append({"x":round(HX-122+i*60,1),"z":round(HZ-22,1)}); put("helicopters","helicopter",HX-122+i*60,HZ-22,14,17,4.8,0,pave=False)
+put("helicopters","hangar",HX-32,HZ+51,56,40,13,0,"HELICOPTERS",m=0,pave=False)["open"]=True
+# Fuel: three tanks inside banks.
+FX,FZ=at(-720,-1080)
+for d in(-52,0,52): put("fuel","tank",FX+d,FZ,34,34,13,0)
+for x,z,w,d in((FX,FZ-28,172,6),(FX,FZ+27,172,6),(FX-88,FZ-.5,6,46),(FX+88,FZ-.5,6,46)): put("fuel","bank",x,z,w,d,2.2,0)
+put("fuel","pipe",FX+20,FZ+42,1.6,20,1.2,0); put("fuel","block",FX+125,FZ+38,24,12,5,180,"FUEL")
+for i in range(3): put("fuel","truck",FX+60+i*9,FZ+47,2.6,9,3.2,0)
+# Ammunition: bunkers under earth, with a bank between each two.
+AX,AZ=at(-690,620)
+for i in range(5):
+    for z,f in((750,180),(822,0)):
+        put("ammunition","bunker",AX-115+i*62,z,18,26,6.4,f)
+        if i<4: put("ammunition","bank",AX-84+i*62,z,7,26,3.6,0)
+# Command and the control tower, with the power behind, and the radar at the other end.
+CX,CZ=at(760,-1080)
+put("command","block",CX+10,CZ+22,56,22,10,180,"COMMAND"); put("command","bunker",CX+80,CZ+18,30,34,7,180); put(None,"tower",CX-50,CZ+80,10,10,32,270)
+put("command","block",CX+20,CZ+84,44,16,7,0); put("command","mast",CX+52,CZ+28,1.2,1.2,24,180); put("power","block",CX+100,CZ+92,40,22,12,0,"POWER STATION")
+for i in range(3): put("power","tank",CX+80+i*20,CZ+72,12,12,15,0)
+for i in range(4): put(None,"truck",CX-10+i*8,CZ+66,2.6,8,3.2,0)
+DX,DZ=at(770,740)
+put("command","radar",DX,DZ+4,7,7,13,0); put("command","block",DX-30,DZ+8,26,12,6,0,"RADAR"); put("command","mast",DX+24,DZ+2,1.2,1.2,24,0)
+# Missiles against aircraft, on shelves up in the slopes: `LEDGES` in terrain.ts.
+for x,z,h in((-1350,-1500,400),(1330,-1480,430),(-1290,1560,480),(1220,1700,540)):
+    x,z=at(x,z); n=len(B)
+    put("missiles","truck",x,z,2.6,8,3.4,40)
+    for k in range(3):
+        a=math.radians(k*120+80); put("missiles","bank",x+math.sin(a)*27,z-math.cos(a)*27,26,5,2,math.degrees(a))
+        a=math.radians(k*120+20); put("missiles","launcher",x+math.sin(a)*17,z-math.cos(a)*17,3.2,9,4.6,math.degrees(a))
+    for b in B[n:]: b["up"]=h-GROUND
+# Watch towers where the valleys come in.
+for x,z,f in((-250,-1590,0),(330,-1620,0),(-1010,-560,290),(-1010,-190,250),(-330,1700,180),(250,1660,180)): put(None,"watch",x,z,4.5,4.5,10,f)
+P=[at(*p) for p in((-960,-1420),(-500,-1540),(500,-1700),(960,-1340),(1080,-950),(990,-700),(860,-600),(730,640),(980,710),(1040,1000),(840,1430),(100,1840),(-560,1800),(-940,1320),(-1100,700),(-1090,100),(-1060,-400),(-1060,-950))]
+area=lambda a,b,c,d:{"minX":a,"maxX":b,"minZ":c,"maxZ":d}
+start={"position":{"x":0,"y":0,"z":1150},"heading":0,"airspeed":0,"throttle":0,"onGround":True}
+write({"name":"Mountain base","turn":TURN,"runways":R,"taxiways":taxi,"aprons":aprons,"roads":roads,"pads":pads,"boundary":[list(p) for p in P],"supply":[],"stands":stands,"squadrons":[],"buildings":B,
+ "snowy":{"clear":[area(320,900,-760,800),area(-1300,-430,-700,20)]},"starts":{"runway":start,"air":start}},'mountain.json')
+print(Counter(b["kind"] for b in B),len(taxi),len(roads))

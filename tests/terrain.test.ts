@@ -58,7 +58,7 @@ describe('the land', () => {
     expect(top(-9000, -4000, -6000, 4000)).toBeGreaterThan(900);
     expect(top(-9000, 0, -13_000, -8000)).toBeGreaterThan(400);
     expect(top(5000, 9000, -8000, 0)).toBeGreaterThan(150);
-    const inland = survey.filter((s) => s.h > SEA + 5 && Math.hypot(s.x - 1000, s.z + 1700) > 9000 && Math.hypot(s.x - SECOND_BASE.x, s.z - SECOND_BASE.z) > 4500);
+    const inland = survey.filter((s) => s.h > SEA + 5 && Math.hypot(s.x - 1000, s.z + 1700) > 9000 && Math.hypot(s.x - SECOND_BASE.x, s.z - SECOND_BASE.z) > 3000);
     const flat = inland.filter(({ x, z, h }) => [[600, 0], [-600, 0], [0, 600], [0, -600]].every(([a, b]) => Math.abs(shapeOf(x + a!, z + b!) - h) < 15));
     expect(flat.length / inland.length).toBeLessThan(0.06);
   });
@@ -67,7 +67,7 @@ describe('the land', () => {
     const top = Math.max(...survey.map((s) => s.h));
     expect(top).toBeGreaterThan(3000);
     expect(top).toBeLessThan(HIGHEST);
-    for (const [a, b] of [[0, 0], [1200, 0], [0, -1500], [-1200, 900]] as const) expect(land.land(SECOND_BASE.x + a, SECOND_BASE.z + b)).toBeCloseTo(SECOND_BASE.height, 3);
+    for (const [a, b] of [[0, 0], [600, 0], [0, -1500], [-900, 900]] as const) expect(land.land(SECOND_BASE.x + a, SECOND_BASE.z + b)).toBeCloseTo(SECOND_BASE.height, 3);
   });
 
   it('has V canyons: narrow at the bottom, wider at the top, deep all along, and open at the end by the base', () => {

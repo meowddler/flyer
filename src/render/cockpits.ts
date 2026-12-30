@@ -17,6 +17,8 @@ export interface Cockpit {
   view: Object3D;
   /** Canopies seen through from inside, left out so that they do not tint the world. */
   glass: Object3D[];
+  /** The people in the jet, seen from outside only. */
+  crew?: Object3D;
   /** A cockpit shown only from the seat, about the eye. */
   inside?: Object3D;
   /** The canopy's front arch raised clear of the head-up display, shown from the seat in place of the real one. */
@@ -27,8 +29,9 @@ export interface Cockpit {
 }
 
 /** Show a jet as it is seen from the pilot's seat, or from anywhere else. */
-export function takeSeat({ glass, inside, raised }: Cockpit, seated: boolean): void {
+export function takeSeat({ glass, crew, inside, raised }: Cockpit, seated: boolean): void {
   for (const pane of glass) pane.visible = !seated;
+  if (crew) crew.visible = !seated;
   if (inside) inside.visible = seated;
   if (raised) raised.visible = seated;
 }

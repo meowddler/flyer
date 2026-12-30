@@ -2,6 +2,7 @@ import { CylinderGeometry, Group, Mesh, MeshStandardMaterial, type Object3D, Sph
 import type { Point } from '../sim/aircraft';
 import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel } from './models';
+import { TEJAS_CREW } from './crew';
 import { TEJAS_PANEL } from './panels';
 
 /* HAL Tejas by DG2BOSS, CC BY 4.0, taken apart and animated by the user. See CREDITS.md. The legs fold as in the file. */
@@ -45,6 +46,7 @@ const TEJAS: JetSpec = {
   // The file paints the inside like the outside, and has no stick.
   cockpit: {
     panel: TEJAS_PANEL,
+    crew: TEJAS_CREW,
     eye: [-0.015, 0.77, -2.4],
     arch: { lift: 0.12 },
     dark: {

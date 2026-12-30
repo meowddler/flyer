@@ -1,6 +1,6 @@
 import { BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { type Airfield, inBuilding, inOutline, isPaved, middleOf } from '../sim/airfield';
+import { type Airfield, inBuilding, inOutline, inside, isPaved, middleOf } from '../sim/airfield';
 
 /** A whole number from three others, always the same. */
 export function hash(x: number, z: number, k: number): number {
@@ -41,6 +41,29 @@ export function treeShape(far: 0 | 1 | 2 = 0): BufferGeometry {
   });
   return mergeGeometries(parts);
 }
+/** A fir one metre tall with snow on its branches. */
+export function firShape(far: 0 | 1 | 2 = 0): BufferGeometry {
+  const sides = [9, 6, 4][far]!;
+  const layers = [4, 3, 2][far]!;
+  const parts: BufferGeometry[] = [];
+  const paint = (g: BufferGeometry, shade: (y: number, out: number) => readonly [number, number, number]): void => {
+    const p = g.getAttribute('position');
+    const colors = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) colors.set(shade(p.getY(i), Math.hypot(p.getX(i), p.getZ(i))), i * 3);
+    g.setAttribute('color', new BufferAttribute(colors, 3));
+    parts.push(g.deleteAttribute('uv'));
+  };
+  if (far < 2) paint(new CylinderGeometry(0.014, 0.022, 0.2, 5, 1, true).translate(0, 0.1, 0).toNonIndexed(), () => [0.1, 0.075, 0.05]);
+  for (let k = 0; k < layers; k++) {
+    const [low, wide] = [0.13 + (k * 0.72) / layers, 0.21 * (1 - (k * 0.78) / layers)];
+    const tall = 0.36 + 0.5 / layers;
+    const top = Math.min(1, low + tall);
+    const cone = new CylinderGeometry(0.004, wide, top - low, sides, 1, true).rotateY(k * 0.7).translate(0, (low + top) / 2, 0).toNonIndexed();
+    // White on the upper part of each layer, dark needles at its edge.
+    paint(cone, (y, out) => (out > wide * 0.6 ? [0.028, 0.055, 0.035] : k === layers - 1 || y > low + 0.1 ? [0.5, 0.55, 0.6] : [0.05, 0.08, 0.055]));
+  }
+  return mergeGeometries(parts);
+}
 export const treeMaterial = (): MeshLambertMaterial => new MeshLambertMaterial({ vertexColors: true });
 
 export interface Tree { x: number; z: number; size: number; turn: number }
@@ -64,7 +87,10 @@ export function plantTrees(field: Airfield): Tree[] {
     // Groups of about 100 m.
     const group = part(hash(Math.floor(i / 7), Math.floor(j / 7), 5), 3);
     const edge = supply && around(45, (a, b) => !inOutline(field.supply, a, b));
-    if (part(h, 16) > (edge ? 0.42 : supply ? (wood(x, z) ? 0.44 : 0.01) : group > 0.8 ? 0.2 : 0.005)) continue;
+    if (field.snowy) {
+      // Small dense woods, as firs grow.
+      if (field.snowy.clear.some((c) => inside(c, x, z)) || part(h, 16) > (wood(x * 0.7, z * 0.7) ? 0.42 : 0.03)) continue;
+    } else if (part(h, 16) > (edge ? 0.42 : supply ? (wood(x, z) ? 0.44 : 0.01) : group > 0.8 ? 0.2 : 0.005)) continue;
     if (field.runways.some((r) => Math.abs(x - middleOf(r).x) < (z > r.minZ - 20 && z < r.maxZ + 20 ? 120 : 170))) continue;
     if (isPaved(field, x, z) || around(5, (a, b) => isPaved(field, a, b)) || around(supply ? 8 : 17, (a, b) => isPaved(field, a, b)) || around(6, (a, b) => inBuilding(field, a, 1, b)) || inBuilding(field, x, 1, z)) continue;
     trees.push({ x, z, size: 7 + 6 * part(h, 24), turn: part(h, 4) * 6.28 });
@@ -93,7 +119,7 @@ export class Trees {
   readonly root = new Group();
   private readonly patches: { x: number; z: number; ways: InstancedMesh[] }[] = [];
 
-  constructor(trees: readonly Tree[]) {
+  constructor(trees: readonly Tree[], shapeAt: (far: 0 | 1 | 2) => BufferGeometry = treeShape) {
     const lists = new Map<string, Tree[]>();
     for (const t of trees) {
       const key = `${Math.floor(t.x / PATCH)},${Math.floor(t.z / PATCH)}`;
@@ -101,7 +127,7 @@ export class Trees {
       if (list) list.push(t);
       else lists.set(key, [t]);
     }
-    const [shapes, material] = [([0, 1, 2] as const).map((far) => treeShape(far)), treeMaterial()];
+    const [shapes, material] = [([0, 1, 2] as const).map(shapeAt), treeMaterial()];
     const [at, size, turn, matrix, color, up] = [new Vector3(), new Vector3(), new Quaternion(), new Matrix4(), new Color(), new Vector3(0, 1, 0)];
     for (const list of lists.values()) {
       const [first, ...others] = shapes.map((shape): InstancedMesh => new InstancedMesh(shape, material, list.length)) as [InstancedMesh, ...InstancedMesh[]];

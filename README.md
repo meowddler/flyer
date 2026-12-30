@@ -1,7 +1,7 @@
 # Flyer
 
 A browser-based 3D jet dogfighting game built with Three.js, TypeScript and Vite.
-It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: four jets, an airbase with two runways and four squadrons, take-off and landing.
+It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: four jets, an airbase with two runways and four squadrons, take-off and landing. A second base lies in the snowy mountains across the strait, and every jet has its crew.
 
 ## Run it
 

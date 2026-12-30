@@ -3,6 +3,7 @@ import {
 } from 'three';
 import type { Point } from '../sim/aircraft';
 import { glassOf } from './cockpits';
+import { HORNET_CREW, seatCrew } from './crew';
 import { createFlame } from './flames';
 import { buildHornetCockpit } from './hornet-cockpit';
 import type { JetModel, JetPose } from './models';
@@ -145,6 +146,10 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
   const { inside, move: moveLevers } = buildHornetCockpit(eye);
   inside.visible = false;
   root.add(inside);
+  const seat = new Group();
+  seat.position.copy(eye);
+  root.add(seat);
+  const { crew, move: moveCrew } = seatCrew(root, seat, HORNET_CREW);
 
   const frame = placement(wheels);
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });
@@ -161,9 +166,10 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
 
   return {
     root,
-    cockpit: { eye, view: root, glass: [...glassOf(root), shown], inside, panel: HORNET_PANEL },
+    cockpit: { eye, view: root, glass: [...glassOf(root), shown], crew, inside, panel: HORNET_PANEL },
     update(pose) {
       moveLevers(pose);
+      moveCrew(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
       for (const { pivot, axis, side, move } of surfaces) pivot.quaternion.setFromAxisAngle(axis, move(pose, side));
       // The nose wheel stands ahead of its contact point, so carry the ground's slope on to it while it is down.

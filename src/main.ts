@@ -39,6 +39,7 @@ import type { FlightInputs, FlightState, Spawn } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
 import { clamp, DEG, lerp, nlerpQuat } from './sim/math';
 import { Simulation, STEP } from './sim/simulation';
+import { SECOND_BASE } from './sim/terrain';
 
 const MAX_PIXEL_RATIO = 1.5;
 /** Nearest thing drawn from the seat, m. */
@@ -806,9 +807,9 @@ function startGame(): void {
     if (!paused && dt > 0) turning += (clamp(Math.atan2(Math.sin(course - lastCourse), Math.cos(course - lastCourse)) / dt, -0.8, 0.8) - turning) * Math.min(1, dt * 6);
     lastCourse = course;
     const impact = flight.crashed || flight.onGround ? Infinity : timeToImpact(HOME_BASE, flight, turning);
-    environment.airbase.jetShade.update(position, orientation, spec.wingSpan);
-    // It is drawn on level ground only.
-    if (land !== 0) environment.airbase.jetShade.mesh.visible = false;
+    environment.airbase.jetShade.update(position, orientation, spec.wingSpan, land);
+    // It is drawn on level ground only: that of an airbase.
+    if (land !== 0 && land !== SECOND_BASE.height) environment.airbase.jetShade.mesh.visible = false;
     const seated = rig.mode === 'cockpit';
     if (!paused) {
       sound.update({

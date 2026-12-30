@@ -34,11 +34,13 @@ export interface Building {
   facing: number;
   /** A block is any plain building with a flat roof; a watch is a small tower on the boundary; a mast carries floodlights;
    * an arch is two pillars with a curved board over a gate; a shed is a plain warehouse; a tank holds fuel, and armour is the kind that drives;
-   * a bank is a long heap of earth; a bunker lies under one; a launcher fires missiles at aircraft. */
+   * a bank is a long heap of earth; a bunker lies under one; a launcher fires missiles at aircraft; a cavern is a shelter cut into a mountain, of which only the front shows. */
   kind: 'hangar' | 'tower' | 'shelter' | 'wall' | 'block' | 'arch' | 'watch' | 'mast' | 'tank' | 'radar' | 'truck'
-    | 'shed' | 'container' | 'helicopter' | 'armour' | 'bunker' | 'bank' | 'pipe' | 'launcher';
+    | 'shed' | 'container' | 'helicopter' | 'armour' | 'bunker' | 'bank' | 'pipe' | 'launcher' | 'cavern';
   /** Which target it belongs to, for missions. Nothing can be destroyed yet. */
   site?: 'helicopters' | 'supplies' | 'vehicles' | 'ammunition' | 'fuel' | 'command' | 'power' | 'missiles';
+  /** How far it stands above the rest of the base, m, on a shelf in a slope. */
+  up?: number;
   /** A hangar with its doors open: a jet can taxi in. */
   open?: boolean;
   /** Written over the front. */
@@ -57,9 +59,20 @@ export interface Squadron {
   shelter: Spawn;
 }
 
+/** Another airbase on the same map. Its own file has its runway north-south round 0, 0; here is where that is, m, and how far it is turned to the right, degrees. */
+export interface Outpost {
+  field: Airfield;
+  x: number;
+  z: number;
+  height: number;
+  turn: number;
+}
+
 /** An airbase on flat ground. The simulation, the scenery and later missions all read the same file. */
 export interface Airfield {
   name: string;
+  /** How far north on it is turned to the right of true north, degrees. */
+  turn?: number;
   /** All run north-south. The first is the main one. */
   runways: readonly [Area, ...Area[]];
   /** Where one ends in the side of another, or of a runway, the corners are paved too. */
@@ -80,10 +93,47 @@ export interface Airfield {
   /** The country round it. Without one the ground is flat and endless. */
   land?: Terrain;
   starts: { runway: Spawn; air: Spawn };
+  /** Its trees are firs, everything has snow on it, and these are the places without trees. */
+  snowy?: { clear: readonly Area[] };
+  /** Other bases on the same land. */
+  others?: readonly Outpost[];
+}
+
+/** No outpost reaches further from its middle, m. */
+const OUTPOST_REACH = 2600;
+const isNear = (o: Outpost, x: number, z: number): boolean => Math.abs(x - o.x) < OUTPOST_REACH && Math.abs(z - o.z) < OUTPOST_REACH;
+/** From the map to an outpost's own axes, and back. */
+export function toOutpost({ x: ox, z: oz, turn }: Outpost, x: number, z: number): Spot {
+  const a = (turn * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return [(x - ox) * c + (z - oz) * s, (z - oz) * c - (x - ox) * s];
+}
+export function fromOutpost({ x: ox, z: oz, turn }: Outpost, x: number, z: number): Spot {
+  const a = (turn * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return [ox + x * c - z * s, oz + z * c + x * s];
+}
+
+/** How much wider the hole in the mountain is than the way in, so that no rock shows through the walls of a cavern, m. */
+export const HOLE_EDGE = 0.8;
+/** Whether a spot is over the floor of a cavern, where the mountain is hollow. */
+function isHollow(field: Airfield, x: number, z: number): Outpost | null {
+  for (const o of field.others ?? []) {
+    if (!isNear(o, x, z)) continue;
+    const [u, v] = toOutpost(o, x, z);
+    if (buildingsAt(o.field.buildings, u, v).some((b) => {
+      if (b.kind !== 'cavern') return false;
+      const a = (b.facing * Math.PI) / 180;
+      const [dx, dz] = [u - b.x, v - b.z];
+      return Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) < (b.width * DOORWAY.width) / 2 + HOLE_EDGE && Math.abs(dz * Math.cos(a) - dx * Math.sin(a)) < b.depth / 2;
+    })) return o;
+  }
+  return null;
 }
 
 /** Height of whatever a jet would hit at a spot, land or water, m. */
-export const surfaceAt = (field: Airfield | null, x: number, z: number): number => field?.land?.surface(x, z) ?? 0;
+export const surfaceAt = (field: Airfield | null, x: number, z: number): number =>
+  field?.land ? ((field.others && isHollow(field, x, z)?.height) ?? field.land.surface(x, z)) : 0;
 
 /** Whether a spot is under the ground or the water. */
 export const isBuried = (field: Airfield | null, x: number, y: number, z: number): boolean => y < HIGHEST && y < surfaceAt(field, x, z);
@@ -170,7 +220,10 @@ export const DOORWAY = { width: 0.84, height: 0.66, back: 2 } as const;
 /** What is painted at the south and the north end of a runway: the way it leads, in tens of degrees, and which of two side by side it is. */
 export function runwayNames(field: Airfield, index: number): { south: string; north: string } {
   const xs = field.runways.map((r) => middleOf(r).x);
-  if (xs.length < 2) return { south: '36', north: '18' };
+  if (xs.length < 2) {
+    const way = Math.round((field.turn ?? 0) / 10);
+    return { south: String(way || 36).padStart(2, '0'), north: String(way + 18).padStart(2, '0') };
+  }
   const west = xs[index] === Math.min(...xs);
   return { south: west ? '36L' : '36R', north: west ? '18R' : '18L' };
 }
@@ -346,18 +399,26 @@ function within(shape: readonly Spot[], x: number, z: number): boolean {
 }
 
 export const isPaved = (field: Airfield | null, x: number, z: number): boolean =>
-  field !== null && pavedAt(field, x, z).some((p) => inside(p, x, z) && within(p.shape, x, z));
+  field !== null && (pavedAt(field, x, z).some((p) => inside(p, x, z) && within(p.shape, x, z))
+    || (field.others?.some((o) => isNear(o, x, z) && isPaved(o.field, ...toOutpost(o, x, z))) ?? false));
 
 /** The control room on a tower stands out above its walls by this much, m. `airbase.ts` draws it so. */
 const TOWER_TOP = 5.6;
 /** From the top of an arch down to the underside of its board, m. */
 export const ARCH_BOARD = 3.4;
-/** Nothing on an airbase is taller, m. */
+/** Nothing on an airbase is taller, m, but for what stands on shelves in the slopes. */
 const TALLEST = 60;
+const SHELVES = 800;
 
 /** Whether a point is inside a building. A shelter is an arch from side to side. */
 export const inBuilding = (field: Airfield | null, x: number, y: number, z: number): boolean =>
-  field !== null && y < TALLEST && buildingsAt(field.buildings, x, z).some((b) => {
+  field !== null && ((y < TALLEST && hits(field.buildings, x, z, y))
+    || (field.others?.some((o) => y < SHELVES && isNear(o, x, z) && hits(o.field.buildings, ...toOutpost(o, x, z), y - o.height)) ?? false));
+
+const hits = (buildings: readonly Building[], x: number, z: number, height: number): boolean =>
+  buildingsAt(buildings, x, z).some((b) => {
+    const y = height - (b.up ?? 0);
+    if (y < -1) return false;
     const [dx, dz] = [x - b.x, z - b.z];
     if (Math.abs(dx) + Math.abs(dz) > b.width + b.depth) return false;
     const angle = (b.facing * Math.PI) / 180;

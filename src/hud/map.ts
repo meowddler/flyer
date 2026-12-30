@@ -1,5 +1,5 @@
 import { MAP_SIZE, MAP_SPAN } from '../render/map-picture';
-import type { Airfield } from '../sim/airfield';
+import { type Airfield, fromOutpost, type Spot } from '../sim/airfield';
 import { CANYONS } from '../sim/canyons';
 import { type Drop, dropAt, type DropHeight } from '../sim/drop';
 import { MAP } from '../sim/terrain';
@@ -13,7 +13,7 @@ const CANYON_NAMES: Record<string, string> = {
   main: 'Main canyon', west: 'West canyon', north: 'North canyon', loop: 'Loop canyon', valley: 'Great valley', east: 'East canyon', south: 'South canyon',
 };
 const NAMES: readonly (readonly [text: string, x: number, z: number])[] = [
-  ['AIRBASE', 1.3, 2.3], ['West mountains', -14, 1], ['North mountains', 2.5, -29], ['Snow mountains', 32, -16.5], ['The strait', 9.6, 5.4], ['Green plain', 20.5, 9.8],
+  ['AIRBASE', 1.3, 2.3], ['West mountains', -14, 1], ['North mountains', 2.5, -29], ['Snow mountains', 32, -16.5], ['The strait', 9.6, 5.4], ['Green plain', 20.5, 9.8], ['MOUNTAIN BASE', 26.5, -3.7],
 ];
 export const canyonName = (run: number): string => CANYON_NAMES[CANYONS[run]!.name] ?? CANYONS[run]!.name;
 
@@ -155,26 +155,30 @@ export class MapPage {
       ctx.lineWidth = run === chosen ? 2.5 : 1.2;
       ctx.stroke();
     });
-    // The base: its wall, and the runways inside it.
-    ctx.beginPath();
-    for (const [x, z] of this.field.boundary) {
-      const { px, py } = toMap(x, z, side);
-      ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.fill();
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    for (const { minX, maxX, minZ, maxZ } of this.field.runways) {
-      const [a, b] = [toMap((minX + maxX) / 2, minZ, side), toMap((minX + maxX) / 2, maxZ, side)];
+    // The bases: the wall, and the runways inside.
+    const outline = (field: Airfield, place: (x: number, z: number) => Spot): void => {
       ctx.beginPath();
-      ctx.moveTo(a.px, a.py);
-      ctx.lineTo(b.px, b.py);
+      for (const [x, z] of field.boundary) {
+        const { px, py } = toMap(...place(x, z), side);
+        ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
-    }
+      ctx.lineWidth = 2;
+      for (const { minX, maxX, minZ, maxZ } of field.runways) {
+        const [a, b] = [toMap(...place((minX + maxX) / 2, minZ), side), toMap(...place((minX + maxX) / 2, maxZ), side)];
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(b.px, b.py);
+        ctx.stroke();
+      }
+    };
+    outline(this.field, (x, z) => [x, z]);
+    for (const o of this.field.others ?? []) outline(o.field, (x, z) => fromOutpost(o, x, z));
 
     const size = side < 560 ? 10 : 13;
     ctx.textAlign = 'center';
@@ -239,4 +243,4 @@ export class MapPage {
 }
 
 /** Where along each canyon its name stands, as a share of its length. */
-const LABELS: Record<string, number> = { main: 0.78, west: 0.62, north: 0.72, loop: 0.55, valley: 0.7, east: 0.4, south: 0.5 };
+const LABELS: Record<string, number> = { main: 0.78, west: 0.62, north: 0.72, loop: 0.55, valley: 0.28, east: 0.4, south: 0.5 };

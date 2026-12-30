@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import type { Point } from '../sim/aircraft';
 import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel, JetPose } from './models';
+import { RAFALE_CREW } from './crew';
 import { RAFALE_PANEL } from './panels';
 
 /*
@@ -40,6 +41,7 @@ const RAFALE: JetSpec = {
     // The real one is nearly black and matt. The seat and what lies between the knees keep the file's paint.
     dark: { box: [[-0.46, -0.5, -4.6], [0.46, 0.72, -3.25]], keep: [[-0.255, -1, -5], [0.255, 2, -2]], consoles: [], color: 0x2b2f32 },
     panel: RAFALE_PANEL,
+    crew: RAFALE_CREW,
     eye: [0, 0.88, -3.64],
     // The frame of the glass reaches up between the feet of the arch.
     arch: { lift: 0.12, keep: [[[-0.16, -0.3, -0.8], [0.16, 0.015, -0.65]], [[-0.16, 0.08, -0.8], [0.16, 0.11, -0.636]]] },

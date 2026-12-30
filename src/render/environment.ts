@@ -173,17 +173,19 @@ export class Environment {
   private readonly sky = createSky(this.palette);
   private readonly markers: Markers;
   readonly airbase: Airbase;
+  private readonly bases: readonly Airbase[];
   private readonly light: (time: DayTime) => void;
 
   constructor(scene: Scene, field: Airfield) {
     // Clear approaches too, and the road that leads away.
     const near = (x: number, z: number): boolean => field.runways.some((r) =>
       Math.abs(x - middleOf(r).x) < 170 && z > r.minZ - 1500 && z < r.maxZ + 1500);
-    this.markers = new Markers((x, z) => inOutline(field.boundary, x, z) || near(x, z) || isPaved(field, x, z), field);
+    this.markers = new Markers((x, z) => inOutline(field.boundary, x, z) || near(x, z) || isPaved(field, x, z) || (field.others ?? []).some((o) => Math.hypot(x - o.x, z - o.z) < 3500), field);
     this.land = new Land(field, this.palette, (x, z) => surfaceAt(field, x, z));
     this.airbase = new Airbase(field, this.palette);
+    this.bases = [this.airbase, ...(field.others ?? []).map((o) => new Airbase(o.field, this.palette, o))];
     this.light = addDaylight(scene);
-    scene.add(this.land.root, this.sky, this.markers.root, this.airbase.root);
+    scene.add(this.land.root, this.sky, this.markers.root, ...this.bases.map((b) => b.root));
   }
 
   setTime(time: DayTime): void {
@@ -195,7 +197,7 @@ export class Environment {
     palette.uSun.value.copy(sun);
     palette.uTint.value.copy(ground);
     palette.uNight.value = NIGHT[time];
-    this.airbase.setLight(sun, NIGHT[time]);
+    for (const base of this.bases) base.setLight(sun, NIGHT[time]);
     this.light(time);
   }
 
@@ -203,7 +205,7 @@ export class Environment {
   update(camera: Vector3): boolean {
     this.sky.position.copy(camera);
     this.markers.update(camera.x, camera.z);
-    this.airbase.update(camera);
+    for (const base of this.bases) base.update(camera);
     return this.land.update(camera, performance.now() / 1000, GROUND_SNAP);
   }
 
