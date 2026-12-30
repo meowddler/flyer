@@ -91,6 +91,7 @@ then multiplayer (7): 1v1, 2v2 and a co-op mode with two players in one two-seat
    The gun must have deep bass and be loud from outside: it has its own way past the limiter (`guns`), and the rest gives way to it.
    `gunPort` is the real opening on each model (F/A-18E on top of the nose, Su-30 beside the cockpit on the right, Rafale beside the right intake,
    Tejas under the right intake, where `tejas.ts` adds the gun); streaks grow out of it and never reach back into the jet. Each jet has its own engines in `src/audio/engines.ts`, deeper for bigger ones: Tejas, Rafale, F/A-18E, Su-30.
+   From outside, a jet near the speed of sound fades for a camera ahead of it, and from Mach 1 on only the cone behind it hears anything (`outrun` in `mix.ts`), by the user's choice; never from the seat. Warnings and hits stay.
    A new jet needs an entry there (a test checks). Hits are bullets going through metal, never electronic sounds, by the user's choice: `hull-*` in the
    player's own jet, heavy but short and sharp, about 30 a second at most, because an enemy's burst lands 20 to 35 rounds and not all 75, never a thin sheet of metal, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
    While the jet shakes at a high angle of attack, `rattle` is the clatter of an
@@ -146,11 +147,12 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
 ## Notes
 - The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery: two parallel north-south runways about 1 km apart (fights are centred on the first), taxiways and
   roads as bent lines with a width, aprons of any convex shape, and buildings that face any way (`facing`). `pavementOf` in `airfield.ts` turns the lines into shapes, paved corners
-  included; the wheels and the scenery use the same ones. By the user's choice it is uneven, never four equal squares, and takes after Indian bases: a crooked boundary wall 14 ft high with
+  included; the wheels and the scenery use the same ones. By the user's choice it is never four equal squares, and takes after Indian bases: a crooked boundary wall 14 ft high with
   watch towers. No homes, by the user's order (2026-12-30: "destruction of logistics compared to destruction of life"): what was a town is the supply side
   (`supply` in the file), beside the runways and never before their ends, with no wall or gap between it and the runways, about half of it woods. Yards for helicopters, vehicles, supplies, ammunition, fuel, command and power, and launchers round
   the edge; `site` on a building says which target it belongs to, for later missions. Nothing can be destroyed yet. **Done, approved 2026-12-30.** Over the main gate stands a curved board (`arch`).
-  Every taxiway and road bends in a wide curve, by the user's order, and curves into each junction (`rounded` and `turns` in the tool); a test taxis every jet round one.
+  Taxiways and roads are dead straight, parallel or square to the runways, and curve (true arcs) only at corners and turn-offs (`rounded` and `turns` in the tool), by the user's order of 2026-12-30: "strict and disciplined",
+  after wavy ones were turned down. A test taxis every jet round a turn. Fewer trees, also by the user's choice. Pushed 2026-12-30.
   The layout is made by `python tools/airbase-layout.py`, which writes `home.json`: change it there, not by hand. It is what the player protects, never a target that scores. Runway numbers follow the compass (`runwayNames`): 36L/18R and 36R/18L.
   Hangars with `open` can be rolled into (`DOORWAY` is what is solid and what is drawn). `boundary`, `supply` and `stands` in the file say where the grass is mown, trees grow and jets park.
 - How the base is drawn: `src/render/tarmac.ts` (all pavement, paint, worn edges and the shade things throw: flat shapes in one shader, drawn before everything else without depth, so nothing
@@ -184,10 +186,13 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   `docs/flight-model.md`; `tests/physics.test.ts` holds the tolerances. Never copy GPL data (such as JSBSim's).
 - Keep the clean 1 g stall near 125 knots indicated. By the user's choice, a limiter like a real F-16's
   (`limits.gLimitCurve`) stops hard pulls short of the stall; the jet stalls only when slow.
-- Cloud on the wings, by the user's order from the real physics: `src/sim/vapour.ts` (suction, cooling, dew point, whirls from the wing roots; its constants are fitted by eye). `src/render/vapour.ts` draws it as a
-  real 3D cloud: slices across the line of sight, each point's cooling worked out from the shape in `wing` of each aircraft's file, measured from its model (`D:\flyer-work\pw\wingmap.mjs`). The user found flat sheets
-  on the wing far too little; the models are US Navy photographs of Super Hornets on Wikimedia Commons ("high-g maneuver causing vapor to form"): a dome over the whole jet when fast, two bursting streams from the wing
-  roots when slow and nose high. Straight from behind the player's own is thinner (`BEHIND`), so that it never hides the enemy. Second version pushed 2026-12-30; the user then asked for where, when and how much as the physics has it (blind behind the Su-30).
+- Cloud round the jets, by the user's order as close to the physics as possible, never toned down for the view: `src/sim/vapour.ts` says when and how much (suction, cooling, dew point) and `coolingAt` where. It follows NASA's
+  "Patterns in the Sky" (SP-514): in a turn only above the wing, most at mid-span, over the fuselage only when it is hard, ending at the shock wave before the back edge; in level flight from about Mach 0.9 to just past 1 a cone
+  above and below with a sharp back; whirls from the wing roots, hollow, gone where they burst. `tests/vapour.test.ts` holds these. `src/render/vapour.ts` draws it as slices through a 3D cloud with the same sums in its shader:
+  change both together. Its density is the grams of water that condense. The shape in `wing` of each aircraft's file is measured from its model (`D:\flyer-work\pw\wingmap.mjs`). All the suction together may carry only the upper side's share of
+  the lift (`carrying`, `even`), and the cone never adds to a turn's cloud (`JOIN`): without that it stood 12 m high at Mach 0.9 and the user turned it down. At 9 g the Su-30's is 2 to 3 m at Mach 0.7, 3 to 5 m at 0.95; a height factor is not a fix.
+  Flat sheets were turned down; one solid dome over the
+  Su-30 blinded the user, and was wrong. Pushed 2026-12-30.
 - `handling.turnDrag` (0.65) lets the jets off part of a turn's drag, because the user found they lost speed too fast. Top speeds stay as published:
   about Mach 1.1 low down, Mach 2 for the Su-30 at 40,000 ft.
 - `handling.turnBoost` (1.35) makes every jet turn quicker than real, because the user found a full circle too slow, and the F/A-18E has 9 G instead of its real 7.5, so that

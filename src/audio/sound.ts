@@ -2,7 +2,7 @@ import type { CombatEvent, Warning } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import type { Vec3 } from '../sim/math';
 import { engineOf, type EngineVoice } from './engines';
-import { alarmOf, beepGap, lateness, loudnessAt, mixOf, strikeLoudness, type WarningPart, WarningTune } from './mix';
+import { alarmOf, beepGap, lateness, loudnessAt, mixOf, outrun, strikeLoudness, type WarningPart, WarningTune } from './mix';
 
 export interface SoundFrame {
   /** Which jet, for its engines. */
@@ -20,7 +20,7 @@ export interface SoundFrame {
   ammo: number;
   struck: number;
   sinceHit: number;
-  enemy: { jet: string; position: Vec3; power: number; afterburner: number; ammo: number } | null;
+  enemy: { jet: string; position: Vec3; velocity: Vec3; mach: number; power: number; afterburner: number; ammo: number } | null;
   /** Whether the pilot is conscious. */
   awake: boolean;
   ground: 'PULL UP' | 'GEAR UP' | null;
@@ -155,27 +155,30 @@ export class Sound {
     }
     const mix = mixOf(flight, frame.shaking);
     const { live } = this;
+    // From outside, a jet as fast as sound cannot be heard from ahead of it. The pilot rides along with the noise.
+    const own = frame.seated || flight.crashed ? 1 : outrun(flight, ear);
     const heard = frame.awake || flight.crashed ? 1 : FAR_AWAY;
     this.ease(this.alarms.gain, heard, heard < 1 ? 0.3 : 0.05);
     this.ease(this.strikes.gain, heard, heard < 1 ? 0.3 : 0.05);
     // Everything else gives way to the pilot's own gun, and to a jet that shakes violently.
     this.ease(this.world.gain, heard * (frame.seated ? 0.75 : 1) * (this.gun.burst ? 0.6 : 1) * (1 - 0.35 * mix.rattle), 0.05);
-    this.ease(this.airframe.gain, heard * (1 - 0.3 * mix.rattle), 0.05);
+    this.ease(this.airframe.gain, heard * own * (1 - 0.3 * mix.rattle), 0.05);
     this.ease(this.guns.gain, heard * (frame.seated ? 1.2 : 2.6), 0.05);
     this.ease(this.gunCanopy.frequency, frame.seated ? 1300 : 16000, 0.05);
     this.ease(this.canopy.frequency, frame.seated ? 1100 : 16000, 0.05);
     this.engines = this.tune(this.engines, frame.jet);
-    this.run(this.engines, mix.engine, mix.enginePitch, mix.burner, flight.crashed ? 0 : 1);
+    this.run(this.engines, mix.engine, mix.enginePitch, mix.burner, flight.crashed ? 0 : own);
     this.ease(live.cabin.gain, frame.seated ? 0.5 + 0.5 * mix.wind : 0, 0.1);
-    this.ease(live.wind.gain, mix.wind * 0.3, 0.1);
+    this.ease(live.wind.gain, mix.wind * 0.3 * own, 0.1);
     this.ease(live.windFilter.frequency, mix.windPitch, 0.1);
-    this.ease(live.buffet.gain, mix.buffet * 0.6, 0.05);
-    this.ease(live.rattle.gain, mix.rattle * (frame.seated ? 1.5 : 1.35), 0.12);
+    this.ease(live.buffet.gain, mix.buffet * 0.6 * own, 0.05);
+    this.ease(live.rattle.gain, mix.rattle * own * (frame.seated ? 1.5 : 1.35), 0.12);
     if (this.loose) this.ease(this.loose.playbackRate, mix.rattlePitch, 0.1);
     this.ease(live.rolling.gain, mix.rolling * 0.35, 0.05);
     const gap = enemy ? distance(enemy.position, ear) : Infinity;
+    const reaching = enemy ? loudnessAt(gap) * outrun(enemy, ear) : 0;
     if (enemy) this.enemyEngines = this.tune(this.enemyEngines, enemy.jet);
-    this.run(this.enemyEngines, enemy ? 0.4 + 0.6 * enemy.power : 0, 0.8 + 0.4 * (enemy?.power ?? 0), enemy?.afterburner ?? 0, enemy ? loudnessAt(gap) * 1.5 : 0);
+    this.run(this.enemyEngines, enemy ? 0.4 + 0.6 * enemy.power : 0, 0.8 + 0.4 * (enemy?.power ?? 0), enemy?.afterburner ?? 0, reaching * 1.5);
 
     const { before } = this;
     // The gear and the speed brake are moved by the same kind of motor, the brake by a small one.
@@ -183,9 +186,9 @@ export class Sound {
     this.ease(live.gear.gain, mix.gear ? 0.9 : braking ? 0.3 : 0, 0.04);
     if (this.motor && (mix.gear || braking)) this.ease(this.motor.playbackRate, !mix.gear ? 1.5 : before && flight.gear > before.gear ? 0.9 : 1.05, 0.1);
     if (before) {
-      if (frame.ammo < before.ammo) this.fire(this.gun, 1.1, 0);
-      if (enemy && enemy.ammo < before.enemyAmmo) this.fire(this.enemyGun, 1.1 * loudnessAt(gap), lateness(gap));
-      if (frame.missiles < before.missiles) this.whoosh();
+      if (frame.ammo < before.ammo) this.fire(this.gun, 1.1 * own, 0);
+      if (enemy && enemy.ammo < before.enemyAmmo) this.fire(this.enemyGun, 1.1 * reaching, lateness(gap));
+      if (frame.missiles < before.missiles) this.whoosh(own);
       if (frame.struck > before.struck) this.pound(1.7);
       if (frame.sinceHit < before.sinceHit) this.strike(STRIKE, (frame.seated ? 1.1 : 1.7) * strikeLoudness(gap));
       if (flight.crashed && !before.crashed) this.boom(1, 0);
@@ -194,7 +197,7 @@ export class Sound {
         // Two legs lock, one just after the other.
         if (flight.gear === 0 || flight.gear === 1) for (const wait of [0, 0.13]) this.clunk(1, wait);
       }
-      if (flight.afterburner > 0.03 && before.burner <= 0.03) this.light();
+      if (flight.afterburner > 0.03 && before.burner <= 0.03) this.light(own);
       if (flight.touchdown && flight.touchdown !== before.touchdown) this.screech();
     }
     for (const gun of [this.gun, this.enemyGun]) if (gun.burst && ctx.currentTime > gun.last + GUN_HOLD) this.cease(gun);
@@ -206,8 +209,8 @@ export class Sound {
       const far = distance(position, ear);
       if (kind === 'flare') {
         // The player's own leave right under the seat.
-        const own = distance(position, flight.position) < 40;
-        this.play('flare', own ? this.airframe : this.world, own ? 1.3 : 1.3 * loudnessAt(far), own ? 0 : lateness(far));
+        const mine = distance(position, flight.position) < 40;
+        this.play('flare', mine ? this.airframe : this.world, mine ? 1.3 : 1.3 * loudnessAt(far), mine ? 0 : lateness(far));
       }
       if (kind === 'blast') this.boom(0.8 * Math.max(0.3, loudnessAt(far)), lateness(far));
       // The player's own end has just been heard.
@@ -517,10 +520,10 @@ export class Sound {
   }
 
   /** A missile leaves the rail and tears away. */
-  private whoosh(): void {
-    this.note(90, 38, 0.3, 0.55, 'sine', 0, this.guns);
-    this.burst(0.5, 0.25, 3200, 700, 0, 'lowpass', this.guns);
-    this.burst(0.45, 1.3, 2600, 160, 0.05, 'bandpass', this.guns);
+  private whoosh(loud: number): void {
+    this.note(90, 38, 0.3, 0.55 * loud, 'sine', 0, this.guns);
+    this.burst(0.5 * loud + 0.001, 0.25, 3200, 700, 0, 'lowpass', this.guns);
+    this.burst(0.45 * loud + 0.001, 1.3, 2600, 160, 0.05, 'bandpass', this.guns);
   }
 
   private boom(loud: number, wait: number): void {
@@ -536,9 +539,9 @@ export class Sound {
   }
 
   /** The afterburner lights. */
-  private light(): void {
-    this.burst(0.8, 0.6, 700, 60, 0);
-    this.note(75, 32, 0.45, 0.8, 'sine', 0, this.world);
+  private light(loud: number): void {
+    this.burst(0.8 * loud + 0.001, 0.6, 700, 60, 0);
+    this.note(75, 32, 0.45, 0.8 * loud, 'sine', 0, this.world);
   }
 
   private thump(loud: number): void {

@@ -815,7 +815,7 @@ function startGame(): void {
         jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
         sinceHit: combat?.foe.sinceHurt ?? Infinity, warning: combat?.warning ?? null,
         missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
-        enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
+        enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, velocity: foe.velocity, mach: foe.mach, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
         awake: simulation.body.out === 0,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear, land, impact }),
       });
@@ -829,7 +829,7 @@ function startGame(): void {
     missiles.fly(combat, (1 - t) * STEP);
     body.position.copy(position);
     body.quaternion.copy(orientation);
-    vapours.me.update(spec, flight, position, orientation, place, rig.camera.position, dt, true);
+    vapours.me.update(spec, flight, position, orientation, place, rig.camera.position, dt);
     if (flight.onGround) rolled += flight.airspeed * dt;
     jet.update({
       ...(simulation.hands ?? controls), afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time,

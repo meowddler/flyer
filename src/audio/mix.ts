@@ -1,6 +1,6 @@
 import type { FlightState } from '../sim/flight';
 import type { Warning } from '../sim/combat';
-import { clamp } from '../sim/math';
+import { clamp, type Vec3 } from '../sim/math';
 
 /** How loud and how high everything that sounds without a break is, 0 to 1 unless noted. */
 export interface Mix {
@@ -41,6 +41,25 @@ export function mixOf(f: Pick<FlightState, 'power' | 'afterburner' | 'airspeed' 
 
 /** How much of a sound is left at a distance, m. */
 export const loudnessAt = (distance: number): number => 1 / (1 + (distance / 130) ** 1.3);
+
+/**
+ * How much of a jet's own noise gets to an ear, 0 to 1, because the jet moves too. Ahead of a fast one the sound hardly gets away from it: it has come a long way by the time it
+ * arrives, and fades. From the speed of sound on, the jet outruns it: nothing is heard but inside the cone that it trails behind (the "zone of silence" lies round that cone).
+ */
+export function outrun(jet: { position: Vec3; velocity: Vec3; mach: number }, ear: Vec3): number {
+  const { position: p, velocity: v, mach } = jet;
+  const speed = Math.hypot(v.x, v.y, v.z);
+  const [x, y, z] = [ear.x - p.x, ear.y - p.y, ear.z - p.z];
+  const gap = Math.hypot(x, y, z);
+  if (speed < 1 || gap < 0.1) return 1;
+  const ahead = (x * v.x + y * v.y + z * v.z) / speed;
+  const slow = 1 - mach ** 2;
+  // The sound heard now left the jet when it was elsewhere: (way travelled)^2 = (ahead + mach * way)^2 + aside^2.
+  const root = ahead ** 2 + slow * (gap ** 2 - ahead ** 2);
+  if (slow <= 0.0001 && (ahead >= 0 || root < 0)) return 0;
+  const way = Math.abs(slow) < 0.0001 ? gap ** 2 / (-2 * ahead) : (mach * ahead + Math.sqrt(root)) / slow;
+  return Math.min(1, loudnessAt(way) / loudnessAt(gap));
+}
 
 /** The player's rounds striking the enemy: metal tearing close by, and still just there far away, so that no hit is missed. */
 export const strikeLoudness = (distance: number): number => clamp(loudnessAt(distance) * 2.2, 0.4, 1);

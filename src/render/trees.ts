@@ -64,9 +64,9 @@ export function plantTrees(field: Airfield): Tree[] {
     // Groups of about 100 m.
     const group = part(hash(Math.floor(i / 7), Math.floor(j / 7), 5), 3);
     const edge = supply && around(45, (a, b) => !inOutline(field.supply, a, b));
-    if (part(h, 16) > (edge ? 0.6 : supply ? (wood(x, z) ? 0.62 : 0.02) : group > 0.72 ? 0.24 : 0.01)) continue;
+    if (part(h, 16) > (edge ? 0.42 : supply ? (wood(x, z) ? 0.44 : 0.01) : group > 0.8 ? 0.2 : 0.005)) continue;
     if (field.runways.some((r) => Math.abs(x - middleOf(r).x) < (z > r.minZ - 20 && z < r.maxZ + 20 ? 120 : 170))) continue;
-    if (around(supply ? 8 : 17, (a, b) => isPaved(field, a, b)) || around(6, (a, b) => inBuilding(field, a, 1, b)) || inBuilding(field, x, 1, z)) continue;
+    if (isPaved(field, x, z) || around(5, (a, b) => isPaved(field, a, b)) || around(supply ? 8 : 17, (a, b) => isPaved(field, a, b)) || around(6, (a, b) => inBuilding(field, a, 1, b)) || inBuilding(field, x, 1, z)) continue;
     trees.push({ x, z, size: 7 + 6 * part(h, 24), turn: part(h, 4) * 6.28 });
   }
   // An avenue: rows along the main road.

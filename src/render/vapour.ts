@@ -1,21 +1,18 @@
 import {
-  BufferAttribute, BufferGeometry, Data3DTexture, DoubleSide, DynamicDrawUsage, LinearFilter, Mesh, type Object3D, Quaternion, RedFormat, RepeatWrapping, type Scene, ShaderMaterial, Vector3, Vector4, MathUtils,
+  BufferAttribute, BufferGeometry, Data3DTexture, DoubleSide, DynamicDrawUsage, LinearFilter, Mesh, type Object3D, Quaternion, RGFormat, RepeatWrapping, type Scene, ShaderMaterial, Vector3, Vector4,
 } from 'three';
 import type { AircraftSpec } from '../sim/aircraft';
 import type { FlightState } from '../sim/flight';
 import { seeded } from '../sim/math';
-import { type Vapour, vapourOf } from '../sim/vapour';
+import { coolingAt, FRONT, FULLEST, JOIN, type Vapour, vapourOf } from '../sim/vapour';
 import type { Palette } from './haze';
-
-const { smoothstep } = MathUtils;
 
 /** The cloud round a jet is cut into this many slices across the line of sight. */
 const SLICES = 56;
-/** It leans back by this much for each metre up, and the shreds in it are at most so much colder than the rest. */
-const LEAN = 0.45;
-const MOST = 1.3;
-/** Straight from behind, a player's own cloud is only this dense, so that it never hides what the jet is turning to. */
-const BEHIND = 0.4;
+/** Shreds in the cloud are at most so much colder than the rest. */
+const MOST = 1.2;
+/** Each gram of water in a cubic metre of air hides this much of what is behind a metre of it: 1.5 divided by the droplets' radius in thousandths of a millimetre, about 1 so soon after they form. */
+const HIDES = 1.5;
 /** Corners of a wing's shape at most. */
 const CORNERS = 6;
 /** The trail from a wingtip: points, metres between them, seconds until it is gone, and its width when young and old, m. */
@@ -29,22 +26,46 @@ const COLOUR_GLSL = /* glsl */ `
       uniform float uNight;
       vec3 cloud() { return mix(uHorizon, vec3(1.0), 0.8 - 0.45 * uNight); }`;
 
-/** The space the cloud can fill now, as seen from the jet: its middle and half its size, m. */
-export function cloudBox(wing: AircraftSpec['wing'], { wing: cold, root, need, high }: Vapour): { middle: Vector3; half: Vector3 } {
-  const [first, last] = [wing[0]!, wing[wing.length - 1]!];
-  const up = Math.max(1.8 * Number(root > need * 0.7), high * Math.log(Math.max(1, (cold * MOST) / need)));
-  const low = Math.min(...wing.map((w) => w[1])) - 0.2;
-  const [top, front] = [Math.max(...wing.map((w) => w[1])) + up, first[2] - 0.3];
-  const back = first[3] + (first[3] - first[2]) * 0.5 + up * LEAN;
-  return { middle: new Vector3(0, (low + top) / 2, (front + back) / 2), half: new Vector3(last[0] + 0.5, (top - low) / 2, (back - front) / 2) };
+/** The space the cloud can fill now, as seen from the jet: its middle and half its size, m, and whether there is any. */
+export function cloudBox(shape: AircraftSpec['wing'], v: Vapour): { middle: Vector3; half: Vector3; any: boolean } {
+  const [first, last] = [shape[0]!, shape[shape.length - 1]!];
+  const [low, high] = [new Vector3(-0.5, -0.3, first[2] - 0.3), new Vector3(0.5, 0.3, first[2] + 1)];
+  let any = false;
+  const reach = (x: number, y: number, z: number): void => {
+    any = true;
+    high.set(Math.max(high.x, x + 1.2), Math.max(high.y, y + 0.6), Math.max(high.z, z + 1.2));
+    low.y = Math.min(low.y, y - 0.6);
+  };
+  if (v.root * MOST > v.need) reach(first[0] + 2.5, first[1] + 1.8, first[3]);
+  const wide = Math.max(last[0], v.cone * MOST > v.need ? v.wide * 1.6 : 0);
+  for (let i = 0; i <= 6; i++) for (let k = 0; k <= 7; k++) {
+    const [x, z] = [(wide * i) / 6, first[2] + ((Math.max(first[3], last[3]) + 0.6 - first[2]) * k) / 7];
+    for (const way of [1, -1]) for (let y = 0.4; y < 12 && coolingAt(shape, v, x, way * y, z) * MOST > v.need; y += 0.6) reach(x, way * y, z);
+  }
+  low.x = -high.x;
+  return { middle: new Vector3().addVectors(low, high).multiplyScalar(0.5), half: high.sub(low).multiplyScalar(0.5), any };
 }
 
-/** Random numbers in a cube that repeats, for the shreds in the cloud. */
+/** Two patterns in a cube that repeats: soft random numbers, and billows (how near the closest of some scattered points is) that eat into the cloud's edges. */
 function shreds(): Data3DTexture {
   const chance = seeded(7);
-  const size = 32;
-  const texture = new Data3DTexture(Uint8Array.from({ length: size ** 3 }, () => chance() * 255), size, size, size);
-  texture.format = RedFormat;
+  const [size, cells] = [32, 5];
+  const seeds = Array.from({ length: cells ** 3 }, () => [chance(), chance(), chance()] as const);
+  const data = new Uint8Array(size ** 3 * 2);
+  const wrap = (n: number): number => (n + cells) % cells;
+  for (let i = 0; i < size ** 3; i++) {
+    const at = [i % size, Math.floor(i / size) % size, Math.floor(i / size ** 2)].map((n) => (n / size) * cells) as [number, number, number];
+    const cell = at.map(Math.floor) as [number, number, number];
+    let near = 9;
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) {
+      const seed = seeds[wrap(cell[0] + a) + cells * (wrap(cell[1] + b) + cells * wrap(cell[2] + c))]!;
+      near = Math.min(near, (cell[0] + a + seed[0] - at[0]) ** 2 + (cell[1] + b + seed[1] - at[1]) ** 2 + (cell[2] + c + seed[2] - at[2]) ** 2);
+    }
+    data[2 * i] = chance() * 255;
+    data[2 * i + 1] = Math.min(1, Math.sqrt(near)) * 255;
+  }
+  const texture = new Data3DTexture(data, size, size, size);
+  texture.format = RGFormat;
   texture.minFilter = texture.magFilter = LinearFilter;
   texture.wrapS = texture.wrapT = texture.wrapR = RepeatWrapping;
   texture.unpackAlignment = 1;
@@ -116,7 +137,7 @@ export class JetVapour {
   private readonly body: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly trails: readonly [Trail, Trail];
   private spec: AircraftSpec | null = null;
-  private readonly now: Vapour = { wing: 0, tip: 0, root: 0, burst: 9, high: 2, need: 99, water: 0 };
+  private readonly now: Vapour = { wing: 0, lift: 0, cone: 0, wide: 5, shock: 0.6, sharp: 0, depth: 4, squeeze: 1, kelvin: 288, moist: 10, grow: 1, tip: 0, root: 0, burst: 9, need: 99, water: 0 };
   private readonly tip = new Vector3();
   private readonly turn = new Quaternion();
 
@@ -127,7 +148,7 @@ export class JetVapour {
       ...shared,
       uniforms: {
         ...light, uShreds: { value: shreds() }, uShape: { value: Array.from({ length: CORNERS }, () => new Vector4()) }, uCount: { value: 2 }, uMiddle: { value: new Vector3() }, uHalf: { value: new Vector3() },
-        uWing: { value: 0 }, uHigh: { value: 2 }, uRoot: { value: 0 }, uBurst: { value: 9 }, uNeed: { value: 99 }, uWater: { value: 0 }, uTime: { value: 0 }, uDense: { value: 1 }, uToSun: { value: new Vector3(0, 1, 0) },
+        uWing: { value: 0 }, uLift: { value: 0 }, uCone: { value: 0 }, uWide: { value: 5 }, uShock: { value: 0.6 }, uSharp: { value: 0 }, uDepth: { value: 4 }, uSqueeze: { value: 1 }, uKelvin: { value: 288 }, uMoist: { value: 10 }, uGrow: { value: 1 }, uRoot: { value: 0 }, uBurst: { value: 9 }, uNeed: { value: 99 }, uTime: { value: 0 }, uFrame: { value: 0 }, uToSun: { value: new Vector3(0, 1, 0) },
       },
       vertexShader: /* glsl */ `
         uniform vec3 uMiddle;
@@ -151,19 +172,29 @@ export class JetVapour {
         uniform vec4 uShape[${CORNERS}];
         uniform int uCount;
         uniform float uWing;
-        uniform float uHigh;
+        uniform float uLift;
+        uniform float uCone;
+        uniform float uWide;
+        uniform float uShock;
+        uniform float uSharp;
+        uniform float uDepth;
+        uniform float uSqueeze;
+        uniform float uKelvin;
+        uniform float uMoist;
+        uniform float uGrow;
         uniform float uRoot;
         uniform float uBurst;
         uniform float uNeed;
-        uniform float uWater;
         uniform float uTime;
-        uniform float uDense;
+        uniform float uFrame;
         uniform vec3 uToSun;
         varying vec3 vAt;
         varying vec3 vWay;
         varying float vStep;
         ${COLOUR_GLSL}
-        /** How far the air has cooled here, K. */
+        float behind;
+        float angle(float c, float length, float high) { return (atan(c / high) + atan((length - c) / high)) / 3.14159; }
+        /** How far the air has cooled here, K, and in behind how far it has come since it began to. The same sums as in coolingAt. */
         float cooled(vec3 p) {
           float x = abs(p.x);
           float tip = uShape[uCount - 1].x;
@@ -174,35 +205,57 @@ export class JetVapour {
             if (x > a.x) wing = mix(a.yzw, b.yzw, min(1.0, (x - a.x) / (b.x - a.x)));
           }
           float h = p.y - wing.x;
-          // The suction starts at the front edge, leans back higher up, and is over soon behind the wing.
-          float c = (p.z - ${LEAN} * max(h, 0.0) - wing.y) / max(wing.z - wing.y, 1.5);
-          float over = sqrt(max(0.0, 1.0 - 0.85 * x * x / (tip * tip))) * smoothstep(tip + 0.5, tip - 0.4, x);
-          float lift = uWing * over * smoothstep(-0.03, 0.28, c) * (1.0 - smoothstep(0.7, 1.4, c)) * exp(-max(h, 0.0) / uHigh) * smoothstep(-0.1, 0.3, h);
-          // The whirl from the front of the wing root: a thin core that bursts further back.
+          float c = p.z - wing.y;
+          float chord = wing.z - wing.y;
+          float high = uSqueeze * abs(h) + 0.05;
+          float side = min(1.0, x / tip);
+          float fill = smoothstep(0.0, 0.5 * tip, abs(h));
+          float spread = mix(0.45 + 0.75 * smoothstep(0.0, 0.5, side), min(${FULLEST.toFixed(2)}, uDepth / chord), fill) * sqrt(max(0.0, 1.0 - side * side)) * (1.0 - smoothstep(tip - 0.1, tip + 0.4, x)) / length(vec2(1.0, h / tip));
+          float above = smoothstep(0.02, 0.25, h);
+          float wall = uShock * chord - 0.5 * (1.0 - uSharp) * max(h, 0.0);
+          float soft = 0.12 + 0.2 * chord * (1.0 - uSharp);
+          float lift = spread * (uLift * angle(c, (1.0 - max(0.0, 1.0 - uShock) * uSharp) * chord, high) * (2.0 * above - 1.0) + max(0.0, uWing - uLift) * angle(c, ${FRONT.toFixed(2)} * chord, high) * above) * (1.0 - smoothstep(wall - soft, wall + soft, c));
           vec4 root = uShape[0];
           float d = p.z - root.z;
-          float burst = smoothstep(uBurst, uBurst + 2.5, d);
-          float r = (0.24 + 0.055 * max(d, 0.0)) * (1.0 + 1.3 * burst);
+          float start = 0.25 * (root.w - root.z);
+          float along = (d - start) / (uShock * (root.w - root.z) - start);
+          float cone = uCone * (0.55 + 0.45 * clamp(along, 0.0, 1.0)) * smoothstep(-0.1, 0.05, along) * (1.0 - smoothstep(0.98, 1.02, along)) / length(vec2(1.0, length(vec2(p.x, p.y - root.y)) / uWide));
+          lift = pow(pow(max(lift, 0.0), ${JOIN.toFixed(1)}) + pow(cone, ${JOIN.toFixed(1)}), ${(1 / JOIN).toFixed(4)}) + min(lift, 0.0);
+          // The whirl from the front of the wing root: a hollow core that widens until it bursts, where its cloud is gone.
+          float r = (0.2 + 0.05 * max(d, 0.0)) * (1.0 + 0.35 * smoothstep(uBurst - 2.5, uBurst + 1.0, d));
           vec2 off = vec2(x - root.x - 0.22 * d, p.y - root.y - 0.18 - 0.1 * d);
-          float core = uRoot * exp(-dot(off, off) / (r * r)) * (1.0 - 0.4 * burst) * smoothstep(0.0, 0.7, d) * (1.0 - smoothstep(0.75, 1.3, d / (root.w - root.z))) * smoothstep(-0.1, 0.3, h);
-          return max(lift, core) + 0.3 * min(lift, core);
+          float q = dot(off, off) / (r * r);
+          // Thin threads wind round it; much colder than the need it looks no different, and its end is torn.
+          float threads = 1.0 + 0.1 * sin(2.0 * atan(off.y, off.x) * sign(p.x) + 3.2 * d - 9.0 * uTime);
+          float core = min(uRoot, 2.1 * uNeed) * threads * exp(-0.8 * q) * (1.0 - 0.45 * exp(-9.0 * q)) * smoothstep(0.0, 0.7, d) * (1.0 - smoothstep(uBurst - 3.5, uBurst + 3.7, d)) * (1.0 - smoothstep(0.35, 1.2, d / (root.w - root.z))) * smoothstep(0.02, 0.25, h);
+          behind = max(0.0, core > lift ? d : max(c, 0.0) + 0.3 * max(h, 0.0));
+          return max(lift, core);
+        }
+        /** Water that has left the air as droplets when it is this cold, g in a cubic metre. The heat this frees keeps about half of it back. */
+        float drops(float cold) {
+          float t = uKelvin - min(cold, 80.0);
+          return max(0.0, uMoist * pow(t / uKelvin, 3.5) - 6.112 * exp(17.62 * (t - 273.15) / (t - 30.03))) * 216.7 / t * 0.5;
         }
         void main() {
-          // Each pixel looks a little nearer or farther than its slice, so that the slices cannot be seen.
-          float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          // Each pixel looks a little nearer or farther than its slice, another each frame, so that the slices cannot be seen.
+          float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * uFrame, vec2(0.06711056, 0.00583715))));
           vec3 p = vAt + vWay * (grain - 0.5) * vStep * 0.7;
           float cold = cooled(p);
+          float since = behind;
           if (cold * ${MOST} < uNeed) discard;
           // Shreds stream along with the air.
-          vec3 q = vec3(p.x, p.y - 0.25 * p.z, p.z * 0.24 - uTime * 11.0) / 32.0;
-          float rough = 0.42 * texture(uShreds, q * 1.4).r + 0.33 * texture(uShreds, q * 3.7 + 0.37).r + 0.25 * texture(uShreds, q * 9.1 + 0.71).r;
-          float over = cold * (0.15 + 1.5 * rough) - uNeed;
-          float thick = smoothstep(0.0, 30.0, over) * uWater * uDense * 2.4;
-          float a = 1.0 - exp(-thick * vStep);
+          vec3 q = vec3(p.x, p.y - 0.15 * p.z, p.z * 0.24 - uTime * 11.0) / 32.0;
+          float rough = 0.6 * texture(uShreds, q * 1.4).r + 0.4 * texture(uShreds, q * 3.7 + 0.37).r;
+          float billow = 0.6 * texture(uShreds, q * 2.3).g + 0.4 * texture(uShreds, q * 5.9 + 0.71).g;
+          float over = cold * (${(2 - MOST).toFixed(1)} + ${(2 * MOST - 2).toFixed(1)} * rough) - uNeed;
+          // The billows eat into the thin edge and leave the thick middle whole.
+          float full = smoothstep(0.0, 9.0, over);
+          full = clamp((full - billow * (1.0 - full)) / (1.0 - billow * (1.0 - full) + 0.001), 0.0, 1.0);
+          float a = 1.0 - exp(-full * drops(cold) * ${HIDES} * (1.0 - exp(-since / uGrow)) * vStep);
           if (a < 0.003) discard;
           // The side to the sun is white, and the rest lies in the cloud's own shade.
           float shade = 0.0;
-          for (int i = 0; i < 3; i++) shade += smoothstep(0.0, 34.0, cooled(p + uToSun * (0.5 + 0.8 * (float(i) + grain))) - uNeed) / 3.0;
+          for (int i = 0; i < 3; i++) shade += smoothstep(0.0, 20.0, cooled(p + uToSun * (0.4 + 0.7 * (float(i) + grain))) - uNeed) / 3.0;
           gl_FragColor = vec4(cloud() * mix(1.0, 0.55, shade) * (0.8 + 0.4 * rough), a);
           #include <colorspace_fragment>
         }`,
@@ -238,12 +291,12 @@ export class JetVapour {
 
   clear(): void {
     this.hide();
-    this.now.wing = this.now.tip = 0;
+    Object.assign(this.now, { wing: 0, tip: 0, root: 0, lift: 0, cone: 0 });
     for (const trail of this.trails) trail.clear();
   }
 
-  /** `place` is where the jet itself is drawn: the world, or the pass from the seat. `own` is the player's. */
-  update(spec: AircraftSpec, flight: FlightState, position: Vector3, orientation: Quaternion, place: Object3D, eye: Vector3, dt: number, own = false): void {
+  /** `place` is where the jet itself is drawn: the world, or the pass from the seat. */
+  update(spec: AircraftSpec, flight: FlightState, position: Vector3, orientation: Quaternion, place: Object3D, eye: Vector3, dt: number): void {
     if (spec !== this.spec) {
       this.spec = spec;
       const { uShape, uCount } = this.body.material.uniforms as { uShape: { value: Vector4[] }; uCount: { value: number } };
@@ -258,19 +311,22 @@ export class JetVapour {
     now.wing += (next.wing - now.wing) * quick;
     now.tip += (next.tip - now.tip) * quick;
     now.root += (next.root - now.root) * quick;
-    now.high += (next.high - now.high) * quick;
+    now.lift += (next.lift - now.lift) * quick;
+    now.cone += (next.cone - now.cone) * quick;
     now.burst += (next.burst - now.burst) * quick;
-    now.need = next.need;
-    now.water = next.water;
-    this.body.visible = Math.max(now.wing, now.root) * MOST > now.need && now.water > 0.02;
-    if (this.body.visible) {
+    const { wing: _, tip: _t, root: _r, lift: _l, cone: _c, burst: _b, ...rest } = next;
+    Object.assign(now, rest);
+    const possible = Math.max(now.wing + now.cone, now.root) * MOST > now.need && now.water > 0.02;
+    const box = possible ? cloudBox(spec.wing, now) : null;
+    this.body.visible = box?.any ?? false;
+    if (box?.any) {
       if (this.body.parent !== place) place.add(this.body);
       this.body.position.copy(position);
       this.body.quaternion.copy(orientation);
-      const astern = own ? this.tip.subVectors(eye, position).normalize().applyQuaternion(this.turn.copy(orientation).invert()).z : 0;
-      const { middle, half } = cloudBox(spec.wing, now);
+      const { middle, half } = box;
       const u = this.body.material.uniforms;
-      for (const [name, value] of Object.entries({ uWing: now.wing, uHigh: now.high, uRoot: now.root, uBurst: now.burst, uNeed: now.need, uWater: now.water, uTime: flight.time % 512, uDense: 1 - (1 - BEHIND) * smoothstep(astern, 0.7, 0.95) })) u[name]!.value = value;
+      for (const [name, value] of Object.entries({ uWing: now.wing, uLift: now.lift, uCone: now.cone, uWide: now.wide, uShock: now.shock, uSharp: now.sharp, uDepth: now.depth, uSqueeze: now.squeeze, uKelvin: now.kelvin, uMoist: now.moist, uGrow: now.grow, uRoot: now.root, uBurst: now.burst, uNeed: now.need, uTime: flight.time % 512 })) u[name]!.value = value;
+      u['uFrame']!.value = (u['uFrame']!.value + 1) % 64;
       (u['uMiddle']!.value as Vector3).copy(middle);
       (u['uHalf']!.value as Vector3).copy(half);
       const sun = (u['uToSun']!.value as Vector3).copy(this.palette.uSun.value).applyQuaternion(this.turn.copy(orientation).invert());

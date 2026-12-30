@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alarmOf, lateness, loudnessAt, mixOf, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
+import { alarmOf, lateness, loudnessAt, mixOf, outrun, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
 import { ENGINES, engineOf } from '../src/audio/engines';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { groundWarning } from '../src/hud/hud';
@@ -31,6 +31,22 @@ describe('the sound mix', () => {
     expect(most!.rattle).toBe(1);
     expect(most!.rattlePitch).toBeGreaterThan(some!.rattlePitch);
     expect(mixOf({ ...jet, crashed: true }, 1).rattle).toBe(0);
+  });
+
+  it('cannot be heard from ahead of a jet that is as fast as sound, only from inside the cone behind it', () => {
+    const from = (mach: number, x: number, z: number): number => outrun({ position: vec3(0, 500, 0), velocity: vec3(0, 0, -340 * mach), mach }, vec3(x, 500, z));
+    // Ahead is -z. It fades on the way to Mach 1, without a jump.
+    const ahead = [0, 0.3, 0.6, 0.8, 0.9, 0.97, 0.999].map((mach) => from(mach, 0, -25));
+    for (let i = 1; i < ahead.length; i++) expect(ahead[i]).toBeLessThanOrEqual(ahead[i - 1]!);
+    expect(ahead[1]).toBeGreaterThan(0.9);
+    expect(ahead[4]).toBeLessThan(0.5);
+    expect(ahead[6]).toBeLessThan(0.02);
+    for (const mach of [1, 1.05, 1.5, 2]) expect([from(mach, 0, -25), from(mach, 25, 0)], `Mach ${mach}`).toEqual([0, 0]);
+    // From straight behind it is as loud as ever, right through Mach 1.
+    for (const mach of [0.5, 0.9, 0.9999, 1, 1.0001, 1.2, 2]) expect(from(mach, 0, 25), `Mach ${mach}`).toBeCloseTo(1, 5);
+    // The cone narrows with speed: its half angle is the arcsine of 1 / Mach, 30 degrees at Mach 2.
+    const at = (degrees: number): number => from(2, 25 * Math.sin((degrees * Math.PI) / 180), 25 * Math.cos((degrees * Math.PI) / 180));
+    expect([at(29) > 0.5, at(31)]).toEqual([true, 0]);
   });
 
   it('fades with distance, and comes a little late', () => {
