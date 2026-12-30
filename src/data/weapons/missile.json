@@ -1,0 +1,19 @@
+{
+  "count": 6,
+  "below": 1.2,
+  "lockAngle": 20,
+  "lockRange": 8000,
+  "lockTime": 1,
+  "gain": 3,
+  "maxOffNose": 45,
+  "peakSpeed": 550,
+  "burn": 4,
+  "push": 145,
+  "ease": 20,
+  "drag": 60,
+  "maxG": 30,
+  "turnDrag": 140,
+  "life": 20,
+  "minSpeed": 120,
+  "blast": 15
+}

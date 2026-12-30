@@ -8,7 +8,7 @@ const ROWS: readonly (readonly [actions: readonly Action[], text: string])[] = [
   [['yawLeft', 'yawRight'], 'Rudder, or steer on the ground'],
   [['throttleUp', 'throttleDown'], 'Throttle up, down (or wheel)'],
   [['fire'], 'Hold: fire the gun'],
-  [['rocket'], 'Release four rockets'],
+  [['missile'], 'Homing missile, once MISSILE LOCK shows'],
   [['gear'], 'Landing gear up, down'],
   [['speedBrake'], 'Hold: speed brake and wheel brakes'],
   [['mouseSteer'], 'Hold: steer with the mouse'],

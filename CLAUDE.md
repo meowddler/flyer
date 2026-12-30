@@ -55,6 +55,17 @@ Feel is believable but forgiving, not a strict simulator.
 - Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
+## Browser rules
+Permanent, by the user's order, for every session and every time a browser is opened: a test, a code change, a fix or a quick check.
+- Always a visible window (headed), on the user's main screen, 1280x720, not full screen. Never headless or hidden.
+- Never capture the user's real mouse or keyboard, and never request pointer lock or full screen during checks.
+- Show an on-screen label saying what is being checked.
+- Tell the user in one line before each check, and pass or fail after it.
+- Keep each result on screen for about 2 seconds, then close the browser when done.
+- Open it only through `D:\flyer-work\pw\visible.mjs` (`chromium` and `check`), which does all this and throws when the window cannot be seen.
+  Never import `playwright-core` directly: it is headless unless told otherwise, which is how the window went missing before. If that file is gone, write it again first.
+- If the window cannot be shown, stop and tell the user why instead of testing hidden.
+
 ## Layers
 1. Flight: one jet, HUD, chase and cockpit cameras, flat terrain. **Done, approved 2026-12-29.** Speed brake (hold B), the
    F-16-class physics base and the G/angle-of-attack limiter were added afterwards: **approved 2026-12-29.**
@@ -67,7 +78,7 @@ Feel is believable but forgiving, not a strict simulator.
    F) the main screen, times of day and the two HUDs (**done, approved 2026-12-29**).
 3. Combat, in progress. **Arcade guns and a practice jet: done, approved 2026-12-29:** `src/sim/combat.ts` (one gun for
    every jet, 1,500 rounds at 75 a second, by the user's choice, so that nobody picks a jet for its gun; hits, kills), `src/sim/drone.ts` (an opponent that only flies and turns, through `FlightInputs`), `src/render/combat.ts` (effects),
-   the sight in `hud.ts`. No guided missiles.
+   the sight in `hud.ts`.
    **An enemy that fights back: done, approved 2026-12-29:** `src/sim/ace.ts` picks a mood (attack, defend, rest, speed, pull up)
    and steers with a player's own controls and limits. The user wants a dogfight that changes hands: `press` and `rest` in `SKILLS`. Levels are chosen on
    the main screen. It holds off until the player has been airborne for 6 s.
@@ -83,6 +94,10 @@ Feel is believable but forgiving, not a strict simulator.
    airliner's loose panels in turbulence, by the user's choice. Not a light rattle, not even beats ("machine"), not a pulsing rumble ("stomach growling").
    **Unguided rockets with a tracking sight** (`src/sim/rockets.ts`): Z sends four in a spread, 32 for every jet. The diamond leads the enemy's turn. The sight tracks and locks on to the enemy and says RELEASE when a
    straight shot would hit; the rocket itself never steers. Only the player has them so far.
+   **Off the controls and the display since 2026-12-30**, by the user's choice: one press, one missile that follows. Only the simulation and its tests remain.
+   **Homing missile: done, approved 2026-12-30:** `src/sim/missile.ts`, every number in `src/data/weapons/missile.json` (made up for
+   play), passed into `Combat`. Z sends one, six for every jet, only with a lock (otherwise NO LOCK shows). `drag` and `turnDrag` are tuned so that close shots hit and a
+   late hard break beats one that has slowed down (`tests/missile.test.ts`). Only the player has them; `ace.ts` does not know of them yet.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
@@ -116,5 +131,5 @@ fires the gun. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys
   about Mach 1.1 low down, Mach 2 for the Su-30 at 40,000 ft.
 - The HUD shows true airspeed in knots, by the user's choice, so that it moves together with the Mach number. Limits such as the stall and the gear
   are still by indicated airspeed inside the simulation.
-- The Playwright plugin needs Google Chrome. Without it, use `playwright-core` with `channel: 'msedge'`.
+- The Playwright plugin needs Google Chrome, which is not installed. Use Edge through `visible.mjs` (see Browser rules).
 - In dev builds `window.flyer` exposes the simulation, renderer, camera rig, input and settings for tests.

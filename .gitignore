@@ -19,3 +19,7 @@ test-results/
 
 # Models stay out of the repo until their licence is confirmed
 assets-unlicensed/
+
+# From Zedge: for use on this computer only, never to be published.
+public/sounds/flare.mp3
+public/sounds/missilelock.mp3

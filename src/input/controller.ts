@@ -89,8 +89,8 @@ export class InputController {
     return this.on('lookBehind');
   }
 
-  get launching(): boolean {
-    return this.on('rocket');
+  get homing(): boolean {
+    return this.on('missile');
   }
 
   get firing(): boolean {

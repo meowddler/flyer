@@ -3,7 +3,7 @@
  * `Mouse0`, `Mouse1`, `Mouse2` for the left, middle and right buttons.
  */
 export type Action =
-  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'rocket' | 'mouseSteer'
+  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'missile' | 'mouseSteer'
   | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
 
 /** One or two codes for each action. */
@@ -20,7 +20,7 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'throttleDown', label: 'Throttle down', keys: ['KeyF'] },
   { id: 'speedBrake', label: 'Speed and wheel brakes (hold)', keys: ['KeyB'] },
   { id: 'fire', label: 'Fire the gun (hold)', keys: ['Space'] },
-  { id: 'rocket', label: 'Release four rockets', keys: ['KeyZ'] },
+  { id: 'missile', label: 'Launch a homing missile (needs MISSILE LOCK)', keys: ['KeyZ'] },
   { id: 'gear', label: 'Landing gear', keys: ['KeyG'] },
   { id: 'mouseSteer', label: 'Steer with the mouse (hold)', keys: ['Mouse0'] },
   { id: 'look', label: 'Look around (hold)', keys: ['Mouse2'] },
@@ -76,13 +76,15 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
 }
 
 /** Actions that came after players had saved their keys, and what they take when their usual key has another job. */
-const ADDED: readonly Action[] = ['fire', 'rocket', 'sound'];
+const ADDED: readonly Action[] = ['fire', 'missile', 'sound'];
 const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
 
 /** Check saved bindings. Anything unusable brings back the defaults, all together so that no key ends up doing two jobs. */
 export function readBindings(saved: unknown): Bindings {
   if (typeof saved !== 'object' || saved === null) return defaultBindings();
-  const from = saved as Record<string, unknown>;
+  const { rocket, ...from } = saved as Record<string, unknown>;
+  // The missile has taken the place of the rockets, and their key.
+  if (rocket !== undefined) from['missile'] = rocket;
   const seen = new Set<string>();
   const taken = new Set(Object.values(from).flat());
   const result = defaultBindings() as Record<Action, readonly string[]>;

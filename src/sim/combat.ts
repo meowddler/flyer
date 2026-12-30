@@ -4,6 +4,7 @@ import { inBuilding } from './airfield';
 import { Drone } from './drone';
 import type { FlightInputs, FlightState, Spawn } from './flight';
 import { addScaled, copyVec, length, normalize, rotate, type Vec3, vec3 } from './math';
+import { createMissile, type Missile, MissileLock, type MissileSpec, stepMissile } from './missile';
 import { createRocket, ROCKET, type Rocket, RocketSight } from './rockets';
 import { Simulation, STEP } from './simulation';
 
@@ -86,6 +87,14 @@ export class Combat {
   private rocketWait = 0;
   /** Rockets of this salvo still to leave. */
   private salvo = 0;
+  /** The player's homing missiles in the air, how many are left, and what they are locked on to. */
+  readonly missiles: Missile[];
+  readonly lock = new MissileLock();
+  missilesLeft: number;
+  /** Seconds since the key was pressed without a lock, or with none left. */
+  sinceRefused = Infinity;
+  /** The key is still down from the last one: each press sends one. */
+  private missileHeld = false;
   readonly me: Fighter;
   readonly foe: Fighter;
   kills = 0;
@@ -95,7 +104,9 @@ export class Combat {
   /** Seconds the player has been up and away. */
   private aloft = 0;
 
-  constructor(player: Simulation, enemy: AircraftSpec, private level: Level = 'practice') {
+  constructor(player: Simulation, enemy: AircraftSpec, private level: Level = 'practice', private readonly missile: MissileSpec | null = null) {
+    this.missilesLeft = missile?.count ?? 0;
+    this.missiles = Array.from({ length: this.missilesLeft }, createMissile);
     this.me = fighter(player);
     this.foe = fighter(new Simulation(enemy, this.spawnAhead(player), player.field));
     this.renew();
@@ -134,7 +145,7 @@ export class Combat {
   }
 
   /** Advance one fixed step, after the player's own. */
-  step(firing: boolean, launching = false): void {
+  step(firing: boolean, launching = false, homing = false): void {
     const { me, foe, enemy } = this;
     const player = me.sim;
     if (player.spawnCount !== me.spawns) this.restart();
@@ -160,6 +171,7 @@ export class Combat {
     if (launching && this.salvo === 0 && this.rocketWait === 0) this.salvo = Math.min(ROCKET.salvo, this.rocketsLeft);
     if (this.salvo > 0) this.launch();
     for (const rocket of this.rockets) if (rocket.live) this.moveRocket(rocket);
+    if (this.missile) this.stepMissiles(this.missile, homing);
 
     if (!enemy.flight.crashed && !flight.crashed && apart(enemy.flight, flight) < TOUCH_RADIUS) {
       this.destroy(flight, 'HIT THE OTHER JET');
@@ -179,6 +191,8 @@ export class Combat {
     this.aloft = 0;
     for (const round of this.rounds) round.live = false;
     for (const rocket of this.rockets) rocket.live = false;
+    for (const missile of this.missiles) missile.live = false;
+    this.missilesLeft = this.missiles.length;
     this.rocketsLeft = ROCKET.count;
     this.rocketWait = this.salvo = 0;
     this.sight.clear();
@@ -191,6 +205,9 @@ export class Combat {
   private renew(): void {
     const { foe, level } = this;
     refill(foe);
+    // What was after the last one does not turn to the new one.
+    this.lock.hold = 0;
+    for (const missile of this.missiles) missile.homing = false;
     this.drone = new Drone(foe.sim.spawn.position.y);
     this.ace = level === 'practice' ? null : new Ace(level, foe.sim.spec, aimPoint);
     foe.damage = level === 'practice' ? 0 : SKILLS[level].damage;
@@ -264,6 +281,7 @@ export class Combat {
       this.me.ammo = GUN.rounds;
       this.me.health = FULL_HEALTH;
       this.rocketsLeft = ROCKET.count;
+      this.missilesLeft = this.missiles.length;
     }
   }
 
@@ -306,6 +324,42 @@ export class Combat {
     } else if (y < 0 || rocket.age > ROCKET.life || inBuilding(this.me.sim.field, x, y, z)) {
       rocket.live = false;
       this.tell('blast', vec3(x, Math.max(0, y), z));
+    }
+  }
+
+  private stepMissiles(spec: MissileSpec, homing: boolean): void {
+    const { flight } = this.me.sim;
+    const foe = this.foe.sim;
+    this.lock.update(flight, foe.flight, spec, STEP);
+    this.sinceRefused += STEP;
+    const pressed = homing && !this.missileHeld;
+    if (pressed && !(this.lock.locked && this.missilesLeft > 0)) this.sinceRefused = 0;
+    else if (pressed) {
+      const missile = this.missiles.find((m) => !m.live);
+      if (missile) {
+        // From under the jet, at its speed, the way its nose points.
+        addScaled(copyVec(missile.position, flight.position), rotate(vec3(), flight.orientation, vec3(0, -spec.below, 0)), 1);
+        addScaled(missile.position, flight.velocity, -STEP);
+        copyVec(missile.velocity, rotate(vec3(), flight.orientation, vec3(0, 0, -Math.max(1, length(flight.velocity)))));
+        Object.assign(missile, { live: true, homing: true, age: 0 });
+        this.missilesLeft--;
+      }
+    }
+    this.missileHeld = homing;
+    for (const missile of this.missiles) {
+      if (!missile.live) continue;
+      if (foe.flight.crashed) missile.homing = false;
+      const from = copyVec(vec3(), missile.position);
+      const alive = stepMissile(missile, foe.flight, spec, STEP);
+      const { x, y, z } = missile.position;
+      if (!foe.flight.crashed && passes(from, missile.position, foe.previousPosition, foe.flight.position) < spec.blast) {
+        missile.live = false;
+        this.tell('blast', missile.position);
+        this.hurt(this.foe, FULL_HEALTH);
+      } else if (y < 0 || inBuilding(foe.field, x, y, z)) {
+        missile.live = false;
+        this.tell('blast', vec3(x, Math.max(0, y), z));
+      } else if (!alive) missile.live = false;
     }
   }
 
