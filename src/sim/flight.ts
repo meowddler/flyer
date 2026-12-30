@@ -1,7 +1,7 @@
 import type { AircraftSpec, ThrustTable } from './aircraft';
-import type { Airfield } from './airfield';
+import { type Airfield, surfaceAt } from './airfield';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY, speedOfSound } from './atmosphere';
-import { buildingStrike, createWheel, groundStrike, parkedHeight, tooFastForGear, wheelForces, type WheelState } from './gear';
+import { buildingStrike, createWheel, groundStrike, isDitched, parkedHeight, tooFastForGear, wheelForces, type WheelState } from './gear';
 import {
   addScaled, clamp, copyVec, cross, type Curve, DEG, dot, integrateBodyRates, length, lerp, normalize,
   type Quat, quat, rotate, rotateInverse, sampleCurve, setFromHeadingPitchRoll, type Vec3, vec3,
@@ -278,6 +278,7 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   rotate(up, orientation, vec3Into(up, 0, 1, 0));
   rotate(forward, orientation, vec3Into(forward, 0, 0, -1));
   const speed = length(velocity);
+  const ground = surfaceAt(field, position.x, position.z);
   if (speed > MIN_AIRSPEED) normalize(copyVec(flow, velocity));
   else copyVec(flow, forward);
   rotateInverse(bodyVelocity, orientation, flow);
@@ -294,7 +295,7 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   // Forces
   const flapLift = flaps.lift * state.flaps * Math.max(0, Math.cos(alpha));
   const cl = sampleCurve(aero.liftCurve, alphaDeg) + flapLift;
-  const cushion = 1 - groundEffect(position.y, spec.wingSpan);
+  const cushion = 1 - groundEffect(position.y - ground, spec.wingSpan);
   const cd =
     dragCoefficient(spec, alphaDeg, cl, mach, state.speedBrake) + aero.sideForceSlope * Math.sin(beta) ** 2 +
     spec.gear.drag * state.gear + flaps.drag * state.flaps - cushion * sampleCurve(aero.inducedDragCurve, mach) * cl * cl -
@@ -329,7 +330,7 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const maxAlpha = Math.min(
     lerp(limiterAlpha(spec, pressureArea / weight), limits.maxAlpha, tooSlow), pullLimit,
     // Wheels down and close to the ground: leave room for the tail.
-    state.gear > 0 ? spec.gear.maxGroundAlpha + TAIL_ROOM * Math.max(0, position.y - parkedHeight(spec)) : Infinity,
+    state.gear > 0 ? spec.gear.maxGroundAlpha + TAIL_ROOM * Math.max(0, position.y - ground - parkedHeight(spec)) : Infinity,
   );
   const minAlpha = alphaForLift(aero.liftCurve, minLift, limits.minAlpha);
   // On the wheels the path is the ground, whatever the wing is doing.
@@ -414,10 +415,10 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const threshold = spec.engine.afterburnerThreshold;
   state.afterburner = clamp((state.power - threshold) / (1 - threshold), 0, 1);
 
-  const strike = touching && sinkRate > spec.gear.maxSinkRate ? 'LANDED TOO HARD' : groundStrike(state, spec) ?? buildingStrike(state, spec, field);
+  const strike = touching && sinkRate > spec.gear.maxSinkRate && !isDitched(state, field) ? 'LANDED TOO HARD' : groundStrike(state, spec, field) ?? buildingStrike(state, spec, field);
   if (strike) {
     // Never sink out of sight at high speed.
-    position.y = Math.max(position.y, 0.9);
+    position.y = Math.max(position.y, surfaceAt(field, position.x, position.z) + 0.9);
     vec3Into(velocity, 0, 0, 0);
     vec3Into(rates, 0, 0, 0);
     state.airspeed = 0;

@@ -10,7 +10,7 @@ export const idle = (over: Partial<FlightInputs> = {}): FlightInputs => ({
 
 const wrap = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-/** Flies a left-hand circuit from the runway and lands again, using only what a player can press. */
+/** Flies a right-hand circuit from the runway, over the coast and clear of the mountains in the west, and lands again, using only what a player can press. */
 export class CircuitPilot {
   phase: 'roll' | 'climb' | 'downwind' | 'final' | 'flare' | 'stop' = 'roll';
   private pull = 0;
@@ -37,8 +37,8 @@ export class CircuitPilot {
       case 'climb':
         return this.fly(0, 10 * DEG, 160, y < 40);
       case 'downwind':
-        // Turn left to fly back beside the runway, 5 km out.
-        return this.fly(wrap(Math.PI + clamp((x + 5000) / 3000, -0.8, 0.8)), (500 - y) / 1500, 140, z > 3000);
+        // Turn right to fly back beside the runway, 5 km out.
+        return this.fly(wrap(Math.PI + clamp((x - 5000) / 3000, -0.8, 0.8)), (500 - y) / 1500, 140, z > 3000);
       case 'final': {
         // Aim at a point 300 m past the threshold down a 3 degree slope.
         const distance = z + 300;

@@ -1,4 +1,6 @@
 import type { Spawn } from './flight';
+import { isInCanyon } from './canyons';
+import { HIGHEST, type Terrain } from './terrain';
 import { type Vec3, vec3 } from './math';
 
 /** An axis-aligned area of ground, m. North is -Z. */
@@ -73,17 +75,85 @@ export interface Airfield {
   stands: readonly { x: number; z: number; facing: number; number: number }[];
   squadrons: readonly Squadron[];
   buildings: readonly Building[];
+  /** The country round it. Without one the ground is flat and endless. */
+  land?: Terrain;
   starts: { runway: Spawn; air: Spawn };
+}
+
+/** Height of whatever a jet would hit at a spot, land or water, m. */
+export const surfaceAt = (field: Airfield | null, x: number, z: number): number => field?.land?.surface(x, z) ?? 0;
+
+/** Whether a spot is under the ground or the water. */
+export const isBuried = (field: Airfield | null, x: number, y: number, z: number): boolean => y < HIGHEST && y < surfaceAt(field, x, z);
+
+/** Steps along a line of sight, m: a ridge is wider. */
+const SIGHT_STEP = 120;
+/** Whether nothing but air lies between two spots. */
+export function isClear(field: Airfield | null, a: Vec3, b: Vec3): boolean {
+  if (!field?.land) return true;
+  const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / SIGHT_STEP);
+  for (let k = 1; k < n; k++) {
+    const t = k / n;
+    if (isBuried(field, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)) return false;
+  }
+  return true;
+}
+
+/** A jet can climb about this steeply without losing much speed: metres up for each metre along. */
+const CLIMB = 0.28;
+/** Seconds ahead a pilot looks at the land, and to each side of the path, rad. */
+const LOOK: readonly (readonly [seconds: number, side: number])[] = [[0, 0], [1, 0], [2, 0], [3.2, 0], [4.6, 0], [6.2, 0], [8, 0], [10, 0], [1.5, 0.35], [1.5, -0.35], [3, 0.5], [3, -0.5], [5, 0.4], [5, -0.4]];
+/** The height a pilot counts from, m: the land below, or as much of the land ahead as the jet cannot simply climb over on the way. */
+export function landAhead(field: Airfield | null, position: Vec3, velocity: Vec3): number {
+  if (!field?.land) return 0;
+  let top = -Infinity;
+  for (const [seconds, side] of LOOK) {
+    const [c, s] = [Math.cos(side) * seconds, Math.sin(side) * seconds];
+    const [x, z] = [velocity.x * c - velocity.z * s, velocity.z * c + velocity.x * s];
+    top = Math.max(top, surfaceAt(field, position.x + x, position.z + z) - CLIMB * Math.hypot(x, z));
+  }
+  return top;
+}
+
+/** Turned to the right, seen from above, rad. */
+export const turned = (v: Vec3, by: number): Vec3 => vec3(v.x * Math.cos(by) - v.z * Math.sin(by), v.y, v.z * Math.cos(by) + v.x * Math.sin(by));
+
+/** How early to warn of land ahead, s. Between the walls of a canyon there is always some ahead, and only the last moment counts. */
+const [WARN, WARN_IN_CANYON] = [4, 1.2];
+/** Seconds until a jet flies into the land on its present path, when that is soon enough to warn, or Infinity. */
+export function timeToImpact(field: Airfield | null, { position, velocity }: { position: Vec3; velocity: Vec3 }, turn = 0): number {
+  const { x, y, z } = position;
+  return timeToLand(field, position, velocity, isInCanyon(x, y, z) ? WARN_IN_CANYON : WARN, turn);
+}
+
+/** Seconds until a jet meets the land, up to `most`, or Infinity, if it flies straight on or keeps turning at `turn` rad/s to the right. */
+export function timeToLand(field: Airfield | null, position: Vec3, velocity: Vec3, most: number, turn = 0): number {
+  if (!field?.land || position.y + Math.min(0, velocity.y * most) > HIGHEST) return Infinity;
+  let [x, z] = [position.x, position.z];
+  for (let t = 0.2; t <= most + 1e-6; t += 0.2) {
+    const way = turn * (t - 0.1);
+    x += (velocity.x * Math.cos(way) - velocity.z * Math.sin(way)) * 0.2;
+    z += (velocity.z * Math.cos(way) + velocity.x * Math.sin(way)) * 0.2;
+    if (isBuried(field, x, position.y + velocity.y * t, z)) return t;
+  }
+  return Infinity;
 }
 
 /** Fights begin anywhere in this circle round the middle of the runway, m, and between these heights. */
 export const ARENA = { radius: 10_000, low: 1000, high: 3500 } as const;
 
-/** Anywhere in the circle, pointing anywhere. `chance` gives numbers from 0 up to 1. */
-export function placeInArena(middle: { x: number; z: number }, chance: () => number): { position: Vec3; heading: number } {
+/** At least this far above the land around, m. */
+const CLEAR_START = 700;
+const AROUND = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5];
+const highestNear = (field: Airfield | null, x: number, z: number): number =>
+  field?.land ? Math.max(...AROUND.flatMap((i) => AROUND.map((j) => surfaceAt(field, x + i * 400, z + j * 400)))) : 0;
+
+/** Anywhere in the circle, pointing anywhere, well above the land. `chance` gives numbers from 0 up to 1. */
+export function placeInArena(middle: { x: number; z: number }, chance: () => number, field: Airfield | null = null): { position: Vec3; heading: number } {
   const [way, out] = [chance() * 2 * Math.PI, Math.sqrt(chance()) * ARENA.radius];
   const height = ARENA.low + chance() * (ARENA.high - ARENA.low);
-  return { position: vec3(middle.x + Math.sin(way) * out, height, middle.z - Math.cos(way) * out), heading: chance() * 2 * Math.PI };
+  const [x, z] = [middle.x + Math.sin(way) * out, middle.z - Math.cos(way) * out];
+  return { position: vec3(x, Math.max(height, highestNear(field, x, z) + CLEAR_START), z), heading: chance() * 2 * Math.PI };
 }
 
 export const middleOf = ({ minX, maxX, minZ, maxZ }: Area): { x: number; z: number } => ({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
@@ -106,10 +176,12 @@ export function runwayNames(field: Airfield, index: number): { south: string; no
 /** Whether a point is in an area with any outline. */
 export function inOutline(outline: readonly Spot[], x: number, z: number): boolean {
   let odd = false;
-  outline.forEach(([x1, z1], i) => {
-    const [x2, z2] = outline[(i + 1) % outline.length]!;
-    if (z1 > z !== z2 > z && x < ((x2 - x1) * (z - z1)) / (z2 - z1) + x1) odd = !odd;
-  });
+  // Asked half a million times while loading, so without anything that makes garbage.
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const a = outline[j]!;
+    const b = outline[i]!;
+    if (a[1] > z !== b[1] > z && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) odd = !odd;
+  }
   return odd;
 }
 

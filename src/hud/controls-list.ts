@@ -16,6 +16,7 @@ const ROWS: readonly (readonly [actions: readonly Action[], text: string])[] = [
   [['look'], 'Hold: look around (wheel zooms)'],
   [['lookBehind'], 'Hold: look behind'],
   [['track'], 'Track the enemy, the runway, or nothing'],
+  [['map'], 'Map: see where you are, or start elsewhere'],
   [['camera'], 'Chase, cockpit, fly-by'],
   [['recentre'], 'Recentre the mouse stick'],
   [['mouse'], 'Mouse steering on, off'],

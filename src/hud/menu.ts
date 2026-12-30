@@ -7,6 +7,7 @@ export interface MenuActions {
   go: () => void;
   restart: () => void;
   choose: () => void;
+  map: () => void;
   leave: () => void;
   retry: () => void;
   change: () => void;
@@ -43,6 +44,7 @@ export class Menu {
     this.go.addEventListener('click', on.go);
     this.restart.addEventListener('click', on.restart);
     this.jetButton.addEventListener('click', on.choose);
+    element('open-map').addEventListener('click', on.map);
     this.leave.addEventListener('click', on.leave);
     this.retry.addEventListener('click', on.retry);
     element('open-settings').addEventListener('click', () => this.turnTo('settings'));
@@ -135,7 +137,8 @@ export class Menu {
       .filter((item) => item.offsetParent !== null && !(item instanceof HTMLInputElement && item.type === 'radio' && !item.checked));
   }
 
-  private refresh(): void {
+  /** Show the settings as they are now. */
+  refresh(): void {
     for (const place of this.places) place.checked = place.value === this.settings.start;
     for (const time of this.times) time.checked = time.value === this.settings.time;
     for (const mode of this.modes) mode.checked = mode.value === this.settings.mode;

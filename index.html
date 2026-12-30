@@ -31,6 +31,7 @@
           <label><input type="radio" name="start-from" value="runway" /><span>Runway</span></label>
           <label><input type="radio" name="start-from" value="shelter" /><span>Shelter</span></label>
           <label><input type="radio" name="start-from" value="air" /><span>In the air</span></label>
+          <label><input type="radio" name="start-from" value="map" /><span>On the map</span></label>
         </div>
         <div id="day-time" class="choice" data-name="Time" role="radiogroup" aria-label="Time of day">
           <label><input type="radio" name="day-time" value="morning" /><span>Morning</span></label>
@@ -44,6 +45,7 @@
           <label><input type="radio" name="enemy" value="hard" /><span>Hard</span></label>
         </div>
         <p id="no-enemy" class="choice" data-name="Enemy">None. The sky is yours.</p>
+        <button id="open-map" type="button" class="item">Map</button>
         <button id="change-jet" type="button" class="item">Choose jet</button>
         <button id="open-settings" type="button" class="item">Settings</button>
         <button id="open-keys" type="button" class="item">Controls</button>
@@ -95,6 +97,20 @@
       </section>
       <div id="cards" role="radiogroup" aria-label="Jets"></div>
     </form>
+    <section id="map" aria-labelledby="map-title" hidden>
+      <canvas id="map-view" aria-label="The land from above, north up"></canvas>
+      <div id="map-side">
+        <h1 id="map-title">Map</h1>
+        <p id="map-note" role="status"></p>
+        <div id="map-choice" class="choice" role="radiogroup" aria-label="Height">
+          <label><input type="radio" name="drop-height" value="low" checked /><span>Low</span></label>
+          <label><input type="radio" name="drop-height" value="medium" /><span>Medium</span></label>
+          <label><input type="radio" name="drop-height" value="high" /><span>High</span></label>
+        </div>
+        <button id="map-go" type="button">Fly from here</button>
+        <button id="map-back" type="button" class="quiet">Back</button>
+      </div>
+    </section>
     <div id="fade"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

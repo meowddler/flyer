@@ -160,7 +160,21 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
 - Four squadrons, plainly named by the user's choice, one at each runway end: Su-30 and Rafale (first runway, south and north), F/A-18 and Tejas (second, south and north). The jet
   decides where a flight from the ground starts (`startOf`): on its runway end, or at its shelter. A new jet joins a squadron's `jets`. Practice always starts in the air (`placeOf`),
   because nobody should have to take off or land in a fight, by the user's choice; Free flight chooses.
-  **Airbase done, approved 2026-12-30.** Next: the land, one whole map (`docs/plan-graphics.md`, step 1). Later, not now: a second base with a different layout and no homes.
+  **Airbase done, approved 2026-12-30.** Later, not now: a second base with a different layout and no homes.
+- The land, by the user's order one whole map with the base off its middle and more land across a strait. Steps: 1 shape and map (**done, approved 2026-12-30**), 2 look, 3 life (river, roads,
+  villages, harbour). The first version was 120 km across and turned down: too big, too flat, canyons too wide. Now about 60 km, mountains and hills close to the base, no empty plains.
+  `src/sim/terrain.ts` is all of it: `shapeOf` works out any height from fixed noise, `Terrain` keeps a 16 m grid of triangles. 0 is the base's height, the sea is at `SEA` (-12 m). Level ground is kept
+  under the base and `SECOND_BASE`; under the approaches (`APPROACH`) hills stay below half a normal glide path, and the southern one comes in over the water.
+- Canyons, by the user's order mostly narrow V's (about 50 m wide at the bottom, 430 m at the top, 350 m deep), as a challenge that a jet can still turn through, with a wide U only as an exception (`valley`).
+  Lines, bends and floors are made by `python tools/canyons.py`, which writes `src/sim/canyon-lines.ts`: change them there. `src/sim/canyons.ts` cuts them. `tests/canyon-pilot.ts` flies every jet through
+  every canyon with a player's controls: about 5 G at 320 knots, the limit near 490. Between the walls PULL UP waits until the last moment (`timeToImpact`), or it would never be quiet.
+- The map (`src/hud/map.ts`, key L, and Map in both menus): in Free flight click where to fly from and drag for the way; a low start near a canyon goes into it (`src/sim/drop.ts`). Starting again returns to
+  that spot. In Practice it only shows where both jets are. No small map in the corner, to keep the screen clean. Its picture is painted from the real land by `src/render/map-picture.ts`.
+- Controller support comes soon, phone later: the user wants both, so pages work with touch (pointer events) and small windows.
+- Ask `surfaceAt(field, x, z)` for the ground anywhere, never y = 0: wheels, crashes, rounds, missiles, flares, cameras, HUD and scenery do. Water counts as a crash. Enemies measure height from `landAhead`;
+  a lock needs a clear line (`isClear`); PULL UP looks along the path (`timeToImpact`).
+- `src/render/land.ts` draws it: patches of 64 x 64 squares, finest near the eye, each melting into the coarser one, worked out in `patch-worker.ts`. Close by they are exactly the solid
+  triangles (`tests/terrain.test.ts`). The sea is painted first without depth. Pavement lies on the ground by a hair of depth (`LIFT_GLSL`), so hills hide it.
 - `src/sim/gear.ts` holds the wheels. `tests/pilot.ts` flies a whole circuit through `FlightInputs`: a start for the AI.
 - Landings are forgiving by the user's choice: `gear.maxSinkRate`, `TIP_LEVERAGE` and the tail guard in `flight.ts`.
 - `gear.maxSpeed` is the gear's speed limit, by the user's choice: above it the gear will not go down, and comes up if it is out.

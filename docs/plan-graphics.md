@@ -3,7 +3,9 @@
 Now: the ground is an endless flat plane with painted patches, cone trees and box sheds. The sky is a colour gradient, and nothing casts a shadow.
 Goal: a real landscape to fly through, at 60 FPS on your GTX 1660 Ti (6 GB). I stop for your test flight after each step.
 
-## Step 1: Shape of the land
+## Step 1: Shape of the land (done 2026-12-30)
+
+One map about 60 km across, sea all round, a strait about 4 km wide, the airbase in a valley in the western half, V canyons to fly through, and a map to start anywhere from. The Graphics setting is left for a later step: a frame costs 2 to 3 ms.
 - One region about 100 km across: the airbase on a coastal plain, hills, a mountain range with valleys to fly through, and sea all round, so the world has no visible edge.
 - It is generated in code from a fixed seed: nothing to download, no licences, the same every time.
 - The heights live in `src/sim/terrain.ts`, so what you see is what you hit. Mountains and sea are solid for jets, rounds and rockets.

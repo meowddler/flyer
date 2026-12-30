@@ -1,6 +1,6 @@
 import { Ace, type Level, SKILLS } from './ace';
 import type { AircraftSpec } from './aircraft';
-import { ARENA, inBuilding, middleOf, placeInArena } from './airfield';
+import { ARENA, inBuilding, isBuried, isClear, middleOf, placeInArena, surfaceAt } from './airfield';
 import { Drone } from './drone';
 import { type Flare, Flares, type FlareSpec, foolChance } from './flares';
 import type { FlightInputs, FlightState, Spawn } from './flight';
@@ -265,8 +265,8 @@ export class Combat {
     // What the last one sent is still on its way.
     this.theirs.left = this.theirs.missiles.length;
     this.theirFlares?.refill();
-    this.drone = new Drone(foe.sim.spawn.position.y);
-    this.ace = level === 'practice' ? null : new Ace(level, foe.sim.spec, aimPoint, this.chance);
+    this.drone = new Drone(foe.sim.spawn.position.y, foe.sim.field);
+    this.ace = level === 'practice' ? null : new Ace(level, foe.sim.spec, aimPoint, this.chance, foe.sim.field);
     foe.damage = level === 'practice' ? 0 : SKILLS[level].damage;
   }
 
@@ -276,13 +276,13 @@ export class Combat {
     const base = player.field ? middleOf(player.field.runways[0]) : p;
     // A player who has left the airbase behind takes the circle along.
     const middle = Math.hypot(p.x - base.x, p.z - base.z) < ARENA.radius + FARTHEST ? base : p;
-    let best = placeInArena(middle, this.chance);
+    let best = placeInArena(middle, this.chance, player.field);
     const wrong = ({ position: { x, z } }: typeof best): number => {
       const far = Math.hypot(x - p.x, z - p.z);
       return Math.max(0, NEAREST - far, far - FARTHEST);
     };
     for (let i = 0; i < 60 && wrong(best) > 0; i++) {
-      const other = placeInArena(middle, this.chance);
+      const other = placeInArena(middle, this.chance, player.field);
       if (wrong(other) < wrong(best)) best = other;
     }
     return { ...best, airspeed: 180, throttle: 0.6 };
@@ -318,9 +318,10 @@ export class Combat {
     const { x, y, z } = round.position;
     const [shooter, other] = round.hostile ? [this.foe, this.me] : [this.me, this.foe];
     const { flight, previousPosition } = other.sim;
-    if (y < 0 || inBuilding(this.me.sim.field, x, y, z)) {
+    const { field } = this.me.sim;
+    if (isBuried(field, x, y, z) || inBuilding(field, x, y, z)) {
       round.live = false;
-      this.tell('ground', vec3(x, Math.max(0, y), z));
+      this.tell('ground', vec3(x, Math.max(surfaceAt(field, x, z), y), z));
     } else if (!flight.crashed && passes(from, round.position, previousPosition, flight.position) < HIT_RADIUS) {
       round.live = false;
       this.hurt(other, shooter.damage);
@@ -384,9 +385,9 @@ export class Combat {
       rocket.live = false;
       this.tell('blast', rocket.position);
       this.hurt(foe, near < ROCKET.sure ? FULL_HEALTH : 70 - (50 * (near - ROCKET.sure)) / (ROCKET.blast - ROCKET.sure));
-    } else if (y < 0 || rocket.age > ROCKET.life || inBuilding(this.me.sim.field, x, y, z)) {
+    } else if (isBuried(foe.sim.field, x, y, z) || rocket.age > ROCKET.life || inBuilding(foe.sim.field, x, y, z)) {
       rocket.live = false;
-      this.tell('blast', vec3(x, Math.max(0, y), z));
+      this.tell('blast', vec3(x, Math.max(surfaceAt(foe.sim.field, x, z), y), z));
     }
   }
 
@@ -394,7 +395,7 @@ export class Combat {
   private stepFlares(flares: Flares | null, side: Fighter, coming: Rack, asked: boolean): void {
     if (!flares || !this.flare) return;
     const { flight } = side.sim;
-    const first = flares.step(flight, side.sim.spec.flarePort, asked, STEP);
+    const first = flares.step(flight, side.sim.spec.flarePort, asked, STEP, side.sim.field);
     if (!first) return;
     this.tell('flare', flight.position);
     for (const missile of coming.missiles) {
@@ -412,7 +413,8 @@ export class Combat {
     const { flight, spec: jet } = from.sim;
     const target = to.sim;
     const { lock, missiles } = rack;
-    if (seeking) lock.update(flight, target.flight, spec, STEP);
+    // It cannot see through a hill.
+    if (seeking && isClear(target.field, flight.position, target.flight.position)) lock.update(flight, target.flight, spec, STEP);
     else lock.hold = 0;
     rack.sinceRefused += STEP;
     const pressed = launching && !rack.held;
@@ -446,9 +448,9 @@ export class Combat {
         // It bursts at the flare.
         missile.live = false;
         this.tell('blast', missile.position);
-      } else if (y < 0 || inBuilding(target.field, x, y, z)) {
+      } else if (isBuried(target.field, x, y, z) || inBuilding(target.field, x, y, z)) {
         missile.live = false;
-        this.tell('blast', vec3(x, Math.max(0, y), z));
+        this.tell('blast', vec3(x, Math.max(surfaceAt(target.field, x, z), y), z));
       } else if (!alive) missile.live = false;
     }
   }

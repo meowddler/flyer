@@ -49,6 +49,8 @@ const NOWHERE = new Vector3();
 
 export class CameraRig {
   readonly camera = new PerspectiveCamera(62, 1, 0.3, 300_000);
+  /** Height of the land at a spot, m. */
+  ground: (x: number, z: number) => number = () => 0;
   mode: CameraMode = 'chase';
   /** Pilot's eye in the aircraft frame, m. */
   readonly eye = new Vector3(EYE.x, EYE.y, EYE.z);
@@ -118,10 +120,11 @@ export class CameraRig {
         fov = 58 + 14 * Math.min(1, subject.airspeed / 420);
       }
       camera.position.copy(subject.position).add(offset);
-      const buried = LOWEST - camera.position.y;
+      const lowest = LOWEST + this.ground(camera.position.x, camera.position.z);
+      const buried = lowest - camera.position.y;
       if (!inside && buried > 0) {
         // Stopped by the ground: tilt down instead, so the jet stays in the picture.
-        camera.position.y = LOWEST;
+        camera.position.y = lowest;
         camera.quaternion.multiply(this.turn.setFromAxisAngle(RIGHT, -Math.atan2(buried, Math.max(4, Math.hypot(offset.x, offset.z)))));
       }
     }
@@ -175,7 +178,7 @@ export class CameraRig {
       const flat = Math.hypot(direction.x, direction.z) || 1;
       post.x += (-direction.z / flat) * wide * this.side;
       post.z += (direction.x / flat) * wide * this.side;
-      post.y = Math.max(LOWEST + 0.5, post.y - 1);
+      post.y = Math.max(LOWEST + 0.5 + this.ground(post.x, post.z), post.y - 1);
     }
     camera.position.copy(post);
     camera.quaternion.setFromRotationMatrix(this.matrix.lookAt(post, subject.position, UP));

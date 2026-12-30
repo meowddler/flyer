@@ -13,10 +13,10 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 
 #hud { pointer-events: none; }
 
-body:is(.opening, :has(:is(#menu, #choose):not([hidden]))) #controls { visibility: hidden; }
+body:is(.opening, :has(:is(#menu, #choose, #map):not([hidden]))) #controls { visibility: hidden; }
 
 /* A paused flight keeps its display, behind the menu. */
-body:is(.opening, :has(:is(#menu[data-kind="title"], #choose):not([hidden]))) #hud { visibility: hidden; }
+body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]))) #hud { visibility: hidden; }
 
 #controls {
   position: fixed;
@@ -330,3 +330,36 @@ button:disabled { color: #b4c4cd; background: #2a3b46; cursor: default; }
 }
 
 .fatal { max-width: 46ch; margin: 20vh auto; padding: 0 24px; }
+
+/* The map: the land fills the height, the choices stand beside it. */
+#map {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: auto minmax(230px, 340px);
+  place-content: center;
+  align-items: center;
+  gap: clamp(16px, 3vw, 48px);
+  padding: 16px;
+  background: #0c1a26;
+}
+
+#map[hidden], #map [hidden] { display: none; }
+
+#map-view { position: static; width: min(100vh - 32px, 100vw - 300px); height: auto; aspect-ratio: 1; border-radius: 6px; cursor: crosshair; touch-action: none; }
+
+#map.look #map-view { cursor: default; }
+
+/* Room for the longest note, so that the buttons do not jump. */
+#map-note { min-height: 4.4em; margin: 0 0 8px; color: #c3d0d8; }
+
+#map-choice { margin-bottom: 16px; font-size: 22px; }
+
+#map-back { margin-top: 10px; }
+
+@media (max-aspect-ratio: 1/1) {
+  #map { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  #map-view { width: min(100vw - 32px, 100vh - 280px); justify-self: center; }
+  #map h1 { display: none; }
+  #map-note { min-height: 2.9em; }
+}

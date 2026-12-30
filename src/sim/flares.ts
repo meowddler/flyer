@@ -1,3 +1,4 @@
+import { type Airfield, isBuried } from './airfield';
 import type { FlightState } from './flight';
 import type { Point } from './aircraft';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY } from './atmosphere';
@@ -84,7 +85,7 @@ export class Flares {
   }
 
   /** Advance one fixed step. Returns the first flare of a burst that begins now. */
-  step(jet: FlightState, port: Point, asked: boolean, dt: number): Flare | null {
+  step(jet: FlightState, port: Point, asked: boolean, dt: number, field: Airfield | null = null): Flare | null {
     const { spec } = this;
     for (const flare of this.flares) {
       if (!flare.live) continue;
@@ -94,7 +95,7 @@ export class Flares {
       addScaled(velocity, velocity, -Math.min(1, slowing * dt));
       velocity.y -= GRAVITY * dt;
       addScaled(position, velocity, dt);
-      if (flare.age >= spec.life || position.y <= 0) flare.live = false;
+      if (flare.age >= spec.life || isBuried(field, position.x, position.y, position.z)) flare.live = false;
     }
     this.sinceBurst += dt;
     this.sinceRefused += dt;

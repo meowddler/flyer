@@ -64,6 +64,9 @@ export interface HudFrame {
   } | null;
   /** Height of the aircraft origin when standing on its wheels, m. */
   parkedHeight: number;
+  /** Height of the land below, m, and seconds until the jet flies into any land ahead. */
+  land?: number;
+  impact?: number;
   maxSinkRate: number;
   gearDown: boolean;
   wheelsBraked: boolean;
@@ -110,13 +113,13 @@ export function wingWarning({ alpha, stalled }: Pick<FlightState, 'alpha' | 'sta
 }
 
 /** What to shout about the ground, if anything. */
-export function groundWarning(flight: Pick<FlightState, 'position' | 'velocity' | 'airspeed' | 'gear' | 'onGround' | 'crashed'>, { parkedHeight, maxSinkRate, gearDown }: Pick<HudFrame, 'parkedHeight' | 'maxSinkRate' | 'gearDown'>): 'GEAR UP' | 'PULL UP' | null {
+export function groundWarning(flight: Pick<FlightState, 'position' | 'velocity' | 'airspeed' | 'gear' | 'onGround' | 'crashed'>, { parkedHeight, maxSinkRate, gearDown, land = 0, impact = Infinity }: Pick<HudFrame, 'parkedHeight' | 'maxSinkRate' | 'gearDown' | 'land' | 'impact'>): 'GEAR UP' | 'PULL UP' | null {
   if (flight.crashed) return null;
-  const height = flight.position.y - parkedHeight;
+  const height = flight.position.y - parkedHeight - land;
   if (!gearDown && height < 250 && flight.airspeed < 110 && flight.velocity.y < -1) return 'GEAR UP';
   // A normal approach also meets the ground in seconds, so with the wheels down only a hard one warns.
   const tooFast = flight.gear < 1 || flight.velocity.y < -maxSinkRate * 1.5;
-  return !flight.onGround && tooFast && timeToGround(height, flight.velocity.y) < 4 ? 'PULL UP' : null;
+  return !flight.onGround && tooFast && Math.min(timeToGround(height, flight.velocity.y), impact) < 4 ? 'PULL UP' : null;
 }
 
 /** Which way a thing lies from a jet, seen from above as on the radar, rad: 0 ahead, positive to the right. */

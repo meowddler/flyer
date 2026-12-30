@@ -3,6 +3,8 @@ export interface Place {
   /** A start is under way. */
   opening: boolean;
   choosing: boolean;
+  /** The map is open. */
+  map?: boolean;
   /** The menu page in sight, or null while flying. */
   page: 'main' | 'settings' | null;
   /** There is a flight to go back to. */
@@ -10,8 +12,9 @@ export interface Place {
 }
 
 /** What Esc does there. The key list handles its own. */
-export function onEscape({ opening, choosing, page, started }: Place): 'none' | 'leave-chooser' | 'main-page' | 'pause' | 'resume' {
+export function onEscape({ opening, choosing, map, page, started }: Place): 'none' | 'leave-map' | 'leave-chooser' | 'main-page' | 'pause' | 'resume' {
   if (opening) return 'none';
+  if (map) return 'leave-map';
   if (choosing) return 'leave-chooser';
   if (page === 'settings') return 'main-page';
   if (page === null) return 'pause';

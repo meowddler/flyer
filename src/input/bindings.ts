@@ -4,7 +4,7 @@
  */
 export type Action =
   | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'missile' | 'flares' | 'mouseSteer'
-  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
+  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'map' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
 
 /** One or two codes for each action. */
 export type Bindings = Record<Action, readonly string[]>;
@@ -27,6 +27,7 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'look', label: 'Look around (hold)', keys: ['ShiftLeft', 'Mouse1'] },
   { id: 'lookBehind', label: 'Look behind (hold)', keys: ['AltLeft', 'KeyZ'] },
   { id: 'track', label: 'Track a target', keys: ['KeyT'] },
+  { id: 'map', label: 'Map', keys: ['KeyL'] },
   { id: 'camera', label: 'Next camera', keys: ['KeyV'] },
   { id: 'recentre', label: 'Recentre the mouse stick', keys: ['KeyY'] },
   { id: 'mouse', label: 'Mouse steering on, off', keys: ['KeyM'] },
@@ -76,7 +77,7 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
 }
 
 /** Actions that came after players had saved their keys, and what they take when their usual key has another job. */
-const ADDED: readonly Action[] = ['fire', 'missile', 'flares', 'sound'];
+const ADDED: readonly Action[] = ['fire', 'missile', 'flares', 'sound', 'map'];
 const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
 
 type Moved = Partial<Record<Action, string>>;

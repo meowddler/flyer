@@ -10,8 +10,8 @@ import { idle } from './pilot';
 const by = (id: string) => AIRCRAFT.find((a) => a.id === id)!;
 const spawn = { position: vec3(0, 1500, 0), heading: 0, airspeed: 200, throttle: 0.6 };
 const air = idle({ gear: false, throttle: 0.6 });
-const meet = (enemy = 'tejas') => {
-  const player = new Simulation(by('fa-18e'), { ...spawn }, HOME_BASE);
+const meet = (enemy = 'tejas', field: typeof HOME_BASE | null = HOME_BASE) => {
+  const player = new Simulation(by('fa-18e'), { ...spawn }, field);
   return { player, combat: new Combat(player, by(enemy)) };
 };
 /** Point the player's nose straight at the aiming circle, whatever the jet itself could do. */
@@ -25,7 +25,8 @@ const aim = (player: Simulation, combat: Combat): void => {
 describe('the practice jet', () => {
   for (const { id } of AIRCRAFT) {
     it(`flies its routine safely for five minutes in the ${id}`, () => {
-      const { player, combat } = meet(id);
+      // Over level ground: above mountains it goes higher (`terrain.test.ts`).
+      const { player, combat } = meet(id, null);
       const { enemy } = combat;
       const start = enemy.flight.position.y;
       let [low, high, slow, bank] = [Infinity, 0, Infinity, 0];

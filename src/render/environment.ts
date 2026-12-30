@@ -1,14 +1,15 @@
 import {
-  BackSide, BoxGeometry, BufferGeometry, Color, DataTexture, DirectionalLight, FogExp2, Group, HemisphereLight,
-  InstancedMesh, LinearFilter, Matrix4, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, type Scene, ShaderMaterial,
-  Vector2, Vector3, Vector4,
+  BackSide, BoxGeometry, BufferGeometry, Color, DirectionalLight, FogExp2, Group, HemisphereLight,
+  InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, type Scene, ShaderMaterial,
+  Vector3,
 } from 'three';
 
 import type { DayTime } from '../input/settings';
-import { type Airfield, inOutline, isPaved, middleOf } from '../sim/airfield';
+import { type Airfield, inOutline, isPaved, middleOf, surfaceAt } from '../sim/airfield';
 import { Airbase } from './airbase';
-import { createPalette, FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
-import { groundTexture } from './tarmac';
+import { createPalette, FOG_DENSITY, HORIZON_GLSL, type Palette } from './haze';
+import { Land } from './land';
+import { SEA } from '../sim/terrain';
 import { hash, treeMaterial, treeShape } from './trees';
 
 /** The sky, the haze and the light at one time of day. `glow` is the horizon towards the sun, `ground` tints the unlit ground. */
@@ -35,7 +36,6 @@ const LIGHT: Record<DayTime, Light> = {
 /** How much the lamps count. */
 const NIGHT: Record<DayTime, number> = { morning: 0, afternoon: 0, evening: 1 };
 
-const GROUND_RADIUS = 200_000;
 /** The ground follows the camera in jumps of this size, keeping shader numbers small. */
 const GROUND_SNAP = 10_000;
 
@@ -60,120 +60,6 @@ export function addDaylight(scene: Scene, inside = false): (time: DayTime) => vo
     sky.groundColor.copy(light.earth);
     sky.intensity = light.skyPower + (1 - reach) * 0.4;
   };
-}
-
-/** Where the base's own mown grass is, softened at the edge: a picture seen from above, and the ground it covers. */
-function baseMask(field: Airfield): { map: DataTexture; box: Vector4 } {
-  const size = 512;
-  const [xs, zs] = [field.boundary.map((p) => p[0]), field.boundary.map((p) => p[1])];
-  const [x0, z0] = [Math.min(...xs) - 40, Math.min(...zs) - 40];
-  const [w, d] = [Math.max(...xs) + 40 - x0, Math.max(...zs) + 40 - z0];
-  const data = new Uint8Array(size * size * 4);
-  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-    const [x, z] = [x0 + ((i + 0.5) / size) * w, z0 + ((j + 0.5) / size) * d];
-    if (inOutline(field.boundary, x, z)) data[(j * size + i) * 4] = 255;
-    if (inOutline(field.homes, x, z)) data[(j * size + i) * 4 + 1] = 255;
-  }
-  const map = new DataTexture(data, size, size);
-  map.magFilter = map.minFilter = LinearFilter;
-  map.needsUpdate = true;
-  return { map, box: new Vector4(x0, z0, w, d) };
-}
-
-/** Endless flat ground: farmland, and grass inside the airbase. Patches at several scales show speed and height. */
-function createGround(palette: Palette, field: Airfield): { mesh: Mesh; offset: Vector2 } {
-  // Vertices bunch up near the centre so interpolation stays precise there.
-  const geometry = new PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2);
-  const p = geometry.attributes['position']!;
-  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) ** 3 * GROUND_RADIUS, 0, p.getZ(i) ** 3 * GROUND_RADIUS);
-
-  const offset = new Vector2();
-  const base = baseMask(field);
-  const material = new ShaderMaterial({
-    uniforms: { ...palette, uOffset: { value: offset }, uFogDensity: { value: FOG_DENSITY }, uGrass: { value: groundTexture('grass') }, uBase: { value: base.map }, uBox: { value: base.box } },
-    vertexShader: /* glsl */ `
-      varying vec2 vPlane;
-      varying float vDepth;
-      varying vec3 vTo;
-      void main() {
-        vPlane = position.xz;
-        vTo = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition;
-        vec4 view = modelViewMatrix * vec4(position, 1.0);
-        vDepth = -view.z;
-        gl_Position = projectionMatrix * view;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec2 uOffset;
-      uniform sampler2D uGrass;
-      uniform sampler2D uBase;
-      uniform vec4 uBox;
-      uniform vec3 uTint;
-      ${HORIZON_GLSL}
-      uniform float uFogDensity;
-      varying vec2 vPlane;
-      varying float vDepth;
-      varying vec3 vTo;
-
-      ${NOISE_GLSL}
-
-      // Cells of random brightness with edges of the given softness, blurred
-      // to at least a pixel and faded to the mean once smaller than that.
-      float cells(float size, float softness) {
-        vec2 p = vPlane / size;
-        vec2 c = floor(p);
-        vec2 width = fwidth(p);
-        vec2 f = clamp((p - c - 0.5) / max(vec2(softness), width) + 0.5, 0.0, 1.0);
-        c += uOffset / size;
-        float v = mix(mix(hash(c), hash(c + vec2(1, 0)), f.x), mix(hash(c + vec2(0, 1)), hash(c + 1.0), f.x), f.y);
-        return mix(v, 0.5, smoothstep(0.35, 1.0, max(width.x, width.y)));
-      }
-
-      float lines(float size, float halfWidth) {
-        vec2 p = vPlane / size;
-        vec2 width = fwidth(p);
-        vec2 distance = abs(fract(p - 0.5) - 0.5);
-        vec2 half2 = vec2(halfWidth / size);
-        vec2 line = 1.0 - smoothstep(half2, half2 + width * 1.5, distance);
-        // A line thinner than a pixel dims instead of shimmering.
-        line *= clamp(half2 * 2.0 / max(width, 1e-6) + 0.12, 0.0, 1.0) * (1.0 - smoothstep(0.2, 0.6, width));
-        return max(line.x, line.y);
-      }
-
-      void main() {
-        vec2 at = vPlane + uOffset;
-        vec2 seen = (at - uBox.xy) / uBox.zw;
-        vec2 own = all(lessThan(abs(seen - 0.5), vec2(0.5))) ? texture2D(uBase, seen).rg : vec2(0.0);
-        float inside = smoothstep(0.35, 0.65, own.r);
-
-        float field = cells(250.0, 0.02);
-        vec3 farm = mix(vec3(0.075, 0.13, 0.045), vec3(0.2, 0.2, 0.085), field);
-        farm *= 0.82 + 0.36 * cells(20.0, 1.0);
-        farm = mix(farm, vec3(0.34, 0.36, 0.3), 0.5 * lines(1000.0, 4.0));
-
-        // Airfield grass: dry and green in turn, mown in stripes, greener where people water it.
-        float dry = cells(140.0, 1.0) * 0.5 + cells(38.0, 1.0) * 0.35 + cells(9.0, 1.0) * 0.15;
-        vec3 lawn = mix(vec3(0.085, 0.13, 0.04), vec3(0.205, 0.19, 0.085), smoothstep(0.25, 0.75, dry));
-        lawn = mix(lawn, vec3(0.08, 0.145, 0.042) * (0.75 + 0.5 * dry), 0.6 * own.g);
-        float stripe = vPlane.x / 18.0;
-        lawn *= 1.0 + 0.07 * (step(0.5, fract(stripe)) - 0.5) * (1.0 - smoothstep(0.05, 0.4, fwidth(stripe))) * (1.0 - own.g);
-
-        vec3 color = mix(farm, lawn, inside) * (0.75 + 0.5 * cells(2000.0, 1.0));
-        // Blades close by, tufts further off.
-        vec3 mean = textureLod(uGrass, vec2(0.5), 12.0).rgb;
-        vec2 turned = vec2(vPlane.x * 0.8 - vPlane.y * 0.6, vPlane.x * 0.6 + vPlane.y * 0.8);
-        vec3 blades = texture2D(uGrass, vPlane / 2.5).rgb / mean;
-        vec3 tufts = texture2D(uGrass, turned / 12.5).rgb / mean;
-        color *= mix(vec3(1.0), blades, 0.75 * exp(-vDepth / 60.0)) * mix(vec3(1.0), tufts, 0.7 * exp(-vDepth / 450.0));
-        float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-        gl_FragColor = vec4(mix(color * uTint, horizon(vTo), fog), 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const mesh = new Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  // Before the runway paint and everything standing on it.
-  mesh.renderOrder = -0.9;
-  return { mesh, offset };
 }
 
 function createSky(palette: Palette): Mesh {
@@ -221,7 +107,7 @@ class Markers {
   private cellZ = NaN;
 
   /** `clear` keeps scenery off the airbase. */
-  constructor(private readonly clear: (x: number, z: number) => boolean) {
+  constructor(private readonly clear: (x: number, z: number) => boolean, private readonly field: Airfield) {
     const count = (CELL_REACH * 2 + 1) ** 2 * PER_CELL;
     const make = (geometry: BufferGeometry, material: MeshLambertMaterial): InstancedMesh => {
       const mesh = new InstancedMesh(geometry, material, count);
@@ -247,7 +133,11 @@ class Markers {
         for (let k = 0; k < PER_CELL; k++) {
           const h = hash(cx + i, cz + j, k);
           const position = scratchPosition.set((i + (h & 255) / 255 - 0.5) * CELL, 0, (j + ((h >>> 8) & 255) / 255 - 0.5) * CELL);
-          if (this.clear(cx * CELL + position.x, cz * CELL + position.z)) continue;
+          const [ex, ez] = [cx * CELL + position.x, cz * CELL + position.z];
+          if (this.clear(ex, ez)) continue;
+          position.y = surfaceAt(this.field, ex, ez) - 0.3;
+          // Not in the sea or on the beach, nor on rock or high up.
+          if (position.y < SEA + 4 || position.y > 1500 || Math.abs(surfaceAt(this.field, ex + 20, ez) - position.y) > 11 || Math.abs(surfaceAt(this.field, ex, ez + 20) - position.y) > 11) continue;
           const size = 9 + ((h >>> 16) & 15);
           scratchTurn.setFromAxisAngle(UP, (h >>> 20) & 7);
           scratchMatrix.compose(position, scratchTurn, scratchScale.setScalar(size));
@@ -271,7 +161,7 @@ const scratchMatrix = new Matrix4();
 
 export class Environment {
   private readonly palette = createPalette();
-  private readonly ground: ReturnType<typeof createGround>;
+  private readonly land: Land;
   private readonly sky = createSky(this.palette);
   private readonly markers: Markers;
   readonly airbase: Airbase;
@@ -281,11 +171,11 @@ export class Environment {
     // Clear approaches too, and the road that leads away.
     const near = (x: number, z: number): boolean => field.runways.some((r) =>
       Math.abs(x - middleOf(r).x) < 170 && z > r.minZ - 1500 && z < r.maxZ + 1500);
-    this.markers = new Markers((x, z) => inOutline(field.boundary, x, z) || near(x, z) || isPaved(field, x, z));
-    this.ground = createGround(this.palette, field);
+    this.markers = new Markers((x, z) => inOutline(field.boundary, x, z) || near(x, z) || isPaved(field, x, z), field);
+    this.land = new Land(field, this.palette, (x, z) => surfaceAt(field, x, z));
     this.airbase = new Airbase(field, this.palette);
     this.light = addDaylight(scene);
-    scene.add(this.ground.mesh, this.sky, this.markers.root, this.airbase.root);
+    scene.add(this.land.root, this.sky, this.markers.root, this.airbase.root);
   }
 
   setTime(time: DayTime): void {
@@ -301,14 +191,26 @@ export class Environment {
     this.light(time);
   }
 
-  /** Keep the endless scenery centred on the camera. */
-  update(camera: Vector3): void {
+  /** Keep the endless scenery centred on the camera. Returns whether all the land it needs is there. */
+  update(camera: Vector3): boolean {
     this.sky.position.copy(camera);
-    const x = Math.round(camera.x / GROUND_SNAP) * GROUND_SNAP;
-    const z = Math.round(camera.z / GROUND_SNAP) * GROUND_SNAP;
-    this.ground.mesh.position.set(x, 0, z);
-    this.ground.offset.set(x, z);
     this.markers.update(camera.x, camera.z);
     this.airbase.update(camera);
+    return this.land.update(camera, performance.now() / 1000, GROUND_SNAP);
+  }
+
+  drawMap(size: number, tell: (from: number, pixels: Uint8ClampedArray<ArrayBuffer>) => void): void {
+    this.land.drawMap(size, tell);
+  }
+
+  /** The land round the airbase, kept for good. Done when there is enough for a first picture; the finest follows by itself. */
+  async begin(eye: Vector3): Promise<void> {
+    const all = this.prepare(eye).then(() => this.land.pin());
+    while (!this.land.rough) await Promise.race([all, new Promise((done) => setTimeout(done, 8))]);
+  }
+
+  /** The land as seen from a spot, all of it. */
+  async prepare(eye: Vector3): Promise<void> {
+    while (!this.land.update(eye, 0, GROUND_SNAP, 30)) await new Promise((done) => setTimeout(done, 8));
   }
 }

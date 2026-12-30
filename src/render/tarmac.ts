@@ -16,6 +16,9 @@ function awayFrom(sun: Vector3): Vector2 {
   return new Vector2((-sun.x / flat) * long, (-sun.z / flat) * long);
 }
 
+/** Everything flat lies exactly on the ground. Counted as a hair nearer to the eye, it wins over the grass, but not over a hill in front (depth is reversed: nearer is more). */
+const LIFT_GLSL = 'gl_Position.z *= 1.004;';
+
 /** What a painted shape is made of. The shader knows them by number. */
 const KIND = { concrete: 0, runway: 1, road: 2, white: 3, yellow: 4, dirt: 5, shade: 6, pitch: 7, lamp: 8, water: 9 } as const;
 type Kind = keyof typeof KIND;
@@ -110,7 +113,7 @@ export class JetShade {
 
   constructor() {
     this.mesh = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new ShaderMaterial({
-      depthTest: false, depthWrite: false, side: DoubleSide,
+      depthWrite: false, side: DoubleSide,
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
       uniforms: { uAway: { value: this.away }, uSoft: this.soft, uDark: this.dark },
       vertexShader: /* glsl */ `
@@ -122,6 +125,7 @@ export class JetShade {
           at.xz += uAway * at.y;
           at.y = 0.0;
           gl_Position = projectionMatrix * viewMatrix * at;
+          ${LIFT_GLSL}
         }`,
       fragmentShader: /* glsl */ `
         uniform float uSoft;
@@ -170,7 +174,7 @@ export class Tarmac {
       return new Vector3(middleOf(r).x, r.minZ, r.maxZ);
     };
     this.material = new ShaderMaterial({
-      depthTest: false, depthWrite: false,
+      depthWrite: false,
       // Blended without being "transparent", which would put it after the jets.
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
       uniforms: {
@@ -190,6 +194,7 @@ export class Tarmac {
           vec4 view = modelViewMatrix * vec4(position, 1.0);
           vDepth = -view.z;
           gl_Position = projectionMatrix * view;
+          ${LIFT_GLSL}
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D uAsphalt;

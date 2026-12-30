@@ -1,6 +1,6 @@
 import { Color, Vector3 } from 'three';
 
-export const FOG_DENSITY = 3.4e-5;
+export const FOG_DENSITY = 2.2e-5;
 
 /** What the sky and the ground are painted with. */
 export const createPalette = () => ({

@@ -31,7 +31,7 @@ function lights(lamps: readonly Lamp[], by: { value: number }): Points<BufferGeo
         float wide = size * 1100.0 / max(-view.z, 1.0);
         gl_PointSize = clamp(wide, 2.2, 26.0);
         // Too small to be drawn, it gets fainter instead.
-        vColor = color * uBright * clamp(wide / 2.2, 0.22, 1.0);
+        vColor = color * uBright * clamp(wide / 2.2, 0.22, 1.0) * exp(-pow(gl_Position.w / (24000.0 * uBright * uBright), 2.0));
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;

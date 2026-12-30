@@ -1,5 +1,6 @@
 import type { AircraftSpec } from './aircraft';
-import { type Airfield, groundHeight, isPaved, inBuilding } from './airfield';
+import { type Airfield, groundHeight, isPaved, inBuilding, surfaceAt } from './airfield';
+import { SEA } from './terrain';
 import { GRAVITY, indicatedAirspeed } from './atmosphere';
 import type { FlightInputs, FlightState } from './flight';
 import { addScaled, clamp, cross, DEG, dot, length, normalize, rotate, rotateInverse, type Vec3, vec3 } from './math';
@@ -90,7 +91,7 @@ export function wheelForces(
     rotate(arm, state.orientation, arm);
     const x = state.position.x + arm.x;
     const z = state.position.z + arm.z;
-    const height = state.position.y + arm.y;
+    const height = state.position.y + arm.y - surfaceAt(field, x, z);
     // High up it makes no difference what is below.
     const paved = height < 1 && isPaved(field, x, z);
     const depth = groundHeight(paved, x, z) - height;
@@ -136,13 +137,19 @@ export function wheelForces(
   return mains;
 }
 
-/** The first solid part of the airframe touching the ground, if any. */
-export function groundStrike(state: FlightState, spec: AircraftSpec): string | null {
+/** Down on the sea, or with its wheels in it. */
+export const isDitched = ({ position: { x, y, z } }: Pick<FlightState, 'position'>, field: Airfield | null): boolean => y < SEA + 3 && !!field?.land?.isWater(x, z);
+
+/** The first solid part of the airframe touching the ground, if any. Water holds nothing up, not even wheels. */
+export function groundStrike(state: FlightState, spec: AircraftSpec, field: Airfield | null = null): string | null {
   // Skip the maths when high up. No part reaches further than this from the origin.
-  if (state.position.y > 30) return null;
+  const { x, y, z } = state.position;
+  if (y - surfaceAt(field, x, z) > 30) return null;
+  if (isDitched(state, field)) return 'HIT THE WATER';
   for (const { name, position } of spec.hardPoints) {
     [arm.x, arm.y, arm.z] = position;
-    if (state.position.y + rotate(arm, state.orientation, arm).y <= 0) return name;
+    rotate(arm, state.orientation, arm);
+    if (y + arm.y <= surfaceAt(field, x + arm.x, z + arm.z)) return name;
   }
   return null;
 }

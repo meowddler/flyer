@@ -1,3 +1,4 @@
+import { type Airfield, landAhead, turned } from './airfield';
 import { GRAVITY } from './atmosphere';
 import type { FlightInputs, FlightState } from './flight';
 import { clamp, DEG, rotate, vec3 } from './math';
@@ -14,7 +15,7 @@ export class Drone {
   private trim = 3 * DEG;
   private power = 0.6;
 
-  constructor(private readonly height: number) {}
+  constructor(private readonly height: number, private readonly field: Airfield | null = null) {}
 
   next(f: FlightState, dt: number): FlightInputs {
     let part = f.time % LAP;
@@ -24,7 +25,9 @@ export class Drone {
     const bank = Math.atan2(-rotate(vec3(), f.orientation, vec3(1, 0, 0)).y, up.y);
     const nose = Math.asin(clamp(rotate(vec3(), f.orientation, vec3(0, 0, -1)).y, -1, 1));
     const path = Math.asin(clamp(f.velocity.y / v, -1, 1));
-    const climb = clamp((this.height - f.position.y) / 900, -0.15, 0.15);
+    // Over high land it goes higher.
+    const wantedHeight = this.field ? Math.max(this.height, Math.max(...[-0.9, 0, 0.9].map((side) => landAhead(this.field, f.position, turned(f.velocity, side)))) + 700) : this.height;
+    const climb = clamp((wantedHeight - f.position.y) / (wantedHeight > this.height ? 450 : 900), -0.15, wantedHeight > this.height ? 0.4 : 0.15);
     // Hold the nose where the climb needs it; the path follows. A turn needs it to keep coming round.
     this.trim = clamp(this.trim + ((f.alpha - this.trim) * 0.5 + (climb - path) * 0.2) * dt, -2 * DEG, 14 * DEG);
     const rate = clamp(1.5 * (climb + this.trim * Math.cos(bank) - nose), -0.12, 0.12) + (GRAVITY / v) * Math.tan(clamp(bank, -1.2, 1.2)) * Math.sin(bank);

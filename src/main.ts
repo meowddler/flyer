@@ -9,6 +9,8 @@ import { ControlsList } from './hud/controls-list';
 import { Sound } from './audio/sound';
 import { bearingTo, groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
 import { KeySettings } from './hud/key-settings';
+import { MapPage, type Mark } from './hud/map';
+import { MAP_SIZE } from './render/map-picture';
 import { element, Menu } from './hud/menu';
 import { onEscape } from './hud/pages';
 import { keyName } from './input/bindings';
@@ -23,7 +25,7 @@ import { Missiles } from './render/missiles';
 import { Patrol } from './render/patrol';
 import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
-import { middleOf, placeInArena, startOf } from './sim/airfield';
+import { middleOf, placeInArena, startOf, surfaceAt, timeToImpact } from './sim/airfield';
 import { indicatedAirspeed } from './sim/atmosphere';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
@@ -31,7 +33,7 @@ import { CombatEffects } from './render/combat';
 import { aimPoint, Combat, MOST_ROUNDS } from './sim/combat';
 import { ROCKET } from './sim/rockets';
 import { FixedClock } from './sim/clock';
-import type { FlightInputs, Spawn } from './sim/flight';
+import type { FlightInputs, FlightState, Spawn } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
 import { clamp, DEG, lerp, nlerpQuat } from './sim/math';
 import { Simulation, STEP } from './sim/simulation';
@@ -89,6 +91,7 @@ function startGame(): void {
   setTime();
   const rig = new CameraRig();
   rig.bow = HEAD_BOW;
+  rig.ground = (x, z) => surfaceAt(HOME_BASE, x, z);
   const hud = new Hud(element<HTMLCanvasElement>('hud'));
 
   const controlsList = new ControlsList();
@@ -126,9 +129,11 @@ function startGame(): void {
   let gearNote = { text: '', at: -Infinity };
   /** How far the wheels have rolled, m. */
   let rolled = 0;
-  /** Where the next flight begins: with the squadron, or anywhere in the circle round it. */
-  const newSpawn = (): Spawn => placeOf(settings) !== 'air' ? spawnFor(spec)
-    : { ...HOME_BASE.starts.air, ...placeInArena(middleOf(HOME_BASE.runways[0]), Math.random) };
+  /** The place chosen on the map, or null. */
+  let drop: Spawn | null = null;
+  /** Where the next flight begins: on the map, with the squadron, or anywhere in the circle round it. */
+  const newSpawn = (): Spawn => settings.mode === 'free' && settings.start === 'map' && drop ? drop : placeOf(settings) !== 'air' ? spawnFor(spec)
+    : { ...HOME_BASE.starts.air, ...placeInArena(middleOf(HOME_BASE.runways[0]), Math.random, HOME_BASE) };
   const respawn = (): void => {
     simulation.spawn = newSpawn();
     simulation.respawn();
@@ -204,6 +209,8 @@ function startGame(): void {
    * For a start in the air it flies its patrol, and the flight starts wherever that has taken it.
    */
   const ramp = { position: new Vector3(0, 2, 0), orientation: new Quaternion(), heading: 0 };
+  /** The land round the airbase, worked out before the first picture. */
+  const landReady = environment.begin(new Vector3(0, 30, -1500));
   const patrol = new Patrol(landmarks[0]!, HOME_BASE.starts.air.position.y, HOME_BASE.starts.air.airspeed);
   // Somewhere else on its circle each time.
   patrol.heading = Math.random() * 2 * Math.PI;
@@ -283,6 +290,8 @@ function startGame(): void {
       // Ready its shaders first, so that neither the apron nor the take-off stutters.
       if (choice === choices) await renderer.compileAsync(model.root, apron.camera, scene);
       if (choice === choices) await prepare(model.cockpit);
+      await landReady;
+      drawMap();
     } catch (error) {
       console.warn(`Could not load the model of the ${next.name}.`, error);
       model = buildDelta(wheels);
@@ -305,11 +314,12 @@ function startGame(): void {
     else if (shown) present(shown);
   };
   /** Go dark, change place, and come back. */
-  const fade = (change: () => void): void => {
+  const fade = (change: () => void, before?: () => Promise<void>): void => {
     const veil = element('fade');
     fading = document.body.inert = true;
     veil.classList.add('dark');
-    setTimeout(() => {
+    setTimeout(async () => {
+      await before?.();
       fading = document.body.inert = false;
       change();
       veil.classList.remove('dark');
@@ -419,6 +429,8 @@ function startGame(): void {
     if (next === flown) {
       launch(next);
       resume();
+    } else if (settings.mode === 'free' && settings.start === 'map' && drop) {
+      startAt(drop);
     } else if (!flown && !chooser.open && rig.mode === 'chase' && !stillness.matches) {
       setScene();
       sound.wake();
@@ -432,6 +444,62 @@ function startGame(): void {
       });
     }
   };
+  /** Begin at a place on the map, once the land there is ready to be seen. */
+  const startAt = (spawn: Spawn): void => {
+    const { x, y, z } = spawn.position;
+    fade(() => {
+      if (shown) launch(shown);
+      menu.hide();
+      respawn();
+      resume();
+    }, () => environment.prepare(new Vector3(x, y, z)));
+  };
+  let mapAsked = false;
+  const drawMap = (): void => {
+    if (mapAsked) return;
+    mapAsked = true;
+    environment.drawMap(MAP_SIZE, (from, pixels) => map.fill(from, pixels));
+  };
+  /** The map was opened from a flight, with its key, and not from the menu. */
+  let fromFlight = false;
+  const openMap = (): void => {
+    drawMap();
+    fromFlight = !paused;
+    paused = true;
+    input.setActive(false);
+    menu.hide();
+    const marks: Mark[] = [];
+    if (flown) {
+      const mark = (kind: Mark['kind'], { position: { x, z }, velocity }: FlightState): Mark => ({ kind, x, z, heading: Math.atan2(velocity.x, -velocity.z) });
+      if (combat && !combat.enemy.flight.crashed) marks.push(mark('enemy', combat.enemy.flight));
+      marks.push(simulation.flight.airspeed > 1 ? mark('me', simulation.flight) : { ...mark('me', simulation.flight), heading: simulation.spawn.heading });
+    }
+    map.show(marks, settings.mode === 'free');
+  };
+  const closeMap = (): void => {
+    map.hide();
+    if (settings.start === 'map' && !drop) settings.start = 'air';
+    if (fromFlight) resume();
+    else menu.show(started ? 'pause' : 'title');
+  };
+  const map = new MapPage(HOME_BASE, {
+    back: closeMap,
+    drop: ({ spawn }) => {
+      drop = spawn;
+      settings.start = 'map';
+      map.hide();
+      menu.show(started ? 'pause' : 'title');
+      moveScene();
+      if (flown) startAt(spawn);
+      else fly();
+    },
+  });
+  // Its own key closes it too. This comes before the game's own keys, which would open it again.
+  window.addEventListener('keydown', (e) => {
+    if (!map.open || e.repeat || !settings.keys.map.includes(e.code)) return;
+    e.stopImmediatePropagation();
+    closeMap();
+  });
   const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
   const endOpening = (): void => {
     opening = null;
@@ -490,6 +558,7 @@ function startGame(): void {
       const far = (m: Vector3): number => Math.hypot(m.x - x, m.z - z);
       landmark = landmarks.reduce((best, m) => (far(m) < far(best) ? m : best));
     },
+    map: openMap,
     recentre: () => input.mouse.recentre(),
     respawn,
     gear: () => {
@@ -512,7 +581,8 @@ function startGame(): void {
     },
     stats: () => { showStats = !showStats; },
     pause: () => {
-      const step = onEscape({ opening: opening !== null || fading, choosing: chooser.open, page: menu.page, started });
+      const step = onEscape({ opening: opening !== null || fading, choosing: chooser.open, map: map.open, page: menu.page, started });
+      if (step === 'leave-map') closeMap();
       if (step === 'leave-chooser') back();
       else if (step === 'main-page') menu.turnTo('main');
       else if (step === 'pause') pause();
@@ -533,9 +603,13 @@ function startGame(): void {
       resume();
     },
     choose,
+    map: openMap,
     leave,
     retry: () => void pick((wanted ?? spec).id),
     change: () => {
+      // Another way to start forgets the place on the map; choosing the map opens it.
+      if (settings.start !== 'map') drop = null;
+      else if (!drop && !map.open) openMap();
       moveScene();
       setTime();
       setVolume();
@@ -574,6 +648,7 @@ function startGame(): void {
   let controls: FlightInputs = { pitch: 0, roll: 0, yaw: 0, throttle: simulation.spawn.throttle, speedBrake: false, gear: simulation.flight.gear > 0 };
   let lastTime = performance.now();
   let lastSpawn = 0;
+  let [turning, lastCourse] = [0, 0];
   let smoothedFrame = 1 / 60;
 
   /** The nearest of the enemy's missiles that is after the player, or null. */
@@ -718,7 +793,15 @@ function startGame(): void {
       position, orientation, velocity: flight.velocity, airspeed: flight.airspeed, alpha: flight.alpha, gear: flight.gear, buffet: paused ? 0 : buffet,
     }, { yaw: look.yaw, pitch: look.pitch, zoom: look.zoom, behind: input.lookBehind, target }, dt);
     environment.update(rig.camera.position);
+    const land = surfaceAt(HOME_BASE, position.x, position.z);
+    // How fast the path is turning to the right, smoothed over a moment.
+    const course = Math.atan2(flight.velocity.x, -flight.velocity.z);
+    if (!paused && dt > 0) turning += (clamp(Math.atan2(Math.sin(course - lastCourse), Math.cos(course - lastCourse)) / dt, -0.8, 0.8) - turning) * Math.min(1, dt * 6);
+    lastCourse = course;
+    const impact = flight.crashed || flight.onGround ? Infinity : timeToImpact(HOME_BASE, flight, turning);
     environment.airbase.jetShade.update(position, orientation, spec.wingSpan);
+    // It is drawn on level ground only.
+    if (land !== 0) environment.airbase.jetShade.mesh.visible = false;
     const seated = rig.mode === 'cockpit';
     if (!paused) {
       sound.update({
@@ -726,7 +809,7 @@ function startGame(): void {
         sinceHit: combat?.foe.sinceHurt ?? Infinity, warning: combat?.warning ?? null,
         missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
-        ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),
+        ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear, land, impact }),
       });
     }
     const body = seated ? jet.cockpit.view : jet.root;
@@ -778,7 +861,7 @@ function startGame(): void {
       maxG: spec.limits.maxG,
       // From the seat, the stick itself shows; the hint would cover the instruments.
       mouse: settings.mouseStick && !paused && (!seated || input.mouse.held) ? { x: input.mouse.x, y: input.mouse.y, held: input.mouse.held } : null,
-      parkedHeight: standing,
+      parkedHeight: standing, land, impact,
       maxSinkRate: spec.gear.maxSinkRate,
       gearDown: controls.gear,
       wheelsBraked: wheelsBraked(flight, controls),
@@ -801,7 +884,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, environment, input, settings, scene },
     });
   }
 }

@@ -1,4 +1,5 @@
 import type { AircraftSpec } from './aircraft';
+import { type Airfield, landAhead, turned } from './airfield';
 import { GRAVITY } from './atmosphere';
 import { type FlightInputs, type FlightState, turnPull } from './flight';
 import type { Rack } from './missile';
@@ -57,7 +58,7 @@ export const SKILLS: Record<FightingLevel, Skill> = {
 
 export type Mood = 'attack' | 'defend' | 'speed' | 'rest' | 'evade' | 'pull up';
 
-/** It never plans to go below this, m, nor above the other. */
+/** It never plans to go below this over the land ahead, m, nor above the other. */
 const FLOOR = 350;
 const CEILING = 5000;
 /** Slower than this it stops turning to win speed, until it is this fast, m/s. */
@@ -92,6 +93,11 @@ export class Ace {
   private readonly seen: { position: Vec3; velocity: Vec3 }[] = [];
   private readonly heading = vec3(0, 0, -1);
   private started = false;
+  /** The land it has to stay above, m, and steps until it looks again. */
+  private land = 0;
+  private look = 0;
+  /** The side to turn to when a mountain is too near to climb over: -1 left, 1 right, 0 for none. */
+  private lower = 0;
   private time = 0;
   private moodTime = 0;
   private pressing = 0;
@@ -113,13 +119,22 @@ export class Ace {
   /** In its last turn away from a missile. */
   private breaking = false;
 
-  constructor(level: FightingLevel, private readonly spec: AircraftSpec, private readonly aim: Aim, private readonly chance: () => number = () => 1) {
+  constructor(level: FightingLevel, private readonly spec: AircraftSpec, private readonly aim: Aim, private readonly chance: () => number = () => 1,
+    private readonly field: Airfield | null = null) {
     this.skill = SKILLS[level];
     this.choose();
   }
 
   next(f: FlightState, other: FlightState, dt: number, missile: Threat | null = null, rack: Rack | null = null): FlightInputs {
     const { skill } = this;
+    if (--this.look <= 0) {
+      this.land = landAhead(this.field, f.position, f.velocity);
+      this.look = 8;
+      const [left, right] = f.position.y < this.land ? [-1, 1].map((side) => landAhead(this.field, f.position, turned(f.velocity, side * 0.8))) : [0, 0];
+      this.lower = Math.abs(left! - right!) < 30 ? this.lower * (left === right ? 0 : 1) : left! < right! ? -1 : 1;
+    }
+    /** How far above it. */
+    const height = f.position.y - this.land;
     this.time += dt;
     this.moodTime += dt;
     this.seen.push({ position: copyVec(vec3(), other.position), velocity: copyVec(vec3(), other.velocity) });
@@ -137,7 +152,7 @@ export class Ace {
     const theirNose = rotate(vec3(), other.orientation, vec3(0, 0, -1));
     const theirOff = Math.PI - angle(theirNose, toward);
     const threat = missile && missile.age > skill.notice && (skill.runs || this.breaking || timeLeft(f, missile) < skill.breakAt) ? missile : null;
-    this.decide(f, dt, distance, off, theirOff, threat);
+    this.decide(f, height, dt, distance, off, theirOff, threat);
 
     const want = vec3();
     let throttle = 1;
@@ -177,7 +192,7 @@ export class Ace {
         want.y = 0;
         normalize(want);
         addScaled(want, vec3(-want.z * this.side, 0, want.x * this.side), 0.09);
-        want.y = clamp((1500 - f.position.y) / 6000, -0.1, 0.12);
+        want.y = clamp((1500 - height) / 6000, -0.1, 0.12);
         throttle = f.airspeed > 200 ? 0.6 : 0.85;
         break;
       }
@@ -202,7 +217,10 @@ export class Ace {
         copyVec(want, f.velocity);
         want.y = 0;
         normalize(want);
-        want.y = 0.4;
+        // A mountain in the way needs more than a gentle climb.
+        want.y = height < 0 ? 1 : 0.4;
+        // Where it cannot simply climb over, it also turns to the lower side.
+        if (this.lower !== 0) addScaled(want, vec3(-f.velocity.z, 0, f.velocity.x), (0.9 * this.lower) / Math.max(f.airspeed, 1));
         break;
     }
     if ((this.mood === 'attack' && off > 40 * DEG && distance < 3000) || this.mood === 'defend') throttle = Math.min(throttle, clamp((TURNING + 40 - f.airspeed) / 40, 0.2, 1));
@@ -214,7 +232,7 @@ export class Ace {
     }
     normalize(want);
     // Never dive at the ground, whatever it chases.
-    if (this.mood !== 'pull up') want.y = clamp(want.y, -clamp((f.position.y - FLOOR) / 900, -0.2, 0.9), clamp((CEILING - f.position.y) / 1500, -0.2, 1));
+    if (this.mood !== 'pull up') want.y = clamp(want.y, -clamp((height - FLOOR) / 900, -0.35, 0.9), clamp((CEILING - f.position.y) / 1500, -0.2, 1));
     normalize(want);
     this.hunt(dt, distance, rack);
     this.decoy(f, dt, missile);
@@ -223,13 +241,13 @@ export class Ace {
     return { pitch, roll, yaw: 0, throttle, speedBrake: brake, gear: false };
   }
 
-  private decide(f: FlightState, dt: number, distance: number, off: number, theirOff: number, threat: Threat | null): void {
+  private decide(f: FlightState, height: number, dt: number, distance: number, off: number, theirOff: number, threat: Threat | null): void {
     const { skill } = this;
     const path = Math.asin(clamp(f.velocity.y / Math.max(f.airspeed, 1), -1, 1));
     // Height a pull out of this dive takes, with room for rolling upright first.
     const needed = path < 0 ? (f.airspeed ** 2 / (3.5 * GRAVITY)) * (1 - Math.cos(path)) - f.velocity.y * 0.8 : 0;
-    if (f.position.y - FLOOR * 0.5 < needed || f.position.y < FLOOR * 0.5) return this.turnTo('pull up');
-    if (this.mood === 'pull up' && (path < 0.05 || f.position.y < FLOOR * 0.7)) return;
+    if (height - FLOOR * 0.5 < needed || height < FLOOR * 0.5) return this.turnTo('pull up');
+    if (this.mood === 'pull up' && (path < 0.05 || height < FLOOR * 0.7)) return;
 
     if (threat) return this.turnTo('evade');
     this.breaking = false;

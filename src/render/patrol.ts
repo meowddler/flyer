@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { ease } from './title';
 
 /** Round the airbase, m: wide enough for a gentle bank, near enough to find the runway again. */
-export const PATROL_RADIUS = 10_000;
+export const PATROL_RADIUS = 5200;
 const GRAVITY = 9.81;
 const [RIGHT, UP, AHEAD] = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, -1)];
 
