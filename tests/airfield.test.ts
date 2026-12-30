@@ -3,11 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { HOME_BASE } from '../src/data/airfields';
 import { build } from '../src/render/buildings';
-import { type Airfield, type Building, inBuilding, inOutline, inside, isPaved, middleOf, pavementOf, roadsOf, runwayNames, startOf } from '../src/sim/airfield';
+import { isPlain } from '../src/render/environment';
+import { plantTrees, treeShape } from '../src/render/trees';
+import { type Building, inBuilding, inOutline, inside, isPaved, middleOf, pavementOf, roadsOf, runwayNames, type Spot, startOf, surfaceAt } from '../src/sim/airfield';
+import { CANYONS } from '../src/sim/canyons';
+import { vec3 } from '../src/sim/math';
 import { Simulation, STEP_RATE } from '../src/sim/simulation';
 import { idle } from './pilot';
 
-const isHome = (b: Building): boolean => b.kind === 'bungalow' || b.kind === 'duplex';
+const isTarget = (b: Building): boolean => b.site !== undefined && b.site !== 'missiles';
 
 /** Every spot, on a 5 m grid, that wheels can roll to from the start without leaving the pavement or meeting a building. */
 const reached = ((): Set<string> => {
@@ -96,18 +100,19 @@ describe('the airbase', () => {
   };
 
   it('keeps buildings out of each other, and off the roads and taxiways', () => {
-    const plain = HOME_BASE.buildings.filter((b) => isHome(b) || b.kind === 'block' || b.kind === 'watch' || b.kind === 'tower');
+    const plain = HOME_BASE.buildings.filter((b) => ['shed', 'container', 'armour', 'bunker', 'bank', 'launcher', 'block'].includes(b.kind) || b.kind === 'watch' || b.kind === 'tower');
     expect(plain.length).toBeGreaterThan(150);
     for (const b of plain) {
       const others = { ...HOME_BASE, buildings: HOME_BASE.buildings.filter((o) => o !== b && Math.hypot(o.x - b.x, o.z - b.z) < o.width + o.depth + b.width + b.depth) };
       for (const [x, z] of floor(b)) {
-        expect(isPaved(HOME_BASE, x, z), `${b.kind} ${b.x} ${b.z}`).toBe(false);
+        // What stands in a yard stands on its concrete.
+        if (!['shed', 'container', 'armour'].includes(b.kind)) expect(isPaved(HOME_BASE, x, z), `${b.kind} ${b.x} ${b.z}`).toBe(false);
         expect(inBuilding(others, x, 1, z), `${b.kind} ${b.x} ${b.z}`).toBe(false);
       }
     }
   });
 
-  it('is walled in: nobody drives out but through the gate, and the homes have a wall and a gate of their own', () => {
+  it('is walled in: nobody drives out but through the gate, and nothing stands between the runways and the supply side', () => {
     const free = (x: number, z: number): boolean => !inBuilding(HOME_BASE, x, 1, z);
     /** Everywhere a car could get to from a spot, on a 4 m grid, with what counts as shut. */
     const roam = (from: [number, number], shut: (x: number, z: number) => boolean): ((x: number, z: number) => boolean) => {
@@ -127,57 +132,65 @@ describe('the airbase', () => {
       }
       return (x, z) => seen.has(key(Math.round(x / 4), Math.round(z / 4)));
     };
-    const mainGate = (x: number, z: number): boolean => Math.hypot(x - 2770, z + 1720) < 14;
-    const innerGate = (x: number, z: number): boolean => Math.hypot(x - 1270, z + 1560) < 13;
-    const home = roam([1400, -1592], (x, z) => mainGate(x, z) || innerGate(x, z));
-    expect(home(1850, -1690)).toBe(true);
-    expect(home(1216, -1000)).toBe(false);
-    expect(home(3000, -1735)).toBe(false);
-    for (const b of HOME_BASE.buildings.filter(isHome)) expect([0, 1, 2, 3].some((k) => {
-      const [dx, dz] = [Math.sin((k * Math.PI) / 2) * 16, Math.cos((k * Math.PI) / 2) * 16];
+    const mainGate = (x: number, z: number): boolean => Math.hypot(x - 2670, z + 1720) < 14;
+    const home = roam([1300, -1575], mainGate);
+    expect(home(1750, -1690)).toBe(true);
+    for (const [x, z] of [[1216, -1000], [1066, -2000], [0, -1500], [100, -3000]] as const) expect(home(x, z)).toBe(true);
+    expect(home(2900, -1735)).toBe(false);
+    for (const b of HOME_BASE.buildings.filter(isTarget)) expect([0, 1, 2, 3].some((k) => {
+      const [dx, dz] = [Math.sin((k * Math.PI) / 2) * (b.width / 2 + 5), Math.cos((k * Math.PI) / 2) * (b.depth / 2 + 5)];
       return home(b.x + dx, b.z + dz);
-    }), `house ${b.x} ${b.z}`).toBe(true);
+    }), `${b.kind} ${b.x} ${b.z}`).toBe(true);
   }, 30_000);
 
-  it('keeps homes to the right of both runways, never before or behind one', () => {
-    for (const b of HOME_BASE.buildings.filter(isHome)) {
+  it('has something worth bombing in place of a town, all of it beside the runways and none of it a home', () => {
+    const count = (site: Building['site'], kind: Building['kind']): number => HOME_BASE.buildings.filter((b) => b.site === site && b.kind === kind).length;
+    expect(count('helicopters', 'helicopter')).toBeGreaterThan(7);
+    expect(count('vehicles', 'armour')).toBeGreaterThan(20);
+    expect(count('vehicles', 'truck')).toBeGreaterThan(20);
+    expect(count('ammunition', 'bunker')).toBeGreaterThan(9);
+    expect(count('fuel', 'tank')).toBeGreaterThan(5);
+    expect(count('supplies', 'shed')).toBeGreaterThan(5);
+    expect(count('missiles', 'launcher')).toBeGreaterThan(9);
+    for (const site of ['command', 'power'] as const) expect(count(site, 'block')).toBeGreaterThan(0);
+    for (const b of HOME_BASE.buildings.filter(isTarget)) {
       for (const r of HOME_BASE.runways) expect(b.x - middleOf(r).x).toBeGreaterThan(190);
-      expect(inOutline(HOME_BASE.homes, b.x, b.z)).toBe(true);
+      expect(inOutline(HOME_BASE.supply, b.x, b.z), `${b.kind} ${b.x} ${b.z}`).toBe(true);
     }
+    expect(HOME_BASE.pads).toHaveLength(count('helicopters', 'helicopter'));
   });
 
-  it('has quarters on both sides of the main road, about as big as the technical side, with a school', () => {
-    const road = HOME_BASE.roads.find((r) => r.width >= 12)!;
-    for (const [x, z] of [[1270, -1560], [2770, -1720]] as const) expect(road.points.some((p) => p[0] === x && p[1] === z)).toBe(true);
-    // Coming in by the main gate: officers on the right, which is north, and duplexes on the left, none above two floors.
-    const [officers, duplexes] = (['bungalow', 'duplex'] as const).map((kind) => HOME_BASE.buildings.filter((b) => b.kind === kind)) as [Building[], Building[]];
-    expect(officers.length).toBeGreaterThan(200);
-    expect(duplexes.length).toBeGreaterThan(200);
-    const roadAt = (x: number): number => {
-      const i = Math.max(1, road.points.findIndex((p) => p[0] >= x));
-      const [a, b] = [road.points[i - 1]!, road.points[i]!];
-      return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
-    };
-    for (const b of officers) expect(b.z).toBeLessThan(roadAt(b.x));
-    for (const b of duplexes) expect(b.z).toBeGreaterThan(roadAt(b.x));
-    for (const b of [...officers, ...duplexes]) expect(b.height).toBeLessThan(9);
-    // In the same order: one big park on the right, two on the left.
-    const parks = HOME_BASE.parks.filter((p) => Math.max(...p.shape.map(([x]) => x)) - Math.min(...p.shape.map(([x]) => x)) > 150);
-    expect(parks.filter((p) => p.shape.every(([x, z]) => z < roadAt(x)))).toHaveLength(1);
-    expect(parks.filter((p) => p.shape.every(([x, z]) => z > roadAt(x)))).toHaveLength(2);
-    const named = (name: string): Building => HOME_BASE.buildings.find((b) => b.name === name)!;
-    for (const b of [named('OFFICERS MESS'), named('AIR FORCE SCHOOL')]) expect(b.z).toBeLessThan(roadAt(b.x));
-    const gate = named('TECHNICAL AREA');
-    expect([gate.x, gate.z]).toEqual([1270, -1560]);
-    // Lorries fit under it; a wing does not fit through its pillars.
+  it('has a gate that lorries fit under', () => {
+    const gate = HOME_BASE.buildings.find((b) => b.name === 'AIR FORCE STATION')!;
+    expect(HOME_BASE.buildings.filter((b) => b.kind === 'arch')).toHaveLength(1);
+    // A wing does not fit through its pillars.
     expect([0, 3, 6, 8].some((off) => inBuilding(HOME_BASE, gate.x, 5, gate.z + off))).toBe(false);
     expect(inBuilding(HOME_BASE, gate.x, 8, gate.z)).toBe(true);
-    expect(inBuilding(HOME_BASE, gate.x - 0.62, 3, gate.z + 9.9)).toBe(true);
-    const size = (shape: Airfield['homes']): number => Math.abs(shape.reduce((sum, [x, z], i) => {
-      const next = shape[(i + 1) % shape.length]!;
-      return sum + x * next[1] - next[0] * z;
-    }, 0)) / 2;
-    expect(size(HOME_BASE.homes) / (size(HOME_BASE.boundary) - size(HOME_BASE.homes))).toBeGreaterThan(0.45);
+    expect(inBuilding(HOME_BASE, gate.x + 1, 3, gate.z + 9.9)).toBe(true);
+  });
+
+  it('bends every taxiway and road in a wide curve, never a corner, and curves into each junction', () => {
+    const turn = (a: Spot, b: Spot, c: Spot): number => {
+      const by = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+      return Math.abs(Math.atan2(Math.sin(by), Math.cos(by)));
+    };
+    for (const strips of [HOME_BASE.taxiways, HOME_BASE.roads]) for (const { points } of strips) for (let i = 2; i < points.length; i++) {
+      expect(turn(points[i - 2]!, points[i - 1]!, points[i]!), `${points[i - 1]}`).toBeLessThan(0.3);
+    }
+    // Beside a turn-off a jet cuts the corner and stays on the concrete.
+    expect(isPaved(HOME_BASE, 34, -1497)).toBe(true);
+    expect(isPaved(HOME_BASE, 34, -1550)).toBe(true);
+    expect(isPaved(HOME_BASE, 60, -1470)).toBe(false);
+  });
+
+  it('is green for a good part of the supply side, with trees that cost little from far away', () => {
+    const trees = plantTrees(HOME_BASE);
+    expect(trees.length).toBeGreaterThan(1500);
+    expect(trees.length).toBeLessThan(5500);
+    for (const { x, z } of trees) expect(isPaved(HOME_BASE, x, z) || inBuilding(HOME_BASE, x, 1, z)).toBe(false);
+    const [near, middle, far] = ([0, 1, 2] as const).map((k) => treeShape(k).getAttribute('position').count / 3) as [number, number, number];
+    expect(middle).toBeLessThan(near / 3);
+    expect(far).toBeLessThan(near / 10);
   });
 
   it('numbers each end for the way it leads: 36 is north, 18 is south, left and right as the pilot sees them', () => {
@@ -216,6 +229,46 @@ describe('the airbase', () => {
       });
       expect(turns.every((t) => t > -1e-6) || turns.every((t) => t < 1e-6)).toBe(true);
     }
+  });
+});
+
+it('has trees on the plains only: none in canyons, on hillsides or on mountains', () => {
+  expect(isPlain(HOME_BASE, -1500, 3500)).toBe(true);
+  for (const { pieces } of CANYONS) for (const { x, z } of pieces.filter((_, i) => i % 20 === 0)) if (surfaceAt(HOME_BASE, x, z) > -8) expect(isPlain(HOME_BASE, x, z), `canyon ${x} ${z}`).toBe(false);
+  let plain = 0;
+  for (let x = -22_000; x < 40_000; x += 400) for (let z = -36_000; z < 24_000; z += 400) if (isPlain(HOME_BASE, x, z)) {
+    plain++;
+    expect(surfaceAt(HOME_BASE, x, z)).toBeLessThan(221);
+  }
+  expect(plain).toBeGreaterThan(300);
+});
+
+describe('the curved taxiways', () => {
+  it.each(AIRCRAFT.map((a) => [a.name, a] as const))('%s taxis round the bend and onto the runway, with all its wheels on the concrete', (_, spec) => {
+    // The yellow line from the straight part to the runway, a spot every metre or so.
+    const corners = HOME_BASE.taxiways[0]!.points;
+    const line = corners.slice(1).flatMap((b, k) => {
+      const a = corners[k]!;
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]));
+      return Array.from({ length: n }, (_, t): Spot => [a[0] + ((b[0] - a[0]) * t) / n, a[1] + ((b[1] - a[1]) * t) / n]);
+    });
+    const [x, z] = [205, -300];
+    const sim = new Simulation(spec, { position: vec3(x, 0, z), heading: Math.PI, airspeed: 0, throttle: 0, onGround: true }, HOME_BASE);
+    for (let i = 0; i < 90 * STEP_RATE && sim.flight.position.x > 8; i++) {
+      const { position: p, orientation: q, velocity: v } = sim.flight;
+      // Look 20 m along the line and steer for it, as a pilot follows the yellow one.
+      const from = line.reduce((best, a, k) => (Math.hypot(a[0] - p.x, a[1] - p.z) < Math.hypot(line[best]![0] - p.x, line[best]![1] - p.z) ? k : best), 0);
+      const goal = line[Math.max(0, from - 20)]!;
+      const nose = Math.atan2(-2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
+      const off = Math.atan2(goal[0] - p.x, p.z - goal[1]) - nose;
+      // 10 to 14 knots, as real pilots take a bend.
+      const speed = Math.hypot(v.x, v.z);
+      sim.step(idle({ yaw: Math.max(-1, Math.min(1, 2.5 * Math.atan2(Math.sin(off), Math.cos(off)))), throttle: speed < 5.5 ? 0.35 : 0, speedBrake: speed > 7 }));
+      if (i % 12 === 0) for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]] as const) expect(isPaved(HOME_BASE, p.x + dx, p.z + dz), `${Math.round(p.x)} ${Math.round(p.z)}`).toBe(true);
+    }
+    expect(sim.flight.crashReason).toBe('');
+    expect(sim.flight.position.x).toBeLessThan(9);
+    expect(inside(HOME_BASE.runways[0], sim.flight.position.x, sim.flight.position.z)).toBe(true);
   });
 });
 

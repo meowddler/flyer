@@ -9,7 +9,8 @@ import { type Airfield, inOutline, isPaved, middleOf, surfaceAt } from '../sim/a
 import { Airbase } from './airbase';
 import { createPalette, FOG_DENSITY, HORIZON_GLSL, type Palette } from './haze';
 import { Land } from './land';
-import { SEA } from '../sim/terrain';
+import { DRY, SEA } from '../sim/terrain';
+import { isInCanyon } from '../sim/canyons';
 import { hash, treeMaterial, treeShape } from './trees';
 
 /** The sky, the haze and the light at one time of day. `glow` is the horizon towards the sun, `ground` tints the unlit ground. */
@@ -98,6 +99,14 @@ const CELL = 500;
 const CELL_REACH = 15;
 const PER_CELL = 3;
 
+/** Low, gentle, green ground, by the user's choice the only kind with trees: no sea, beach, canyon country, hillside or mountain. */
+export function isPlain(field: Airfield, x: number, z: number): boolean {
+  const y = surfaceAt(field, x, z);
+  if (y < SEA + 4 || y > 220 || isInCanyon(x, y + 1, z)) return false;
+  if (DRY.some((d) => ((x / 1000 - d.x) / d.rx) ** 2 + ((z / 1000 - d.z) / d.rz) ** 2 < 1)) return false;
+  return [[40, 0], [-40, 0], [0, 40], [0, -40]].every(([a, b]) => Math.abs(surfaceAt(field, x + a!, z + b!) - y) < 5);
+}
+
 /** Trees and sheds round the aircraft. Scenery only: nothing collides with them. */
 class Markers {
   readonly root = new Group();
@@ -115,7 +124,7 @@ class Markers {
       this.root.add(mesh);
       return mesh;
     };
-    this.trees = make(treeShape(), treeMaterial());
+    this.trees = make(treeShape(1), treeMaterial());
     this.sheds = make(new BoxGeometry(1, 0.5, 0.7).translate(0, 0.25, 0), new MeshLambertMaterial({ color: 0xc3bcae }));
   }
 
@@ -136,8 +145,7 @@ class Markers {
           const [ex, ez] = [cx * CELL + position.x, cz * CELL + position.z];
           if (this.clear(ex, ez)) continue;
           position.y = surfaceAt(this.field, ex, ez) - 0.3;
-          // Not in the sea or on the beach, nor on rock or high up.
-          if (position.y < SEA + 4 || position.y > 1500 || Math.abs(surfaceAt(this.field, ex + 20, ez) - position.y) > 11 || Math.abs(surfaceAt(this.field, ex, ez + 20) - position.y) > 11) continue;
+          if (!isPlain(this.field, ex, ez)) continue;
           const size = 9 + ((h >>> 16) & 15);
           scratchTurn.setFromAxisAngle(UP, (h >>> 20) & 7);
           scratchMatrix.compose(position, scratchTurn, scratchScale.setScalar(size));

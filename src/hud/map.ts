@@ -155,7 +155,18 @@ export class MapPage {
       ctx.lineWidth = run === chosen ? 2.5 : 1.2;
       ctx.stroke();
     });
+    // The base: its wall, and the runways inside it.
+    ctx.beginPath();
+    for (const [x, z] of this.field.boundary) {
+      const { px, py } = toMap(x, z, side);
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fill();
     ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
     ctx.lineWidth = 2;
     for (const { minX, maxX, minZ, maxZ } of this.field.runways) {
       const [a, b] = [toMap((minX + maxX) / 2, minZ, side), toMap((minX + maxX) / 2, maxZ, side)];

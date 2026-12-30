@@ -33,8 +33,12 @@ export interface Building {
   /** Where the front looks, degrees clockwise from north. */
   facing: number;
   /** A block is any plain building with a flat roof; a watch is a small tower on the boundary; a mast carries floodlights;
-   * an arch is two pillars with a curved board over a gate. */
-  kind: 'hangar' | 'tower' | 'shelter' | 'wall' | 'block' | 'bungalow' | 'duplex' | 'arch' | 'watch' | 'mast' | 'tank' | 'radar' | 'truck';
+   * an arch is two pillars with a curved board over a gate; a shed is a plain warehouse; a tank holds fuel, and armour is the kind that drives;
+   * a bank is a long heap of earth; a bunker lies under one; a launcher fires missiles at aircraft. */
+  kind: 'hangar' | 'tower' | 'shelter' | 'wall' | 'block' | 'arch' | 'watch' | 'mast' | 'tank' | 'radar' | 'truck'
+    | 'shed' | 'container' | 'helicopter' | 'armour' | 'bunker' | 'bank' | 'pipe' | 'launcher';
+  /** Which target it belongs to, for missions. Nothing can be destroyed yet. */
+  site?: 'helicopters' | 'supplies' | 'vehicles' | 'ammunition' | 'fuel' | 'command' | 'power' | 'missiles';
   /** A hangar with its doors open: a jet can taxi in. */
   open?: boolean;
   /** Written over the front. */
@@ -64,13 +68,11 @@ export interface Airfield {
   aprons: readonly (readonly Spot[])[];
   /** For cars. */
   roads: readonly Taxiway[];
-  /** Sports grounds. Only painted. */
-  greens: readonly (readonly Spot[])[];
-  /** Lawns with a path round them, trees and water. Both shapes are convex. */
-  parks: readonly { shape: readonly Spot[]; pond: readonly Spot[] }[];
-  /** The line of the outer wall, and of the residential side. */
+  /** Where helicopters stand. Only painted. */
+  pads: readonly { x: number; z: number }[];
+  /** The line of the outer wall, and of the supply side: everything an air force lives on. */
   boundary: readonly Spot[];
-  homes: readonly Spot[];
+  supply: readonly Spot[];
   /** Where jets park. `facing` in degrees, the way the nose points. */
   stands: readonly { x: number; z: number; facing: number; number: number }[];
   squadrons: readonly Squadron[];
@@ -235,6 +237,19 @@ export const pavementOf = (field: Airfield): (readonly Spot[])[] => [
 ];
 export const roadsOf = (field: Airfield): Spot[][] => stripShapes(field.roads, []);
 
+/** From the middle line of a strip to its right edge where two pieces meet: at the end of the last one, and at the start of the next. */
+function edgeOf(before: Spot | undefined, p: Spot, after: Spot | undefined, half: number): { last: Spot; next: Spot; sharp: boolean } {
+  const side = (a: Spot, b: Spot): Spot => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [((b[1] - a[1]) / length) * half, (-(b[0] - a[0]) / length) * half];
+  };
+  const [last, next] = [side(before ?? p, before ? p : after!), side(after ? p : before!, after ?? p)];
+  const along = (last[0] * next[0] + last[1] * next[1]) / (half * half);
+  if (along < 0.9) return { last, next, sharp: true };
+  const both: Spot = [(last[0] + next[0]) / (1 + along), (last[1] + next[1]) / (1 + along)];
+  return { last: both, next: both, sharp: false };
+}
+
 function stripShapes(strips: readonly Taxiway[], runways: readonly Area[]): Spot[][] {
   const shapes: Spot[][] = [];
   const lines = [
@@ -243,13 +258,13 @@ function stripShapes(strips: readonly Taxiway[], runways: readonly Area[]): Spot
   ];
   strips.forEach(({ points, width }, index) => {
     const half = width / 2;
+    const edges = points.map((p, i) => edgeOf(points[i - 1], p, points[i + 1], half));
     points.slice(1).forEach((b, i) => {
       const a = points[i]!;
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const [x, z] = [((b[1] - a[1]) / length) * half, (-(b[0] - a[0]) / length) * half];
-      shapes.push([[a[0] + x, a[1] + z], [b[0] + x, b[1] + z], [b[0] - x, b[1] - z], [a[0] - x, a[1] - z]]);
-      // Round where it bends.
-      if (i > 0) shapes.push(Array.from({ length: 16 }, (_, k): Spot => [a[0] + half * Math.cos((k * Math.PI) / 8), a[1] + half * Math.sin((k * Math.PI) / 8)]));
+      const [from, to] = [edges[i]!, edges[i + 1]!];
+      shapes.push([[a[0] + from.next[0], a[1] + from.next[1]], [b[0] + to.last[0], b[1] + to.last[1]], [b[0] - to.last[0], b[1] - to.last[1]], [a[0] - from.next[0], a[1] - from.next[1]]]);
+      // Round where it bends sharply; in a curve one piece meets the next.
+      if (from.sharp) shapes.push(Array.from({ length: 16 }, (_, k): Spot => [a[0] + half * Math.cos((k * Math.PI) / 8), a[1] + half * Math.sin((k * Math.PI) / 8)]));
     });
     for (const [end, from] of [[points[0]!, points[1]!], [points.at(-1)!, points.at(-2)!]] as const) {
       lines.forEach((other, j) => {
@@ -353,7 +368,7 @@ export const inBuilding = (field: Airfield | null, x: number, y: number, z: numb
     // Into the open doors, as far as the back wall.
     if (b.open && across < DOORWAY.width / 2 && y < b.height * DOORWAY.height && dz * Math.cos(angle) - dx * Math.sin(angle) < b.depth / 2 - DOORWAY.back) return false;
     if (b.kind === 'arch' && across < 0.44 && y < b.height - ARCH_BOARD) return false;
-    if (b.kind === 'shelter') return y < b.height * Math.sqrt(1 - 4 * across * across);
+    if (b.kind === 'shelter' || b.kind === 'bunker') return y < b.height * Math.sqrt(1 - 4 * across * across);
     return y < b.height + (b.kind === 'tower' ? TOWER_TOP : 0);
   });
 

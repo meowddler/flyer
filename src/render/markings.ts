@@ -93,6 +93,8 @@ function holdLines({ taxiways, runways }: Airfield): Spot[][] {
     if (!runways.some((r) => Math.abs(end[0] - middleOf(r).x) < 1)) continue;
     const length = Math.hypot(from[0] - end[0], from[1] - end[1]);
     const v: Spot = [(from[0] - end[0]) / length, (from[1] - end[1]) / length];
+    // The curves that lead off a runway begin along it. Their taxiway has the line.
+    if (Math.abs(v[0]) < 0.4) continue;
     const m: Spot = [-v[1], v[0]];
     const out = 76 / Math.abs(v[0]);
     const across = (d: number, a: number, b: number): Spot[] => bar(
@@ -116,6 +118,12 @@ export function markingsOf(field: Airfield): Paint[] {
     const at = (ahead: number, right: number): Spot => [x + nose[0] * ahead + side[0] * right, z + nose[1] * ahead + side[1] * right];
     paint.push(yellow(bar(at(-9, 0), at(16, 0), 0.25)), yellow(bar(at(-9, -2.5), at(-9, 2.5), 0.25)));
     paint.push(...writing(String(number), at(12, 3.4), [-nose[0], -nose[1]], 2.6).map(yellow));
+  }
+  for (const { x, z } of field.pads) {
+    const ring = Array.from({ length: 33 }, (_, i): Spot => [x + Math.cos((i * Math.PI) / 16) * 12, z + Math.sin((i * Math.PI) / 16) * 12]);
+    paint.push(...ring.slice(1).map((b, i): Paint => ({ shape: bar(ring[i]!, b, 0.5), color: 'white' })));
+    for (const side of [-3, 3]) paint.push({ shape: bar([x + side, z - 4.5], [x + side, z + 4.5], 0.9), color: 'white' });
+    paint.push({ shape: bar([x - 3, z], [x + 3, z], 0.9), color: 'white' });
   }
   return [...paint, ...field.runways.flatMap((r, i) => runwayPaint(r, runwayNames(field, i)))];
 }

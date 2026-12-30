@@ -147,20 +147,20 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
 - The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery: two parallel north-south runways about 1 km apart (fights are centred on the first), taxiways and
   roads as bent lines with a width, aprons of any convex shape, and buildings that face any way (`facing`). `pavementOf` in `airfield.ts` turns the lines into shapes, paved corners
   included; the wheels and the scenery use the same ones. By the user's choice it is uneven, never four equal squares, and takes after Indian bases: a crooked boundary wall 14 ft high with
-  watch towers. The residential side (homes, flats, offices, sports ground) is always beside the runways, never before their ends, by the user's order: in the east, right of both,
-  behind its own wall and gate, and about as big as the technical side: one main road (the only one 12 m wide or more, which `trees.ts` lines with trees) runs from the technical area to the
-  main gate. Coming in by the main gate, on the right (north): the officers' lines (`bungalow`: bigger homes side by side and back to back), a big officers' mess, one big park and the school;
-  on the left: `duplex` homes, two parks and a community centre. No home above two floors, by the user's order. Trees fill whatever is empty. Over the gates stand curved boards (`arch`), TECHNICAL AREA
-  on the inner one. The layout is made by `python tools/airbase-layout.py`, which writes `home.json`: change it there, not by hand. It is what the player protects, never a target that scores. Runway numbers follow the compass (`runwayNames`): 36L/18R and 36R/18L.
-  Hangars with `open` can be rolled into (`DOORWAY` is what is solid and what is drawn). `boundary`, `homes` and `stands` in the file say where the grass is mown, trees grow and jets park.
+  watch towers. No homes, by the user's order (2026-12-30: "destruction of logistics compared to destruction of life"): what was a town is the supply side
+  (`supply` in the file), beside the runways and never before their ends, with no wall or gap between it and the runways, about half of it woods. Yards for helicopters, vehicles, supplies, ammunition, fuel, command and power, and launchers round
+  the edge; `site` on a building says which target it belongs to, for later missions. Nothing can be destroyed yet. **Done, approved 2026-12-30.** Over the main gate stands a curved board (`arch`).
+  Every taxiway and road bends in a wide curve, by the user's order, and curves into each junction (`rounded` and `turns` in the tool); a test taxis every jet round one.
+  The layout is made by `python tools/airbase-layout.py`, which writes `home.json`: change it there, not by hand. It is what the player protects, never a target that scores. Runway numbers follow the compass (`runwayNames`): 36L/18R and 36R/18L.
+  Hangars with `open` can be rolled into (`DOORWAY` is what is solid and what is drawn). `boundary`, `supply` and `stands` in the file say where the grass is mown, trees grow and jets park.
 - How the base is drawn: `src/render/tarmac.ts` (all pavement, paint, worn edges and the shade things throw: flat shapes in one shader, drawn before everything else without depth, so nothing
-  flickers), `markings.ts` (numbers, bars, hold lines, stands), `buildings.ts` (shapes and weathered surfaces, merged by material; `night` lights windows), `trees.ts`, `airbase.ts` (lamps,
+  flickers), `markings.ts` (numbers, bars, hold lines, stands), `buildings.ts` (shapes and weathered surfaces, merged by material; `night` lights windows), `trees.ts` (woods, drawn simpler with distance: they cost more than the buildings; outside the base only on plains, `isPlain` in `environment.ts`, by the user's order), `airbase.ts` (lamps,
   wire, signs), `haze.ts` (palette and noise shared with the sky). Shade is painted, not a shadow map: it falls on the ground only. Photos in `public/textures` are CC0, in `CREDITS.md`.
   `tests/airfield.test.ts` rolls and drives over the whole base: all joined up, nothing overlaps, walls shut, and what is drawn is what is solid.
 - Four squadrons, plainly named by the user's choice, one at each runway end: Su-30 and Rafale (first runway, south and north), F/A-18 and Tejas (second, south and north). The jet
   decides where a flight from the ground starts (`startOf`): on its runway end, or at its shelter. A new jet joins a squadron's `jets`. Practice always starts in the air (`placeOf`),
   because nobody should have to take off or land in a fight, by the user's choice; Free flight chooses.
-  **Airbase done, approved 2026-12-30.** Later, not now: a second base with a different layout and no homes.
+  **Airbase done, approved 2026-12-30.**
 - The land, by the user's order one whole map with the base off its middle and more land across a strait. Steps: 1 shape and map (**done, approved 2026-12-30**), 2 look, 3 life (river, roads,
   villages, harbour). The first version was 120 km across and turned down: too big, too flat, canyons too wide. Now about 60 km, mountains and hills close to the base, no empty plains.
   `src/sim/terrain.ts` is all of it: `shapeOf` works out any height from fixed noise, `Terrain` keeps a 16 m grid of triangles. 0 is the base's height, the sea is at `SEA` (-12 m). Level ground is kept
@@ -170,7 +170,8 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   every canyon with a player's controls: about 5 G at 320 knots, the limit near 490. Between the walls PULL UP waits until the last moment (`timeToImpact`), or it would never be quiet.
 - The map (`src/hud/map.ts`, key L, and Map in both menus): in Free flight click where to fly from and drag for the way; a low start near a canyon goes into it (`src/sim/drop.ts`). Starting again returns to
   that spot. In Practice it only shows where both jets are. No small map in the corner, to keep the screen clean. Its picture is painted from the real land by `src/render/map-picture.ts`.
-- Controller support comes soon, phone later: the user wants both, so pages work with touch (pointer events) and small windows.
+- Controller support comes soon. Phone is far off: the user said not to think about it, design for it or test it now (2026-12-30).
+- Second base (blueprint approved 2026-12-30): in the Snow mountains where the East canyon meets the Great valley, near x 26000, z -6600, one runway along the valley, shelters in the rock, no homes. It replaces the Green plain spot (`SECOND_BASE`).
 - Ask `surfaceAt(field, x, z)` for the ground anywhere, never y = 0: wheels, crashes, rounds, missiles, flares, cameras, HUD and scenery do. Water counts as a crash. Enemies measure height from `landAhead`;
   a lock needs a clear line (`isClear`); PULL UP looks along the path (`timeToImpact`).
 - `src/render/land.ts` draws it: patches of 64 x 64 squares, finest near the eye, each melting into the coarser one, worked out in `patch-worker.ts`. Close by they are exactly the solid

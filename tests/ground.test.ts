@@ -322,6 +322,8 @@ describe('the buildings', () => {
 
   it('are solid, from the hangars to the top of the tower', () => {
     for (const { x, z, depth, height, facing, kind } of HOME_BASE.buildings) {
+      // Pipes and low banks: a jet in the air passes over them.
+      if (height < 2.5) continue;
       const front = (facing * Math.PI) / 180;
       const out = depth / 2 + 16;
       const from = (y: number): Simulation => level(x + Math.sin(front) * out, y, z - Math.cos(front) * out, front + Math.PI);

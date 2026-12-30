@@ -4,7 +4,7 @@ import { build, merge, night, sign } from './buildings';
 import type { Palette } from './haze';
 import { AIM_DISTANCE } from './markings';
 import { JetShade, Tarmac } from './tarmac';
-import { growTrees, plantTrees } from './trees';
+import { plantTrees, Trees } from './trees';
 
 const PAPI_ANGLES = [2.5, 2.83, 3.17, 3.5];
 const WHITE = new Color(0xe2e2da);
@@ -69,6 +69,7 @@ export class Airbase {
   readonly root = new Group();
   readonly jetShade = new JetShade();
   private readonly tarmac: Tarmac;
+  private readonly trees: Trees;
   private readonly papi: Points<BufferGeometry, ShaderMaterial>;
   private readonly papiLights: { x: number; z: number; inward: number; angle: number }[] = [];
   /** Lamps on the ground are hard to see by day. */
@@ -76,8 +77,9 @@ export class Airbase {
 
   constructor(field: Airfield, palette: Palette) {
     const trees = plantTrees(field);
+    this.trees = new Trees(trees);
     this.tarmac = new Tarmac(field, palette, trees);
-    this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.jetShade.mesh, growTrees(trees), wire(field));
+    this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.jetShade.mesh, this.trees.root, wire(field));
 
     const lamps: Lamp[] = [];
     const floods: Lamp[] = [];
@@ -99,16 +101,21 @@ export class Airbase {
         }
       }
     }
-    for (const { points, width } of field.taxiways) points.slice(1).forEach((b, i) => {
-      const a = points[i]!;
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      const [u, v] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-      for (let d = 10; d < length; d += 30) for (const side of [-1, 1]) {
-        const off = side * (width / 2 + 1);
-        const [x, z] = [a[0] + u * d - v * off, a[1] + v * d + u * off];
-        if (!isPaved(field, x, z)) lamps.push({ x, y: 0.35, z, color: blue, size: 0.35 });
-      }
-    });
+    for (const { points, width } of field.taxiways) {
+      // Every 30 m along the line, however many pieces a curve has.
+      let next = 10;
+      points.slice(1).forEach((b, i) => {
+        const a = points[i]!;
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const [u, v] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+        for (; next < length; next += 30) for (const side of [-1, 1]) {
+          const off = side * (width / 2 + 1);
+          const [x, z] = [a[0] + u * next - v * off, a[1] + v * next + u * off];
+          if (!isPaved(field, x, z)) lamps.push({ x, y: 0.35, z, color: blue, size: 0.35 });
+        }
+        next -= length;
+      });
+    }
     // Red ones on everything tall, so that nobody flies into it.
     for (const b of field.buildings) {
       if (b.kind === 'tower') lamps.push({ x: b.x, y: b.height + 6.2, z: b.z, color: red, size: 1 });
@@ -152,6 +159,7 @@ export class Airbase {
 
   /** Colour the approach lights for where they are seen from: red too low, white too high, two of each on the slope. */
   update(eye: Vector3): void {
+    this.trees.update(eye);
     const color = this.papi.geometry.getAttribute('color');
     const position = this.papi.geometry.getAttribute('position');
     this.papiLights.forEach(({ x, z, inward, angle }, i) => {

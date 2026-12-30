@@ -64,11 +64,13 @@ function baseMask(field: Airfield): { map: DataTexture; box: Vector4 } {
   const [xs, zs] = [field.boundary.map((p) => p[0]), field.boundary.map((p) => p[1])];
   const [x0, z0] = [Math.min(...xs) - 40, Math.min(...zs) - 40];
   const [w, d] = [Math.max(...xs) + 40 - x0, Math.max(...zs) + 40 - z0];
+  const west = Math.min(...field.supply.map((p) => p[0]));
   const data = new Uint8Array(size * size * 4);
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const [x, z] = [x0 + ((i + 0.5) / size) * w, z0 + ((j + 0.5) / size) * d];
     if (inOutline(field.boundary, x, z)) data[(j * size + i) * 4] = 255;
-    if (inOutline(field.homes, x, z)) data[(j * size + i) * 4 + 1] = 255;
+    // Greener towards the woods, without a line where they begin.
+    if (inOutline(field.supply, x, z)) data[(j * size + i) * 4 + 1] = 255 * Math.min(1, (x - west) / 260);
   }
   const map = new DataTexture(data, size, size);
   map.magFilter = map.minFilter = LinearFilter;

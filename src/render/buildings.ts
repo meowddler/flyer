@@ -31,7 +31,6 @@ const SURFACE = {
     c = mix(c, vec3(0.4, 0.38, 0.33), frame);
     glow = (glass - frame) * step(0.52, one) * vec3(1.0, 0.68, 0.34) * (0.35 + 0.5 * fract(one * 7.0));`,
   roof: `c *= 0.8 + 0.3 * noise(vec2(h, v) * 0.4) + 0.1 * noise(vec2(h, v) * 2.5);`,
-  tiles: `c *= 1.0 - 0.3 * line(v + vPlace.y * 1.4, 0.42, 0.08); c *= 0.78 + 0.4 * noise(vec2(h, v) * 0.8);`,
   earth: `c = mix(c, vec3(0.13, 0.115, 0.06), smoothstep(0.35, 0.75, noise(vec2(h, v) * 0.22))); c *= 0.65 + 0.7 * noise(vec2(h, v) * 1.9);`,
   glass: `c *= 0.6 + 0.5 * noise(vec2(h, v) * 0.3); glow = vec3(0.55, 0.75, 0.6) * 0.16;`,
   lamp: `glow = vec3(1.0, 0.86, 0.6) * 2.2;`,
@@ -83,18 +82,18 @@ const SHEET_ROOF = surface(0x6b7d84, 'metal');
 const DOORS = surface(0x56646b, 'metal');
 const CONCRETE = surface(0xb0ab9e, 'concrete');
 const PLASTER = surface(0xd6c7a4, 'plaster');
-/** Homes are painted in turn: no two neighbours need look the same. */
-const PAINTS = [0xd6c7a4, 0xdedad0, 0xc9a98a, 0xb9c4bd, 0xd8bd86].map((c) => surface(c, 'plaster'));
 const WHITEWASH = surface(0xd9d6cc, 'concrete');
 const ROOF = surface(0x7b7a74, 'roof');
-const TILES = [0x9a5238, 0x7d4a36, 0x6d625a].map((c) => surface(c, 'tiles'));
 const EARTH = surface(0x64703a, 'earth');
 const GLASS = surface(0x1b2a30, 'glass');
 const LAMP = surface(0xe8e2d0, 'lamp');
 const INSIDE = surface(0xb9b7ae, 'inside');
+const PAINTED = surface(0xd3d2c8, 'roof');
 const DARK = surface(0x2b2f31, 'roof');
 const RED = surface(0xb23a22, 'roof');
 const OLIVE = surface(0x55603c, 'roof');
+const CAMO = surface(0x6b6a45, 'roof');
+const BOXES = [0x8a4a32, 0x3f5d74, 0x5d6b48, 0x8d8a7e].map((c) => surface(c, 'metal'));
 
 /** A roof that slopes to all four sides, or to two (`gable`), with a ridge along its longer way. */
 function pitched(w: number, d: number, up: number, gable = false): BufferGeometry {
@@ -119,7 +118,7 @@ const ARCH_RISE = 1.6;
 const ARCH_TALL = ARCH_BOARD - ARCH_RISE;
 
 /** One building, its front to the north before it is turned. What stands out from it is thin or small: the solid part is what the simulation has. */
-export function build({ x, z, width, depth, height, facing, kind, open = false }: Building): Group {
+export function build({ x, z, width, depth, height, facing, kind, site, open = false }: Building): Group {
   const root = new Group();
   root.position.set(x, 0, z);
   root.rotation.y = (-facing * Math.PI) / 180;
@@ -211,37 +210,89 @@ export function build({ x, z, width, depth, height, facing, kind, open = false }
       block(DARK, 2.2, 2.4, 0.2, 1.2, depth / 2 + 0.05);
       block(CONCRETE, 4, 0.25, 1.8, 2.8, depth / 2 + 0.9);
     }
-  } else if (kind === 'bungalow') {
-    // An officer's home: a long body, a wing towards the road, a porch on pillars and a place for the car.
-    const pick = Math.abs(Math.round(x * 7 + z * 13));
-    const [paint, tiles] = [PAINTS[pick % PAINTS.length]!, TILES[pick % TILES.length]!];
-    const walls = height - 2.3;
-    const side = pick % 2 ? 1 : -1;
-    block(paint, width, walls, depth * 0.66, walls / 2, -depth * 0.17);
-    put(tiles, pitched(width + 1.4, depth * 0.66 + 1.4, 2.3), 0, walls, -depth * 0.17);
-    block(paint, width * 0.38, 3.3, depth * 0.36, 1.65, depth * 0.32, side * width * 0.31);
-    put(tiles, pitched(width * 0.38 + 1, depth * 0.36 + 1, 1.3), side * width * 0.31, 3.3, depth * 0.32);
-    block(ROOF, width * 0.6, 0.25, depth * 0.34, 3.05, depth * 0.32, -side * width * 0.19);
-    for (const k of [-0.47, -0.2, 0.06]) block(WHITEWASH, 0.35, 3, 0.35, 1.5, depth * 0.47, -side * width * (0.19 - k * 0.6 - 0.12));
-    block(DARK, 1.2, 2.2, 0.15, 1.1, depth * 0.16 + 0.05, -side * width * 0.1);
-  } else if (kind === 'duplex') {
-    // Two homes under one roof, each with its own door and balcony; never more than two floors.
-    const pick = Math.abs(Math.round(x * 5 + z * 11));
-    const paint = PAINTS[pick % PAINTS.length]!;
-    const sloping = pick % 3 === 0;
-    const walls = height - (sloping ? 1.8 : 1.6);
-    block(paint, width, walls, depth - 1.4, walls / 2, -0.7);
-    block(WHITEWASH, 0.3, walls + 0.3, depth, (walls + 0.3) / 2);
-    if (sloping) put(TILES[pick % TILES.length]!, pitched(width + 1, depth + 0.4, 1.8, true), 0, walls, -0.2);
-    else {
-      block(ROOF, width + 0.5, 0.35, depth - 0.8, walls + 0.17, -0.7);
-      // Black water tanks, as on roofs all over India.
-      for (const s of [-1, 1]) put(DARK, new CylinderGeometry(0.65, 0.65, 1.25, 10), s * width * 0.3, height - 0.625, -depth * 0.25);
+  } else if (kind === 'shed') {
+    // A warehouse: ribbed walls, a low gable and three wide doors.
+    const walls = height - 2.2;
+    block(SHEET, width, walls, depth, walls / 2);
+    put(SHEET_ROOF, pitched(width + 1, depth + 0.8, 2.2, true), 0, walls, 0);
+    for (const s of [-0.32, 0, 0.32]) {
+      block(DOORS, width * 0.15, walls * 0.72, 0.2, walls * 0.36, depth / 2 + 0.05, s * width);
+      block(LAMP, 0.9, 0.25, 0.3, walls * 0.8, depth / 2 + 0.12, s * width);
+    }
+    block(CONCRETE, width + 0.3, 0.9, depth + 0.3, 0.45);
+  } else if (kind === 'container') {
+    const pick = Math.abs(Math.round(x * 3 + z * 7));
+    const floors = Math.round(height / 2.6);
+    for (let i = 0; i < floors; i++) block(BOXES[(pick + i) % BOXES.length]!, width, height / floors - 0.05, depth, (height / floors) * (i + 0.5));
+  } else if (kind === 'helicopter') {
+    // A transport helicopter, nose to the front: a round body, a tail with its own rotor, and four still blades.
+    const body = put(CAMO, new SphereGeometry(1, 14, 10), 0, 1.95, 2.2);
+    body.scale.set(1.35, 1.35, 4.4);
+    const nose = put(GLASS, new SphereGeometry(1, 12, 8), 0, 2.2, 4.6);
+    nose.scale.set(1.12, 0.95, 1.75);
+    block(CAMO, 1.5, 0.9, 4.2, 3.45, 0.6);
+    const tail = put(CAMO, new CylinderGeometry(0.28, 0.75, 7.6, 8), 0, 2.4, -4.4);
+    tail.rotation.x = Math.PI / 2;
+    block(CAMO, 0.22, 2.2, 1.3, 3.4, -7.8);
+    block(CAMO, 3.2, 0.12, 0.8, 2.6, -7.2);
+    block(DARK, 0.1, 2.4, 0.2, 3.5, -7.9, 0.3);
+    block(DARK, 0.1, 0.2, 2.2, 3.5, -7.4, 0.3);
+    put(DARK, new CylinderGeometry(0.2, 0.3, 0.8, 8), 0, 4.2, 0.6);
+    for (const a of [0.4, 0.4 + Math.PI / 2]) {
+      const blade = block(DARK, width, 0.08, 0.5, height - 0.1, 0.6);
+      blade.rotation.y = a;
     }
     for (const s of [-1, 1]) {
-      block(CONCRETE, width * 0.3, 0.2, 1.5, 3.2, depth / 2 - 0.7, s * width * 0.2);
-      block(WHITEWASH, width * 0.3, 0.8, 0.12, 3.7, depth / 2, s * width * 0.2);
-      block(DARK, 1.1, 2.2, 0.15, 1.1, depth / 2 - 1.38, s * width * 0.13);
+      block(DARK, 0.35, 0.8, 0.9, 0.4, 0.6, s * 1.45);
+      block(CAMO, 1.4, 0.2, 0.5, 1.1, 0.6, s * 1);
+    }
+    block(DARK, 0.3, 0.8, 0.7, 0.4, 5.2);
+  } else if (kind === 'armour') {
+    // A battle tank: tracks, a low hull, and a turret with a long gun.
+    for (const s of [-1, 1]) block(DARK, 0.65, 0.95, depth * 0.84, 0.5, -depth * 0.08, s * (width / 2 - 0.33));
+    block(CAMO, width - 0.2, 0.55, depth * 0.84, 1.15, -depth * 0.08);
+    const turret = put(CAMO, new CylinderGeometry(1.05, 1.5, 0.85, 8), 0, 1.85, -depth * 0.1);
+    turret.scale.z = 1.25;
+    const gun = put(CAMO, new CylinderGeometry(0.13, 0.17, depth * 0.55, 8), 0, 1.9, depth * 0.225);
+    gun.rotation.x = Math.PI / 2;
+    put(DARK, new CylinderGeometry(0.4, 0.45, height - 2.2, 8), 0.4, 2.2 + (height - 2.2) / 2, -depth * 0.12);
+  } else if (kind === 'bunker') {
+    // Under earth and grass, with a concrete face and one heavy door.
+    const drum = (material: Material, size: number, long: number, ahead: number): void => {
+      const mesh = put(material, new CylinderGeometry(1, 1, 1, 18, 1, false, -Math.PI / 2, Math.PI), 0, 0, ahead);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.scale.set((width / 2) * size, long, height * size);
+    };
+    drum(EARTH, 1, depth - 0.8, -0.4);
+    block(CONCRETE, width * 0.62, height * 0.72, 0.8, height * 0.36, depth / 2 - 0.4);
+    block(DOORS, width * 0.3, height * 0.55, 0.2, height * 0.275, depth / 2 + 0.05);
+    block(LAMP, 0.9, 0.25, 0.3, height * 0.64, depth / 2 + 0.1);
+  } else if (kind === 'bank') {
+    // Turned so that its ridge runs along the longer way.
+    const long = put(EARTH, pitched(Math.max(width, depth), Math.min(width, depth), height), 0, 0, 0);
+    if (depth > width) long.rotation.y = Math.PI / 2;
+  } else if (kind === 'pipe') {
+    const [long, thick] = [Math.max(width, depth), Math.min(width, depth)];
+    const turn = depth > width;
+    for (const s of [-1, 1]) {
+      const pipe = put(WHITEWASH, new CylinderGeometry(0.3, 0.3, long, 8), turn ? s * thick * 0.28 : 0, height - 0.3, turn ? 0 : s * thick * 0.28);
+      if (turn) pipe.rotation.x = Math.PI / 2;
+      else pipe.rotation.z = Math.PI / 2;
+    }
+    for (let a = -long / 2 + 2; a < long / 2; a += 8) block(CONCRETE, turn ? thick : 0.4, height - 0.55, turn ? 0.4 : thick, (height - 0.55) / 2, turn ? a : 0, turn ? 0 : a);
+  } else if (kind === 'launcher') {
+    // Four tubes on a lorry's back, raised towards the sky.
+    block(DARK, width * 0.85, 0.6, depth * 0.95, 0.8);
+    for (const a of [-0.36, -0.12, 0.12, 0.36]) {
+      const axle = put(DARK, new CylinderGeometry(0.5, 0.5, width, 10), 0, 0.5, depth * a);
+      axle.rotation.z = Math.PI / 2;
+    }
+    block(OLIVE, width * 0.9, 1.5, depth * 0.2, 1.85, depth * 0.38);
+    const lean = 0.45;
+    const long = 6;
+    for (const s of [-1, 1]) for (const row of [0, 1]) {
+      const tube = put(row ? CAMO : OLIVE, new CylinderGeometry(0.42, 0.42, long, 8), s * 0.55, height - 0.38 - Math.sin(lean) * (long / 2) - (row ? 0 : 0.88), -depth * 0.1 - (row ? 0.4 : 0));
+      tube.rotation.x = -Math.PI / 2 + lean;
     }
   } else if (kind === 'arch') {
     for (const s of [-1, 1]) {
@@ -264,7 +315,7 @@ export function build({ x, z, width, depth, height, facing, kind, open = false }
     block(DARK, 1.2, 0.15, 0.6, height - 0.8);
     for (const right of [-0.4, 0, 0.4]) block(LAMP, 0.36, 0.6, 0.3, height - 0.3, 0.25, right);
   } else if (kind === 'tank') {
-    put(WHITEWASH, new CylinderGeometry(width / 2, width / 2, height - 1, 28), 0, (height - 1) / 2, 0);
+    put(PAINTED, new CylinderGeometry(width / 2, width / 2, height - 1, 28), 0, (height - 1) / 2, 0);
     put(ROOF, new ConeGeometry(width / 2, 1, 28), 0, height - 0.5, 0);
     for (let i = 0; i < 12; i++) block(DARK, 0.8, 0.12, 1.2, 0.5 + (i * (height - 1.5)) / 12, Math.cos(i * 0.22) * (width / 2 - 0.4), Math.sin(i * 0.22) * (width / 2 - 0.4));
   } else if (kind === 'radar') {
@@ -273,7 +324,8 @@ export function build({ x, z, width, depth, height, facing, kind, open = false }
     put(WHITEWASH, new CylinderGeometry(2, 2.6, 3, 10), 0, 4.6, 0);
     put(WHITEWASH, new SphereGeometry(3.6, 20, 14), 0, height - 3.6, 0);
   } else if (kind === 'truck') {
-    const fire = Math.round(x) % 3 === 0;
+    // A few fire engines by the runways; the army's are all green.
+    const fire = !site && Math.round(x) % 3 === 0;
     block(fire ? RED : OLIVE, width, height * 0.62, depth * 0.64, height * 0.69, -depth * 0.17);
     block(fire ? RED : OLIVE, width * 0.95, height * 0.6, depth * 0.26, height * 0.5, depth * 0.34);
     block(GLASS, width * 0.97, height * 0.24, depth * 0.2, height * 0.64, depth * 0.36);

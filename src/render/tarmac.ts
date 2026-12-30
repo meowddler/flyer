@@ -20,7 +20,7 @@ function awayFrom(sun: Vector3): Vector2 {
 const LIFT_GLSL = 'gl_Position.z *= 1.004;';
 
 /** What a painted shape is made of. The shader knows them by number. */
-const KIND = { concrete: 0, runway: 1, road: 2, white: 3, yellow: 4, dirt: 5, shade: 6, pitch: 7, lamp: 8, water: 9 } as const;
+const KIND = { concrete: 0, runway: 1, road: 2, white: 3, yellow: 4, dirt: 5, shade: 6, lamp: 7 } as const;
 type Kind = keyof typeof KIND;
 
 /** CC0 photographs from Poly Haven, see `CREDITS.md`. */
@@ -57,6 +57,9 @@ export function hull(spots: readonly Spot[]): Spot[] {
   };
   return [...half(sorted), ...half(sorted.reverse())];
 }
+
+/** These stand in yards, where no dirt gathers round them. */
+const ON_CONCRETE = new Set<Building['kind']>(['helicopter', 'armour', 'container', 'truck']);
 
 /** Collects flat shapes, drawn in the order they come. */
 class Ground {
@@ -279,21 +282,14 @@ export class Tarmac {
           } else if (kind == 6) {
             color = vec3(0.004, 0.006, 0.012);
             alpha = much * much;
-          } else if (kind == 7) {
-            float mown = step(0.5, fract(vAt.x / 14.0));
-            color = mix(vec3(0.075, 0.13, 0.04), vec3(0.07, 0.17, 0.035), much) * (0.85 + 0.2 * mown * much + 0.25 * fine);
-          } else if (kind == 9) {
-            // Still water: the sky low down, the dark bottom from above.
-            float low = pow(1.0 - clamp(-normalize(vTo).y, 0.0, 1.0), 3.0);
-            color = mix(vec3(0.02, 0.05, 0.05) * uTint, uHorizon * 0.8, 0.12 + 0.8 * low) * (0.93 + 0.14 * noise(vAt * vec2(0.9, 2.2)));
           } else {
             color = vec3(1.0, 0.72, 0.36);
             alpha = uNight * 0.5 * much * much;
           }
           if (kind == 1 || kind == 3) color = mix(color, vec3(0.012), rubber());
           float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-          vec3 lit = kind >= 8 ? color : color * uTint * 1.12;
-          gl_FragColor = vec4(mix(lit, horizon(vTo), fog), alpha * (kind == 6 || kind == 8 ? 1.0 - fog : 1.0));
+          vec3 lit = kind == 7 ? color : color * uTint * 1.12;
+          gl_FragColor = vec4(mix(lit, horizon(vTo), fog), alpha * (kind >= 6 ? 1.0 - fog : 1.0));
           #include <colorspace_fragment>
         }`,
     });
@@ -309,23 +305,10 @@ export class Tarmac {
       [r.minX - SHOULDER, r.maxZ + 45], [r.maxX + SHOULDER, r.maxZ + 45], [r.maxX + SHOULDER, r.minZ - 45], [r.minX - SHOULDER, r.minZ - 45],
     ]);
     const [concrete, roads] = [pavementOf(field), roadsOf(field)];
-    for (const b of field.buildings) if (b.kind !== 'wall' && b.kind !== 'mast' && b.kind !== 'arch') ground.fringe('dirt', floorOf(b), 3);
+    for (const b of field.buildings) if (b.kind !== 'wall' && b.kind !== 'mast' && b.kind !== 'arch' && !ON_CONCRETE.has(b.kind)) ground.fringe('dirt', floorOf(b), 3);
     for (const s of concrete) ground.fringe('dirt', s, 5);
     for (const s of shoulders) ground.fringe('dirt', s, 7);
     for (const s of roads) ground.fringe('dirt', s, 2.5);
-    for (const s of field.greens) ground.fill('pitch', s);
-    for (const { shape, pond } of field.parks) {
-      ground.fill('pitch', shape, 0);
-      const [cx, cz] = middleOfShape(shape);
-      const ring = (k: number): Spot[] => shape.map(([x, z]) => [cx + (x - cx) * k, cz + (z - cz) * k]);
-      const [outer, inner] = [ring(0.8), ring(0.8 - 6 / Math.sqrt(Math.abs(signedArea(shape))))];
-      outer.forEach((p, i) => {
-        const j = (i + 1) % outer.length;
-        ground.fill('dirt', [p, outer[j]!, inner[j]!, inner[i]!]);
-      });
-      ground.fringe('dirt', pond, 2);
-      ground.fill('water', pond);
-    }
     for (const s of roads) ground.fill('road', s);
     for (const s of concrete) ground.fill('concrete', s);
     for (const s of shoulders) ground.fill('road', s);
@@ -347,15 +330,19 @@ export class Tarmac {
       ground.fringe('shade', whole, 0.4 + height * 0.05, dark);
     };
     for (const b of this.field.buildings) {
-      const top = b.kind === 'shelter' || b.kind === 'radar' ? b.height * 0.8 : b.height;
+      const top = ['shelter', 'radar', 'bunker', 'bank'].includes(b.kind) ? b.height * 0.8 : b.height;
       if (b.kind === 'mast') cast(floorOf({ ...b, width: 0.4, depth: 0.4 }), top);
       else if (b.kind === 'arch') {
         // The board hangs in the air, so its shade lies away from it.
         const low = floorOf({ ...b, depth: 0.3 }).map(([x, z]): Spot => [x + away[0] * (top - ARCH_BOARD), z + away[1] * (top - ARCH_BOARD)]);
         ground.fill('shade', hull([...low, ...low.map(([x, z]): Spot => [x + away[0] * ARCH_BOARD, z + away[1] * ARCH_BOARD])]), dark);
+      } else if (b.kind === 'helicopter') {
+        // Its body, and the thin blades over it.
+        cast(floorOf({ ...b, width: 2.8, depth: 13.5 }), 2.8);
+        for (const turn of [0, 90]) cast(floorOf({ ...b, width: b.width, depth: 0.5, facing: b.facing - 23 + turn }).map(([x, z]): Spot => [x + away[0] * 4.6, z + away[1] * 4.6]), 0.1);
       } else if (b.open) this.openHangar(ground, b, away);
       else cast(floorOf(b), top);
-      if (b.kind !== 'wall' && b.kind !== 'mast' && b.kind !== 'arch' && !b.open) ground.fringe('shade', floorOf(b), 2.5, 0.55);
+      if (b.kind !== 'wall' && b.kind !== 'mast' && b.kind !== 'arch' && b.kind !== 'helicopter' && !b.open) ground.fringe('shade', floorOf(b), 2.5, 0.55);
       if (b.kind === 'mast') {
         // The pool of light before it.
         const a = (b.facing * Math.PI) / 180;
