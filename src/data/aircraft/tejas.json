@@ -225,7 +225,8 @@
     "rollResponse": 8,
     "yawResponse": 5,
     "fullAuthoritySpeed": 118,
-    "turnDrag": 0.65
+    "turnDrag": 0.65,
+    "turnBoost": 1.35
   },
   "hudGlass": [
     [-0.0725, -0.077, -0.362],

@@ -1,4 +1,5 @@
 import type { Spawn } from './flight';
+import { type Vec3, vec3 } from './math';
 
 /** An axis-aligned area of ground, m. North is -Z. */
 export interface Area {
@@ -19,6 +20,18 @@ export interface Airfield {
   buildings: readonly { x: number; z: number; width: number; depth: number; height: number; kind: 'hangar' | 'tower' }[];
   starts: { runway: Spawn; air: Spawn };
 }
+
+/** Fights begin anywhere in this circle round the middle of the runway, m, and between these heights. */
+export const ARENA = { radius: 10_000, low: 1000, high: 3500 } as const;
+
+/** Anywhere in the circle, pointing anywhere. `chance` gives numbers from 0 up to 1. */
+export function placeInArena(middle: { x: number; z: number }, chance: () => number): { position: Vec3; heading: number } {
+  const [way, out] = [chance() * 2 * Math.PI, Math.sqrt(chance()) * ARENA.radius];
+  const height = ARENA.low + chance() * (ARENA.high - ARENA.low);
+  return { position: vec3(middle.x + Math.sin(way) * out, height, middle.z - Math.cos(way) * out), heading: chance() * 2 * Math.PI };
+}
+
+export const middleOf = ({ minX, maxX, minZ, maxZ }: Area): { x: number; z: number } => ({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });
 
 export const inside = (a: Area, x: number, z: number): boolean => x >= a.minX && x <= a.maxX && z >= a.minZ && z <= a.maxZ;
 

@@ -23,6 +23,7 @@ import { Missiles } from './render/missiles';
 import { Patrol } from './render/patrol';
 import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
+import { middleOf, placeInArena } from './sim/airfield';
 import { indicatedAirspeed } from './sim/atmosphere';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
@@ -30,7 +31,7 @@ import { CombatEffects } from './render/combat';
 import { aimPoint, Combat, MOST_ROUNDS } from './sim/combat';
 import { ROCKET } from './sim/rockets';
 import { FixedClock } from './sim/clock';
-import type { FlightInputs } from './sim/flight';
+import type { FlightInputs, Spawn } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
 import { clamp, DEG, lerp, nlerpQuat } from './sim/math';
 import { Simulation, STEP } from './sim/simulation';
@@ -120,8 +121,11 @@ function startGame(): void {
   let gearNote = { text: '', at: -Infinity };
   /** How far the wheels have rolled, m. */
   let rolled = 0;
+  /** Where the next flight begins: on the runway, or anywhere in the circle round it. */
+  const newSpawn = (): Spawn => settings.start === 'runway' ? HOME_BASE.starts.runway
+    : { ...HOME_BASE.starts.air, ...placeInArena(middleOf(HOME_BASE.runway), Math.random) };
   const respawn = (): void => {
-    simulation.spawn = HOME_BASE.starts[settings.start];
+    simulation.spawn = newSpawn();
     simulation.respawn();
   };
   let showStats = false;
@@ -196,6 +200,9 @@ function startGame(): void {
    */
   const ramp = { position: new Vector3(0, 2, HOME_BASE.starts.runway.position.z), orientation: new Quaternion() };
   const patrol = new Patrol(landmark, HOME_BASE.starts.air.position.y, HOME_BASE.starts.air.airspeed);
+  // Somewhere else on its circle each time.
+  patrol.heading = Math.random() * 2 * Math.PI;
+  patrol.step(0, 0);
   let aloft = settings.start === 'air';
   const setScene = (): void => {
     aloft = settings.start === 'air';
@@ -355,7 +362,7 @@ function startGame(): void {
     await readyRival();
     // The player has gone back to the main screen meanwhile, flies another jet or has changed the mode, or this was asked for twice.
     if (simulation !== own || !flown || !rival || combat || modeNow() === 'free') return;
-    combat = new Combat(simulation, rival.spec, settings.enemy, MISSILE);
+    combat = new Combat(simulation, rival.spec, settings.enemy, MISSILE, Math.random() * 2 ** 32);
   };
   const modeNow = (): Mode => settings.mode;
   /** The player has picked a mode, on the main screen or in the middle of a flight. */
@@ -647,6 +654,8 @@ function startGame(): void {
       input.reset(simulation.spawn.throttle, flight.gear > 0);
       gearNote.at = -Infinity;
       rig.snap(orientation);
+      // After being shot down, somewhere else.
+      simulation.spawn = newSpawn();
     }
 
     const events = combat?.events.splice(0) ?? [];

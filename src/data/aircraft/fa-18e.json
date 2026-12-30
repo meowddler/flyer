@@ -205,12 +205,12 @@
   ],
   "stallAngle": 30,
   "limits": {
-    "maxG": 7.5,
+    "maxG": 9,
     "minG": -3,
     "gLimitCurve": [
-      [18, 7.5],
-      [24.48, 6.05],
-      [31.2, -0.12]
+      [18, 9],
+      [24.48, 7.26],
+      [31.2, -0.14]
     ],
     "maxAlpha": 35,
     "relaxedAlpha": 24,
@@ -225,7 +225,8 @@
     "rollResponse": 6.5,
     "yawResponse": 4.5,
     "fullAuthoritySpeed": 125,
-    "turnDrag": 0.65
+    "turnDrag": 0.65,
+    "turnBoost": 1.35
   },
   "hudGlass": [
     [-0.1295, -0.145, -0.71],

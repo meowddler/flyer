@@ -109,6 +109,8 @@ export interface AircraftSpec {
     fullAuthoritySpeed: number;
     /** How much of the real extra drag of a turn the jet feels, 0 to 1. Less keeps more speed in a fight. Level flight is not touched. */
     turnDrag: number;
+    /** The path bends this many times as fast as the wing's G beyond level flight would bend it, wheels up. 1 is real. The G on show stays the wing's. */
+    turnBoost: number;
   };
   /** Where the gun's rounds leave the jet. */
   gunPort: Point;
@@ -323,6 +325,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       yawResponse: num(handling, 'handling.yawResponse', 0.1, 50),
       fullAuthoritySpeed: num(handling, 'handling.fullAuthoritySpeed', 10, 1000),
       turnDrag: num(handling, 'handling.turnDrag', 0, 1),
+      turnBoost: num(handling, 'handling.turnBoost', 1, 3),
     },
     gunPort: point(root['gunPort'], 'gunPort'),
     pylons,

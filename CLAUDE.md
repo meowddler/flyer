@@ -142,6 +142,10 @@ fires the gun. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys
   (`limits.gLimitCurve`) stops hard pulls short of the stall; the jet stalls only when slow.
 - `handling.turnDrag` (0.65) lets the jets off part of a turn's drag, because the user found they lost speed too fast. Top speeds stay as published:
   about Mach 1.1 low down, Mach 2 for the Su-30 at 40,000 ft.
+- `handling.turnBoost` (1.35) makes every jet turn quicker than real, because the user found a full circle too slow, and the F/A-18E has 9 G instead of its real 7.5, so that
+  somebody picks it. Keep the jets different: the user agreed not to give them all the same turn.
+- Fights begin anywhere in a circle of 10 km round the runway (`ARENA` in `airfield.ts`), by the user's choice, not head on: the enemy 3 to 7 km from the player, pointing anywhere, from a
+  seed given by `src/main.ts`. A start in the air is random too, and the patrol on the main screen starts somewhere else each time. A start from the runway stays on the runway.
 - The HUD shows true airspeed in knots, by the user's choice, so that it moves together with the Mach number. Limits such as the stall and the gear
   are still by indicated airspeed inside the simulation.
 - The Playwright plugin needs Google Chrome, which is not installed. Use Edge through `visible.mjs` (see Browser rules).

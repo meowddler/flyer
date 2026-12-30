@@ -83,7 +83,7 @@ Each jet starts from its curves, reshaped to the jet's own size, and is then fit
 | Top Mach, sea level | 1.06 | 1.13 | 1.1* | 1.09 |
 | Top Mach, 40,000 ft | 1.8 | 1.8 | 1.8 | 2.0 |
 | Ceiling, m | 15,940 | 15,835 | 16,000 | 17,300 |
-| G limits | 7.5 / -3* | 9 / -3.2 | 9 / -3.5 | 9 / -3* |
+| G limits | 9 / -3* | 9 / -3.2 | 9 / -3.5 | 9 / -3* |
 | Climb at sea level, m/s: published | 228 | 305 | not found | 230 or 300 |
 | Climb at sea level, m/s: ours | 275 | 290 | 208 | 260 |
 
@@ -99,5 +99,8 @@ Each jet starts from its curves, reshaped to the jet's own size, and is then fit
 - **Kinder than real:** `handling.turnDrag` is 0.65, so a turn costs only that share of its real extra drag. A full pull from 400 knots
   at 5,000 ft with afterburner leaves the Su-30MKI near 350 knots after 12 s, where the full drag left it at 255. Level flight, climb and top speed
   are untouched, and the Kestrel keeps the full drag. By the user's choice: the jets bled speed too fast to enjoy.
+- **Quicker than real:** `handling.turnBoost` is 1.35: whatever the wing pulls beyond level flight bends the path 1.35 times as fast, while the G on show stays
+  the wing's. A full circle at 5,000 ft takes 13 to 15 s where it took 17 to 19. Stall, climb, top speed and landings are untouched, and the Kestrel has none. By the user's choice.
+- **The F/A-18E's 9 G** is ours too, by the user's choice: the real one stops at 7.5, and with that it won one fight in ten.
 - **Left out:** the Su-30MKI's thrust vectoring, and canards as separate surfaces.
 - Wheel positions are measured from the models. The F/A-18E's track is an estimate.

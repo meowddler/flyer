@@ -1,6 +1,6 @@
 import type { AircraftSpec } from './aircraft';
 import { GRAVITY } from './atmosphere';
-import type { FlightInputs, FlightState } from './flight';
+import { type FlightInputs, type FlightState, turnPull } from './flight';
 import { addScaled, clamp, copyVec, DEG, dot, length, normalize, rotate, rotateInverse, type Vec3, vec3 } from './math';
 
 export const LEVELS = ['practice', 'easy', 'normal', 'hard'] as const;
@@ -286,7 +286,7 @@ export class Ace {
     const lift = rotateInverse(vec3(), f.orientation, addScaled(copyVec(vec3(), turn), UP, GRAVITY / v));
     const tilt = Math.atan2(lift.x, lift.y);
     const rate = rotateInverse(vec3(), f.orientation, turn).y;
-    const best = (Math.min(spec.limits.maxG, (v / 150) ** 2 * spec.limits.maxG * 0.75) * GRAVITY) / v;
+    const best = turnPull(spec, Math.min(spec.limits.maxG, (v / 150) ** 2 * spec.limits.maxG * 0.75) * GRAVITY) / v;
     const ready = Math.max(0, Math.cos(tilt));
     // It turns only as hard as leaves it some speed, unless it is being chased.
     const spare = clamp((v - 90) / (this.mood === 'defend' ? 30 : 70), 0.35, 1);

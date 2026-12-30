@@ -32,6 +32,7 @@ Chosen on the main screen, or in the pause menu during a flight:
 
 **Harmless** only flies and turns, **Easy**, **Medium** and **Hard** fight back. It has the same controls and limits as you.
 It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun and the missiles.
+Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of the runway and pointing anywhere. A start in the air puts you somewhere in that circle too.
 
 ## Controls
 

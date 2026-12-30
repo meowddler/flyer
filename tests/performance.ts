@@ -1,6 +1,6 @@
 import type { AircraftSpec } from '../src/sim/aircraft';
 import { airDensity, GRAVITY, speedOfSound } from '../src/sim/atmosphere';
-import { dragCoefficient, engineThrust, limiterAlpha, turnRelief } from '../src/sim/flight';
+import { dragCoefficient, engineThrust, limiterAlpha, turnPull, turnRelief } from '../src/sim/flight';
 import { DEG, sampleCurve } from '../src/sim/math';
 
 /**
@@ -52,22 +52,23 @@ export function ceiling(spec: AircraftSpec, power = 1): number {
   return h;
 }
 
-function point(altitude: number, speed: number, g: number): Point {
+function point(spec: AircraftSpec, altitude: number, speed: number, g: number): Point {
+  const pull = turnPull(spec, g * GRAVITY) / GRAVITY;
   return {
     mach: speed / speedOfSound(altitude),
     g,
-    rate: (Math.sqrt(Math.max(0, g * g - 1)) * GRAVITY) / speed / DEG,
+    rate: (Math.sqrt(Math.max(0, pull * pull - 1)) * GRAVITY) / speed / DEG,
     knots: speed * KNOTS,
   };
 }
 
 /** Best turn that holds speed and height, optionally at one Mach number. */
 export function sustainedTurn(spec: AircraftSpec, altitude: number, mach?: number, power = 1): Point {
-  let best = point(altitude, 100, 1);
+  let best = point(spec, altitude, 100, 1);
   for (const v of mach === undefined ? speeds(altitude) : [mach * speedOfSound(altitude)]) {
     for (let g = 1; g <= spec.limits.maxG + 1e-6; g += 0.05) {
       if (!(excessThrust(spec, altitude, v, g, power) >= 0)) break;
-      const p = point(altitude, v, g);
+      const p = point(spec, altitude, v, g);
       if (p.rate > best.rate || mach !== undefined) best = p;
     }
   }
@@ -79,7 +80,7 @@ export function instantaneousTurn(spec: AircraftSpec, altitude: number, mach?: n
   const points = (mach === undefined ? speeds(altitude) : [mach * speedOfSound(altitude)]).map((v) => {
     const liftPerWeight = (0.5 * airDensity(altitude) * v * v * spec.wingArea) / (spec.mass * GRAVITY);
     const g = sampleCurve(spec.aero.liftCurve, limiterAlpha(spec, liftPerWeight)) * liftPerWeight;
-    return point(altitude, v, Math.min(spec.limits.maxG, g));
+    return point(spec, altitude, v, Math.min(spec.limits.maxG, g));
   });
   return points.reduce((a, b) => (b.rate > a.rate ? b : a));
 }

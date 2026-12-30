@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { HOME_BASE } from '../src/data/airfields';
+import { ARENA, middleOf } from '../src/sim/airfield';
 import { aimPoint, Combat, GUN } from '../src/sim/combat';
 import { copyVec, DEG, rotate, setFromHeadingPitchRoll, vec3 } from '../src/sim/math';
 import { Simulation, STEP } from '../src/sim/simulation';
@@ -26,6 +27,7 @@ describe('the practice jet', () => {
     it(`flies its routine safely for five minutes in the ${id}`, () => {
       const { player, combat } = meet(id);
       const { enemy } = combat;
+      const start = enemy.flight.position.y;
       let [low, high, slow, bank] = [Infinity, 0, Infinity, 0];
       for (let i = 0; i < 300 / STEP; i++) {
         // The player stays where it is, so that nothing is brought back.
@@ -39,8 +41,8 @@ describe('the practice jet', () => {
         bank = Math.max(bank, Math.abs(f.velocity.x));
       }
       expect(enemy.spawnCount).toBe(1);
-      expect(low).toBeGreaterThan(1300);
-      expect(high).toBeLessThan(1900);
+      expect(low).toBeGreaterThan(start - 300);
+      expect(high).toBeLessThan(start + 300);
       expect(slow).toBeGreaterThan(130);
       expect(bank).toBeGreaterThan(100);
     });
@@ -137,7 +139,7 @@ describe('the gun', () => {
 });
 
 describe('after a fight', () => {
-  it('a new jet comes in ahead, with full health', () => {
+  it('a new jet comes in somewhere near, with full health', () => {
     const { player, combat } = meet();
     combat.enemy.flight.crashed = true;
     combat.foe.health = 0;
@@ -145,8 +147,32 @@ describe('after a fight', () => {
     const { position } = combat.enemy.flight;
     expect(combat.enemy.flight.crashed).toBe(false);
     expect(combat.foe.health).toBe(100);
-    expect(player.flight.position.z - position.z).toBeGreaterThan(2000);
-    expect(position.y).toBeGreaterThanOrEqual(900);
+    expect(Math.hypot(player.flight.position.x - position.x, player.flight.position.z - position.z)).toBeGreaterThan(2000);
+    expect(position.y).toBeGreaterThanOrEqual(ARENA.low - 1);
+  });
+
+  it('enemies come in anywhere in the circle round the runway, pointing anywhere, never on top of the player', () => {
+    const middle = middleOf(HOME_BASE.runway);
+    const sides = new Set<number>();
+    const ways = new Set<number>();
+    const start = (seed: number, x: number, z: number) => {
+      const player = new Simulation(by('fa-18e'), { ...spawn, position: vec3(x, 1500, z) }, HOME_BASE);
+      return new Combat(player, by('tejas'), 'hard', null, seed).enemy.spawn;
+    };
+    for (let seed = 0; seed < 60; seed++) {
+      const { position: p, heading } = start(seed, 2000, -1000);
+      const far = Math.hypot(p.x - 2000, p.z + 1000);
+      expect(far).toBeGreaterThan(2999);
+      expect(far).toBeLessThan(7001);
+      expect(Math.hypot(p.x - middle.x, p.z - middle.z)).toBeLessThan(ARENA.radius + 1);
+      sides.add(Math.floor((Math.atan2(p.x - 2000, -1000 - p.z) / Math.PI + 1) * 2) % 4);
+      ways.add(Math.floor(heading / (Math.PI / 2)));
+      expect(start(seed, 2000, -1000)).toEqual(start(seed, 2000, -1000));
+    }
+    expect([sides.size, ways.size]).toEqual([4, 4]);
+    // Far from the airbase the circle comes along, or the enemy would be out of reach for ever.
+    const { position: p } = start(3, 60_000, 0);
+    expect(Math.hypot(p.x - 60_000, p.z)).toBeLessThan(7001);
   });
 
   it('the next enemy comes in the jet that was chosen, and stays in it until another is', () => {

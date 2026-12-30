@@ -4,14 +4,14 @@ import { HOME_BASE } from '../src/data/airfields';
 import { inside } from '../src/sim/airfield';
 import { GRAVITY, SEA_LEVEL_DENSITY } from '../src/sim/atmosphere';
 import { createFlightState, type FlightInputs, stepFlight } from '../src/sim/flight';
-import { sampleCurve, vec3 } from '../src/sim/math';
+import { rotate, sampleCurve, vec3 } from '../src/sim/math';
 import { Simulation, STEP, STEP_RATE } from '../src/sim/simulation';
 import { ceiling, climbRate, instantaneousTurn, KNOTS, sustainedTurn, topMach } from './performance';
 import { CircuitPilot, idle } from './pilot';
 
 /** Published figures. Sources and gaps are in docs/flight-model.md. A pair is the range of the sources. */
 const PUBLISHED: Record<string, { sea?: number; high: number; ceiling: number; climb?: [number, number]; g: number }> = {
-  'fa-18e': { sea: 1.06, high: 1.8, ceiling: 15940, climb: [228, 228], g: 7.5 },
+  'fa-18e': { sea: 1.06, high: 1.8, ceiling: 15940, climb: [228, 228], g: 9 },
   rafale: { sea: 1.13, high: 1.8, ceiling: 15835, climb: [305, 305], g: 9 },
   tejas: { high: 1.8, ceiling: 16000, g: 9 },
   'su-30mki': { sea: 1.09, high: 2, ceiling: 17300, climb: [230, 300], g: 9 },
@@ -52,6 +52,28 @@ describe.each(AIRCRAFT.map((spec) => ({ id: spec.id, spec })))('$id', ({ id, spe
     // Pulling hard without the afterburner still costs speed.
     expect(sustainedTurn(spec, 1500, undefined, 0.9).rate).toBeLessThan(instantaneousTurn(spec, 1500).rate - 3);
     for (const altitude of [0, 12192]) expect(Math.abs(topMach(spec, altitude) - topMach(real, altitude))).toBeLessThan(0.0051);
+  });
+
+  it('comes round a full circle quicker than the real thing, showing no more G, and flies level just the same', () => {
+    const real = { ...spec, handling: { ...spec.handling, turnBoost: 1 } };
+    const circle = (jet: typeof spec): { time: number; g: number } => {
+      const s = createFlightState(jet, { position: vec3(0, 3000, 0), heading: 0, airspeed: 190, throttle: 1 });
+      let [turned, last, time, g] = [0, 0, 0, 0];
+      while (turned < 2 * Math.PI && time < 60) {
+        stepFlight(s, idle({ gear: false, throttle: 1, pitch: time > 0.4 ? 1 : 0, roll: Math.max(-1, Math.min(1, 3 * (1.4 - Math.atan2(-rotate(vec3(), s.orientation, vec3(1, 0, 0)).y, rotate(vec3(), s.orientation, vec3(0, 1, 0)).y)))) }), jet, STEP);
+        const way = Math.atan2(s.velocity.x, -s.velocity.z);
+        turned += Math.abs(Math.atan2(Math.sin(way - last), Math.cos(way - last)));
+        last = way;
+        time += STEP;
+        g = Math.max(g, s.g);
+      }
+      return { time, g };
+    };
+    const [quick, slow] = [circle(spec), circle(real)];
+    expect(quick.time / slow.time).toBeLessThan(0.85);
+    expect(quick.time / slow.time).toBeGreaterThan(0.65);
+    expect(quick.g).toBeLessThan(spec.limits.maxG * 1.08);
+    expect(topMach(spec, 0)).toBe(topMach(real, 0));
   });
 
   it('stalls at a believable speed', () => {

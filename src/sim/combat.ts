@@ -1,9 +1,9 @@
 import { Ace, type Level, SKILLS } from './ace';
 import type { AircraftSpec } from './aircraft';
-import { inBuilding } from './airfield';
+import { ARENA, inBuilding, middleOf, placeInArena } from './airfield';
 import { Drone } from './drone';
 import type { FlightInputs, FlightState, Spawn } from './flight';
-import { addScaled, copyVec, length, normalize, rotate, type Vec3, vec3 } from './math';
+import { addScaled, copyVec, length, normalize, rotate, seeded, type Vec3, vec3 } from './math';
 import { createMissile, type Missile, MissileLock, type MissileSpec, stationOf, stepMissile } from './missile';
 import { createRocket, ROCKET, type Rocket, RocketSight } from './rockets';
 import { Simulation, STEP } from './simulation';
@@ -33,11 +33,8 @@ const HIT_RADIUS = 9;
 /** Two jets this near have run into each other, m. */
 const TOUCH_RADIUS = 11;
 const FULL_HEALTH = 100;
-/** The next opponent appears this far ahead of the player, and never lower than this, m. A fighting one comes from farther off, head on. */
-const AHEAD = 2500;
-const HEAD_ON = 4500;
-const ASIDE = 700;
-const LOWEST = 900;
+/** The next opponent comes in this far from the player, m: near enough to meet soon, never on top of it. */
+const [NEAREST, FARTHEST] = [3000, 7000];
 /** One left this far behind is brought back, m. */
 const LOST = 25_000;
 /** The enemy leaves the player alone on the ground, and until this long after passing this height, s and m. */
@@ -103,16 +100,19 @@ export class Combat {
   losses = 0;
   /** The jet the next enemy comes in. Chosen from outside, so that a fight can be repeated. Null for the same one again. */
   next: AircraftSpec | null = null;
+  /** Where enemies come in. From a seed, so that the same fight can be fought again. */
+  private readonly chance: () => number;
   private drone!: Drone;
   private ace: Ace | null = null;
   /** Seconds the player has been up and away. */
   private aloft = 0;
 
-  constructor(player: Simulation, enemy: AircraftSpec, private level: Level = 'practice', private readonly missile: MissileSpec | null = null) {
+  constructor(player: Simulation, enemy: AircraftSpec, private level: Level = 'practice', private readonly missile: MissileSpec | null = null, seed = 1) {
+    this.chance = seeded(seed);
     this.missilesLeft = missile?.count ?? 0;
     this.missiles = Array.from({ length: this.missilesLeft }, createMissile);
     this.me = fighter(player);
-    this.foe = fighter(new Simulation(enemy, this.spawnAhead(player), player.field));
+    this.foe = fighter(new Simulation(enemy, this.somewhere(player), player.field));
     this.renew();
   }
 
@@ -143,7 +143,7 @@ export class Combat {
     if (level === this.level) return;
     this.level = level;
     this.kills = this.losses = 0;
-    this.enemy.spawn = this.spawnAhead(this.me.sim);
+    this.enemy.spawn = this.somewhere(this.me.sim);
     this.enemy.respawn();
     this.renew();
   }
@@ -155,7 +155,7 @@ export class Combat {
     if (player.spawnCount !== me.spawns) this.restart();
     let { enemy } = this;
     const lost = apart(enemy.flight, player.flight) > LOST;
-    if (enemy.flight.crashed || lost) enemy.spawn = this.spawnAhead(player);
+    if (enemy.flight.crashed || lost) enemy.spawn = this.somewhere(player);
     if (lost && !enemy.flight.crashed) enemy.respawn();
     const { flight } = player;
     this.aloft = flight.onGround || flight.crashed ? 0 : this.aloft > 0 || flight.position.y > PEACE_HEIGHT ? this.aloft + STEP : 0;
@@ -212,7 +212,7 @@ export class Combat {
     this.rocketsLeft = ROCKET.count;
     this.rocketWait = this.salvo = 0;
     this.sight.clear();
-    this.enemy.spawn = this.spawnAhead(this.me.sim);
+    this.enemy.spawn = this.somewhere(this.me.sim);
     this.enemy.respawn();
     this.renew();
   }
@@ -231,18 +231,22 @@ export class Combat {
     foe.damage = level === 'practice' ? 0 : SKILLS[level].damage;
   }
 
-  private spawnAhead(player: Simulation): Spawn {
-    const { position: p, orientation } = player.flight;
-    const nose = rotate(vec3(), orientation, vec3(0, 0, -1));
-    const heading = Math.atan2(nose.x, -nose.z);
-    // The easy ones start with their back to the player.
-    const headOn = this.level === 'normal' || this.level === 'hard';
-    const [ahead, aside] = headOn ? [HEAD_ON, ASIDE] : [AHEAD, 0];
-    const [x, z] = [Math.sin(heading), -Math.cos(heading)];
-    return {
-      position: vec3(p.x + x * ahead - z * aside, Math.max(LOWEST, p.y + 100), p.z + z * ahead + x * aside),
-      heading: headOn ? heading + Math.PI : heading, airspeed: 180, throttle: 0.6,
+  /** Anywhere in the circle round the runway, pointing anywhere, and not too near or far from the player. */
+  private somewhere(player: Simulation): Spawn {
+    const { position: p } = player.flight;
+    const base = player.field ? middleOf(player.field.runway) : p;
+    // A player who has left the airbase behind takes the circle along.
+    const middle = Math.hypot(p.x - base.x, p.z - base.z) < ARENA.radius + FARTHEST ? base : p;
+    let best = placeInArena(middle, this.chance);
+    const wrong = ({ position: { x, z } }: typeof best): number => {
+      const far = Math.hypot(x - p.x, z - p.z);
+      return Math.max(0, NEAREST - far, far - FARTHEST);
     };
+    for (let i = 0; i < 60 && wrong(best) > 0; i++) {
+      const other = placeInArena(middle, this.chance);
+      if (wrong(other) < wrong(best)) best = other;
+    }
+    return { ...best, airspeed: 180, throttle: 0.6 };
   }
 
   private fire(side: Fighter): void {

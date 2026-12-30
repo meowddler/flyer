@@ -233,6 +233,9 @@ export function groundEffect(height: number, span: number): number {
   return r / (1 + r);
 }
 
+/** What a turn pulls the path round with, m/s², when the wing gives `lift`, m/s²: `handling.turnBoost` adds to all beyond level flight. */
+export const turnPull = (spec: AircraftSpec, lift: number): number => lift + (spec.handling.turnBoost - 1) * Math.max(0, lift - GRAVITY);
+
 const travel = (now: number, target: number, step: number): number => now + clamp(target - now, -step, step);
 
 // Scratch vectors, so a step allocates nothing.
@@ -304,6 +307,10 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   addScaled(force, forward, engineThrust(spec, state.power, position.y, mach));
   vec3Into(acceleration, 0, -GRAVITY, 0);
   addScaled(acceleration, force, 1 / spec.mass);
+  // Quicker turns than real ones, for play. Not on the approach, and not past the stall.
+  const boosted = state.gear === 0 && !state.onGround && alphaDeg <= spec.stallAngle;
+  const wing = (cl * pressureArea) / spec.mass;
+  if (boosted) addScaled(acceleration, liftAxis, turnPull(spec, wing) - wing);
 
   // Control authority fades with airspeed, in thin air and in the stall.
   const density = airDensity(position.y);
@@ -330,8 +337,9 @@ export function stepFlight(state: FlightState, input: FlightInputs, spec: Aircra
   const sideRate = state.onGround ? 0 : dot(acceleration, right) / safeSpeed;
   // Scaled from peak lift: past the stall lift drops, and the stick would lose its reach.
   const targetAlpha = stickPitch >= 0 ? Math.min(state.onGround ? spec.stallAngle : maxAlpha, spec.stallAngle) : minAlpha;
-  const turnRate = Math.abs(sampleCurve(aero.liftCurve, targetAlpha) * pressureArea) / spec.mass / safeSpeed;
-  const pitchLimit = handling.maxPitchRate * DEG;
+  const reachable = Math.abs(sampleCurve(aero.liftCurve, targetAlpha) * pressureArea) / spec.mass;
+  const turnRate = (boosted && stickPitch >= 0 ? turnPull(spec, reachable) : reachable) / safeSpeed;
+  const pitchLimit = handling.maxPitchRate * DEG * (boosted ? handling.turnBoost : 1);
   const noseHigh = state.onGround && state.wheels[0]!.compression === 0;
   const lowering = noseHigh ? NOSE_LOWERING * (1 - Math.max(0, stickPitch)) : 0;
   let stickRate = -lowering + stickPitch * Math.max(turnRate * PULL_MARGIN, 10 * DEG * authority);
