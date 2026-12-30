@@ -73,7 +73,7 @@ export function disposeJet({ root, cockpit }: JetModel): void {
 function free(part: Object3D): void {
   part.removeFromParent();
   part.traverse((object) => {
-    if (!(object instanceof Mesh)) return;
+    if (!(object instanceof Mesh) || object.userData['shared']) return;
     (object.geometry as BufferGeometry).dispose();
     for (const material of [object.material].flat() as Material[]) {
       for (const value of Object.values(material)) {

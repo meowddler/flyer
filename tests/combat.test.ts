@@ -48,6 +48,22 @@ describe('the practice jet', () => {
 });
 
 describe('the gun', () => {
+  it('counts every round that hits, at 75 a second when none miss', () => {
+    const { player, combat } = meet();
+    let from = 0;
+    for (let i = 0; i < 2 / STEP; i++) {
+      const { position, velocity } = combat.enemy.flight;
+      Object.assign(player.flight.position, { x: position.x, y: position.y, z: position.z + 150 });
+      copyVec(player.flight.velocity, velocity);
+      aim(player, combat);
+      combat.foe.health = 100;
+      if (i === 1 / STEP) from = combat.foe.struck;
+      combat.step(true);
+    }
+    expect(combat.foe.struck - from).toBeGreaterThanOrEqual(GUN.rate - 3);
+    expect(combat.foe.struck - from).toBeLessThanOrEqual(GUN.rate + 3);
+  });
+
   it('fires at its rate and runs dry', () => {
     const { player, combat } = meet();
     for (let i = 0; i < 2 / STEP; i++) { player.step(air); combat.step(true); }

@@ -4,8 +4,8 @@ import { MISSILE } from '../src/data/weapons';
 import { Combat } from '../src/sim/combat';
 import type { FlightInputs, FlightState } from '../src/sim/flight';
 import { defaultBindings, readBindings } from '../src/input/bindings';
-import { addScaled, clamp, copyVec, DEG, length, rotate, setFromHeadingPitchRoll, type Vec3, vec3 } from '../src/sim/math';
-import { createMissile, homingPull, parseMissile, stepMissile } from '../src/sim/missile';
+import { addScaled, clamp, copyVec, DEG, length, rotate, rotateInverse, setFromHeadingPitchRoll, type Vec3, vec3 } from '../src/sim/math';
+import { createMissile, homingPull, parseMissile, stationOf, stepMissile } from '../src/sim/missile';
 import { Simulation, STEP } from '../src/sim/simulation';
 import { idle } from './pilot';
 
@@ -54,9 +54,9 @@ describe('homing', () => {
 const by = (id: string) => AIRCRAFT.find((a) => a.id === id)!;
 const air = idle({ gear: false, throttle: 0.6 });
 /** The practice jet `ahead` of the player, flying `heading` degrees off the player's own way. */
-const meet = (ahead: number, heading = 0, height = 2000) => {
+const meet = (ahead: number, heading = 0, height = 2000, spec = MISSILE) => {
   const player = new Simulation(by('fa-18e'), { position: vec3(0, height, 0), heading: 0, airspeed: 220, throttle: 0.6 }, null);
-  const combat = new Combat(player, by('tejas'), 'practice', MISSILE);
+  const combat = new Combat(player, by('tejas'), 'practice', spec);
   combat.enemy.spawn = { ...combat.enemy.spawn, position: vec3(0, height, -ahead), heading: heading * DEG, airspeed: 220 };
   combat.enemy.respawn();
   combat.step(false);
@@ -77,32 +77,41 @@ const fly = (player: Simulation, combat: Combat, seconds: number, off = 0, homin
 const flying = (combat: Combat) => combat.missiles.filter((m) => m.live).length;
 
 describe('the lock', () => {
-  it('takes a second, within 20 degrees and 8 km', () => {
-    const { player, combat } = meet(4000);
+  it('takes two seconds, within 12 degrees and 5 km', () => {
+    const { player, combat } = meet(2500);
     combat.lock.hold = 0;
-    fly(player, combat, 0.95, 18);
+    fly(player, combat, 1.95, 10);
     expect(combat.lock.locked).toBe(false);
-    fly(player, combat, 0.1, 18);
+    fly(player, combat, 0.1, 10);
     expect(combat.lock.locked).toBe(true);
-    const far = meet(9000);
-    fly(far.player, far.combat, 2);
+    const far = meet(5400);
+    fly(far.player, far.combat, 3);
     expect(far.combat.lock.hold).toBe(0);
   });
 
   it('drops at once when the jet leaves that area', () => {
-    const { player, combat } = meet(4000);
-    fly(player, combat, 1.1);
+    const { player, combat } = meet(2500);
+    fly(player, combat, 2.1);
     expect(combat.lock.locked).toBe(true);
-    fly(player, combat, STEP, 21);
+    fly(player, combat, STEP, 13);
     expect(combat.lock.hold).toBe(0);
   });
 
+  it('works only from behind the jet', () => {
+    for (const [heading, takes] of [[0, true], [45, true], [90, false], [180, false], [-50, true], [-80, false]] as const) {
+      const { player, combat } = meet(2000, heading);
+      combat.lock.hold = 0;
+      fly(player, combat, 0.3);
+      expect(combat.lock.hold > 0, `${heading}`).toBe(takes);
+    }
+  });
+
   it('is needed to launch, and each press sends one', () => {
-    const { player, combat } = meet(6000);
+    const { player, combat } = meet(2500);
     fly(player, combat, 0.5, 0, true);
-    fly(player, combat, 0.8);
+    fly(player, combat, 1.7);
     expect(flying(combat)).toBe(0);
-    expect(combat.sinceRefused).toBeCloseTo(1.3, 1);
+    expect(combat.sinceRefused).toBeCloseTo(2.2, 1);
     fly(player, combat, 0.5, 0, true);
     expect([flying(combat), combat.missilesLeft]).toEqual([1, MISSILE.count - 1]);
     fly(player, combat, STEP);
@@ -116,7 +125,8 @@ describe('the lock', () => {
 
 /** Send one from `ahead` metres, and let the enemy break hard this many seconds before it arrives (0: never). */
 const duel = (ahead: number, heading: number, late: number) => {
-  const { player, combat } = meet(ahead, heading, 1500);
+  // The sight is tested on its own. Here it takes any shot, to see how the missile flies.
+  const { player, combat } = meet(ahead, heading, 1500, { ...MISSILE, lockRange: 9000, tailAngle: 180 });
   const inner = combat as unknown as { drone: { next: (f: FlightState, dt: number) => FlightInputs } };
   const routine = inner.drone;
   const missile = combat.missiles[0]!;
@@ -146,7 +156,7 @@ const duel = (ahead: number, heading: number, late: number) => {
 };
 
 describe('the flight of a missile', () => {
-  it('starts at the speed of the jet, peaks near 550 m/s after about four seconds, then slows down', () => {
+  it('starts at the speed of the jet, peaks near 550 m/s before its motor stops, then slows down', () => {
     for (const speed of [130, 220, 340]) {
       const missile = shot(vec3(0, 0, -speed));
       missile.homing = false;
@@ -157,7 +167,7 @@ describe('the flight of a missile', () => {
       expect(speeds[0]).toBeLessThan(speed + 3);
       expect(peak).toBeGreaterThan(500);
       expect(peak).toBeLessThanOrEqual(550);
-      expect(speeds.indexOf(peak) * STEP).toBeLessThan(4.05);
+      expect(speeds.indexOf(peak) * STEP).toBeLessThan(MISSILE.burn + 0.05);
       expect(speeds.at(-1)!).toBeLessThan(300);
       expect(missile.age).toBeLessThanOrEqual(MISSILE.life + STEP);
     }
@@ -202,8 +212,12 @@ describe('the flight of a missile', () => {
     expect(age).toBeGreaterThan(10);
   });
 
+  it('reaches a jet that flies away from it, all the way out to where the sight locks on', () => {
+    for (const ahead of [3000, 4000, 4800]) expect(duel(ahead, 0, 0).hit, `${ahead}`).toBe(true);
+  });
+
   it('is beaten by a hard break at the last moment once it has slowed down', () => {
-    for (const [ahead, heading, late] of [[7900, 180, 1.5], [7900, 180, 2.5], [2500, 0, 2.5]] as const) {
+    for (const [ahead, heading, late] of [[2500, 0, 3], [3500, 0, 2], [4500, 0, 1.5], [4800, 0, 2], [7900, 180, 2]] as const) {
       const { hit, broke, kinds } = duel(ahead, heading, late);
       expect([broke, hit], `${ahead} ${late}`).toEqual([true, false]);
       expect(kinds).toEqual([]);
@@ -226,6 +240,28 @@ describe('the flight of a missile', () => {
 
   it('goes the same way every time', () => {
     expect(duel(7900, 180, 2.5)).toEqual(duel(7900, 180, 2.5));
+  });
+});
+
+describe('the missiles under the wings', () => {
+  it('leave from the left and the right in turn, three on each side', () => {
+    for (const { id, pylons } of AIRCRAFT) {
+      expect(pylons, id).toHaveLength(3);
+      const xs = [0, 1, 2, 3, 4, 5].map((n) => stationOf(pylons, n)[0]);
+      expect(xs.map(Math.sign), id).toEqual([-1, 1, -1, 1, -1, 1]);
+      expect(new Set(xs).size, id).toBe(6);
+    }
+    const { player, combat } = meet(2500);
+    fly(player, combat, 2.1);
+    const sides = [0, 1].map(() => {
+      fly(player, combat, STEP);
+      const before = combat.missiles.filter((m) => m.live);
+      fly(player, combat, STEP, 0, true);
+      const fresh = combat.missiles.find((m) => m.live && !before.includes(m))!;
+      const { position, orientation } = player.flight;
+      return Math.sign(rotateInverse(vec3(), orientation, addScaled(copyVec(vec3(), fresh.position), position, -1)).x);
+    });
+    expect(sides).toEqual([-1, 1]);
   });
 });
 

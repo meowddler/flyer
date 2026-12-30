@@ -50,6 +50,22 @@ From the pilot's seat, the front arch of the canopy is raised clear of the head-
 
 The authors do not endorse this game.
 
+## Missile
+
+"PL-15 air-to-air missile" by xFORTUNAx, CC Attribution, via Sketchfab
+
+- Model: https://sketchfab.com/3d-models/pl-15-air-to-air-missile-6d3a86f1b21248f8b49fb4a78327a35a
+- Author: https://sketchfab.com/xFORTUNAx
+- Licence: Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+- File: `public/models/missile_animated.glb`
+
+### Changes
+
+The game changes the model when it loads it (`src/render/missiles.ts`): made 15% smaller, one tail fin used for all four and turned
+as the missile steers, the file's own animation not used, and paint set to non-metallic. The pylons it hangs from are made in code.
+
+The author does not endorse this game.
+
 ## Rafale
 
 Combined for this game by its owner from two models, both Creative Commons Attribution 4.0
@@ -108,6 +124,7 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
   - "bullets hit EDIT.aif" by Woodingp, https://freesound.org/s/116645/, made for a bullet hitting an aeroplane (`hull` only)
   - "S31-15 Shooting gallery; hitting metal targets" by craigsmith, https://freesound.org/s/675951/
   - "Foley bullet hit metal 02" by martian, https://freesound.org/s/182263/ (`hull` only)
+  The `hull` ones are pitched down, dulled and cut short, each behind a sharp crack and a deep punch made in code.
 - `voice-*.mp3`: computer speech made for this game with Piper and its voice "kristin", trained on public domain LibriVox recordings:
   https://huggingface.co/rhasspy/piper-voices. Not a recording of any aircraft's warning system.
 

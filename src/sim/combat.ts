@@ -4,7 +4,7 @@ import { inBuilding } from './airfield';
 import { Drone } from './drone';
 import type { FlightInputs, FlightState, Spawn } from './flight';
 import { addScaled, copyVec, length, normalize, rotate, type Vec3, vec3 } from './math';
-import { createMissile, type Missile, MissileLock, type MissileSpec, stepMissile } from './missile';
+import { createMissile, type Missile, MissileLock, type MissileSpec, stationOf, stepMissile } from './missile';
 import { createRocket, ROCKET, type Rocket, RocketSight } from './rockets';
 import { Simulation, STEP } from './simulation';
 
@@ -71,6 +71,8 @@ export interface Fighter {
   /** Seconds since its last round left, and since it was last hit. */
   sinceShot: number;
   sinceHurt: number;
+  /** How many times it has been hit, ever. */
+  struck: number;
   wait: number;
   spawns: number;
 }
@@ -270,6 +272,7 @@ export class Combat {
     const { flight } = side.sim;
     side.health = Math.max(0, side.health - points);
     side.sinceHurt = 0;
+    side.struck++;
     if (side.health > 0) {
       this.tell('hit', flight.position);
       return;
@@ -328,7 +331,7 @@ export class Combat {
   }
 
   private stepMissiles(spec: MissileSpec, homing: boolean): void {
-    const { flight } = this.me.sim;
+    const { flight, spec: jet } = this.me.sim;
     const foe = this.foe.sim;
     this.lock.update(flight, foe.flight, spec, STEP);
     this.sinceRefused += STEP;
@@ -337,8 +340,8 @@ export class Combat {
     else if (pressed) {
       const missile = this.missiles.find((m) => !m.live);
       if (missile) {
-        // From under the jet, at its speed, the way its nose points.
-        addScaled(copyVec(missile.position, flight.position), rotate(vec3(), flight.orientation, vec3(0, -spec.below, 0)), 1);
+        // From under a wing, at the jet's speed, the way its nose points.
+        addScaled(copyVec(missile.position, flight.position), rotate(vec3(), flight.orientation, vec3(...stationOf(jet.pylons, spec.count - this.missilesLeft))), 1);
         addScaled(missile.position, flight.velocity, -STEP);
         copyVec(missile.velocity, rotate(vec3(), flight.orientation, vec3(0, 0, -Math.max(1, length(flight.velocity)))));
         Object.assign(missile, { live: true, homing: true, age: 0 });
@@ -376,7 +379,7 @@ export class Combat {
 }
 
 const fighter = (sim: Simulation): Fighter =>
-  ({ sim, health: FULL_HEALTH, ammo: GUN.rounds, damage: GUN.damage, sinceShot: Infinity, sinceHurt: Infinity, wait: 0, spawns: sim.spawnCount });
+  ({ sim, health: FULL_HEALTH, ammo: GUN.rounds, damage: GUN.damage, sinceShot: Infinity, sinceHurt: Infinity, struck: 0, wait: 0, spawns: sim.spawnCount });
 
 function refill(side: Fighter): void {
   Object.assign(side, { health: FULL_HEALTH, ammo: GUN.rounds, sinceShot: Infinity, sinceHurt: Infinity, wait: 0, spawns: side.sim.spawnCount });

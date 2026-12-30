@@ -89,7 +89,7 @@ Permanent, by the user's order, for every session and every time a browser is op
    `gunPort` is the real opening on each model (F/A-18E on top of the nose, Su-30 beside the cockpit on the right, Rafale beside the right intake,
    Tejas under the right intake, where `tejas.ts` adds the gun); streaks grow out of it and never reach back into the jet. Each jet has its own engines in `src/audio/engines.ts`, deeper for bigger ones: Tejas, Rafale, F/A-18E, Su-30.
    A new jet needs an entry there (a test checks). Hits are bullets going through metal, never electronic sounds, by the user's choice: `hull-*` in the
-   player's own jet, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
+   player's own jet, heavy but short and sharp, about 30 a second at most, because an enemy's burst lands 20 to 35 rounds and not all 75, never a thin sheet of metal, `hit-*` on the enemy, louder close by (`strikeLoudness`), past the limiter so that the gun does not drown them.
    While the jet shakes at a high angle of attack, `rattle` is the clatter of an
    airliner's loose panels in turbulence, by the user's choice. Not a light rattle, not even beats ("machine"), not a pulsing rumble ("stomach growling").
    **Unguided rockets with a tracking sight** (`src/sim/rockets.ts`): Z sends four in a spread, 32 for every jet. The diamond leads the enemy's turn. The sight tracks and locks on to the enemy and says RELEASE when a
@@ -98,6 +98,9 @@ Permanent, by the user's order, for every session and every time a browser is op
    **Homing missile: done, approved 2026-12-30:** `src/sim/missile.ts`, every number in `src/data/weapons/missile.json` (made up for
    play), passed into `Combat`. Z sends one, six for every jet, only with a lock (otherwise NO LOCK shows). `drag` and `turnDrag` are tuned so that close shots hit and a
    late hard break beats one that has slowed down (`tests/missile.test.ts`). Only the player has them; `ace.ts` does not know of them yet.
+   **Harder shot: done, approved 2026-12-30:** a lock takes 2 s, within 12 degrees and 5 km, and only from behind (`tailAngle`). `burn`, `drag` and `life` let it catch a jet 5 km ahead.
+   Three missiles hang under each wing at the aircraft file's `pylons` and leave left and right in turn (`stationOf`); `src/render/missiles.ts` draws them, hung and flying, from the user's model.
+   A new jet needs `pylons` clear of its own tanks and pods.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s

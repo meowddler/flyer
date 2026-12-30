@@ -18,6 +18,7 @@ import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
+import { Missiles } from './render/missiles';
 import { Patrol } from './render/patrol';
 import { SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
@@ -102,6 +103,8 @@ function startGame(): void {
   let rival: { spec: AircraftSpec; model: JetModel } | null = null;
   const rivalPosition = new Vector3();
   const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE);
+  const missiles = new Missiles(scene, MISSILE.count);
+  void missiles.load();
   let paused = true;
   let started = false;
   /** The camera's way from the main screen to the flight, 0 to 1, or null. */
@@ -584,7 +587,9 @@ function startGame(): void {
       const still = stillness.matches ? 0 : Math.min(elapsed, 0.1);
       if (aloft && opening === null) patrol.step(still, 0);
       const { position: at, orientation: facing } = aloft ? patrol : ramp;
-      const root = (flown ?? shown)?.model.root;
+      const next = flown ?? shown;
+      const root = next?.model.root;
+      missiles.hang(root && settings.mode !== 'free' ? root : null, next?.spec ?? spec, MISSILE.count);
       root?.position.copy(at);
       root?.quaternion.copy(facing);
       rig.snap(facing);
@@ -655,7 +660,7 @@ function startGame(): void {
     const seated = rig.mode === 'cockpit';
     if (!paused) {
       sound.update({
-        jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, sinceHurt: combat?.me.sinceHurt ?? Infinity,
+        jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
         sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false,
         missiles: combat?.missilesLeft ?? 0, locked: combat !== null && combat.lock.locked && combat.missilesLeft > 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
@@ -667,6 +672,8 @@ function startGame(): void {
     if (body !== jet.root) jet.root.removeFromParent();
     if (body.parent !== place) place.add(body);
     takeSeat(jet.cockpit, seated);
+    missiles.hang(settings.mode === 'free' ? null : body, spec, combat?.missilesLeft ?? MISSILE.count);
+    missiles.fly(combat, (1 - t) * STEP);
     body.position.copy(position);
     body.quaternion.copy(orientation);
     if (flight.onGround) rolled += flight.airspeed * dt;

@@ -112,6 +112,8 @@ export interface AircraftSpec {
   };
   /** Where the gun's rounds leave the jet. */
   gunPort: Point;
+  /** Where the middle of each homing missile hangs under the right wing, the first to leave first. The left wing is the same. */
+  pylons: readonly Point[];
   /** Weapon ids. Unused: every jet has the same simple gun, see `combat.ts`. */
   weapons: readonly string[];
 }
@@ -231,6 +233,9 @@ export function parseAircraft(raw: unknown): AircraftSpec {
   if (wheels.length !== 3 || !(wheels[0]!.position[2] < 0 && wheels[1]!.position[2] > 0 && wheels[2]!.position[2] > 0)) {
     problems.push('gear.wheels must be a nose wheel ahead of the origin, then two main wheels behind it');
   }
+  const hung = root['pylons'];
+  const pylons = (Array.isArray(hung) ? hung : []).map((p, i) => point(p, `pylons.${i}`));
+  if (pylons.length === 0 || pylons.some(([x]) => x <= 0)) problems.push('pylons must be points under the right wing');
   const glass = root['hudGlass'];
   const corners = Array.isArray(glass) ? glass.map((p, i) => point(p, `hudGlass.${i}`)) : null;
   if (glass !== undefined && !(corners && corners.length >= 4 && corners.every((p) => p[2] < 0))) {
@@ -320,6 +325,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       turnDrag: num(handling, 'handling.turnDrag', 0, 1),
     },
     gunPort: point(root['gunPort'], 'gunPort'),
+    pylons,
     weapons: weapons as string[],
   };
   if (spec.limits.relaxedAlpha >= spec.stallAngle) problems.push('limits.relaxedAlpha must be below stallAngle');

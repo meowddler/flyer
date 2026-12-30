@@ -1,3 +1,4 @@
+import type { Point } from './aircraft';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY } from './atmosphere';
 import type { FlightState } from './flight';
 import { addScaled, clamp, copyVec, cross, DEG, dot, length, normalize, rotate, type Vec3, vec3 } from './math';
@@ -6,12 +7,12 @@ import { addScaled, clamp, copyVec, cross, DEG, dot, length, normalize, rotate, 
 export interface MissileSpec {
   /** Carried on a flight. */
   count: number;
-  /** It leaves from this far under the middle of the jet, m. */
-  below: number;
   /** A jet this near the nose, degrees, and this near, m, is locked on to after so many seconds. */
   lockAngle: number;
   lockRange: number;
   lockTime: number;
+  /** Only from behind, where the hot engines show: this near to straight behind the target, degrees. */
+  tailAngle: number;
   /** It turns this many times as fast as the line to the target does. */
   gain: number;
   /** It loses a target farther than this off its own nose, degrees. */
@@ -34,7 +35,7 @@ export interface MissileSpec {
 }
 
 const FIELDS = [
-  'count', 'below', 'lockAngle', 'lockRange', 'lockTime', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'turnDrag', 'life', 'minSpeed', 'blast',
+  'count', 'lockAngle', 'lockRange', 'lockTime', 'tailAngle', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'turnDrag', 'life', 'minSpeed', 'blast',
 ] as const satisfies readonly (keyof MissileSpec)[];
 
 /** Check a missile file, naming every bad field. */
@@ -53,9 +54,17 @@ export interface Missile {
   age: number;
   position: Vec3;
   velocity: Vec3;
+  /** Which way it is turning, 1 for its hardest. For the fins. */
+  steer: Vec3;
 }
 
-export const createMissile = (): Missile => ({ live: false, homing: false, age: 0, position: vec3(), velocity: vec3() });
+export const createMissile = (): Missile => ({ live: false, homing: false, age: 0, position: vec3(), velocity: vec3(), steer: vec3() });
+
+/** Where the nth missile to leave hangs: from the left and the right wing in turn. */
+export function stationOf(pylons: readonly Point[], n: number): Point {
+  const [x, y, z] = pylons[Math.floor(n / 2) % pylons.length]!;
+  return [n % 2 === 0 ? -x : x, y, z];
+}
 
 type Moving = Pick<FlightState, 'position' | 'velocity'>;
 
@@ -85,6 +94,7 @@ export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec,
   const wanted = length(pull);
   const used = Math.min(wanted, most);
   addScaled(velocity, pull, (dt * used) / Math.max(wanted, 1e-6));
+  addScaled(copyVec(missile.steer, vec3()), pull, used / Math.max(wanted, 1e-6) / (spec.maxG * GRAVITY));
   // Turning alone changes the way, not the speed.
   const turned = normalize(copyVec(vec3(), velocity));
   const burning = missile.age < spec.burn;
@@ -116,7 +126,8 @@ export class MissileLock {
     const away = addScaled(copyVec(vec3(), target.position), shooter.position, -1);
     const far = length(away);
     const ahead = dot(rotate(vec3(), shooter.orientation, vec3(0, 0, -1)), away) > far * Math.cos(spec.lockAngle * DEG);
-    const seen = ahead && far < spec.lockRange && !shooter.crashed && !shooter.onGround && !target.crashed;
+    const behind = dot(rotate(vec3(), target.orientation, vec3(0, 0, -1)), away) > far * Math.cos(spec.tailAngle * DEG);
+    const seen = ahead && behind && far < spec.lockRange && !shooter.crashed && !shooter.onGround && !target.crashed;
     // The hair makes up for rounding, so that it takes the time it says.
     this.hold = seen ? Math.min(1, this.hold + dt / spec.lockTime + 1e-9) : 0;
   }

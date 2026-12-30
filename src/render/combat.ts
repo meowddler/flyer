@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, Color, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion,
+  AdditiveBlending, BoxGeometry, CanvasTexture, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion,
   type Scene, Vector3,
 } from 'three';
 import { type Combat, type CombatEvent, GUN } from '../sim/combat';
@@ -38,8 +38,6 @@ export class CombatEffects {
   private readonly streaks: InstancedMesh;
   private readonly smoke: InstancedMesh;
   private readonly fire: InstancedMesh;
-  /** The missiles themselves, seen when their motors are out. */
-  private readonly bodies: InstancedMesh;
   private readonly puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ age: 1, life: 0, size: 0, glows: false, position: new Vector3(), velocity: new Vector3() }));
   private next = 0;
   private trail = 0;
@@ -58,10 +56,9 @@ export class CombatEffects {
     const soft = softSpot();
     const glow = (color: Color, map: CanvasTexture | null = null): MeshBasicMaterial => new MeshBasicMaterial({ color, map, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
     this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 1, 1)), rounds + missile.count);
-    this.bodies = new InstancedMesh(new CylinderGeometry(0.11, 0.11, 3.2, 8).rotateX(Math.PI / 2), new MeshLambertMaterial({ color: 0xd8dad8 }), missile.count);
     this.smoke = new InstancedMesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ color: 0x55514d, map: soft, transparent: true, opacity: 0.6, depthWrite: false }), PUFFS);
     this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS + FLASHES);
-    for (const mesh of [this.streaks, this.smoke, this.fire, this.bodies]) {
+    for (const mesh of [this.streaks, this.smoke, this.fire]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       // They are all over the sky, so one box round them means nothing.
       mesh.frustumCulled = false;
@@ -72,7 +69,7 @@ export class CombatEffects {
 
   clear(): void {
     for (const puff of this.puffs) puff.life = 0;
-    this.streaks.count = this.smoke.count = this.fire.count = this.bodies.count = 0;
+    this.streaks.count = this.smoke.count = this.fire.count = 0;
   }
 
   /** `late` is how far this frame lags the latest step, s. `smoking` is where damaged jets trail smoke. */
@@ -110,12 +107,10 @@ export class CombatEffects {
       this.streaks.setColorAt(count, burning ? this.flame : this.ours);
       this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(burning ? 4 : 2, burning ? 4 : 2, burning ? 0.32 : 0.16)));
     }
-    let bodies = 0;
     for (const { live, age, position, velocity } of combat.missiles) {
       if (!live) continue;
       this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);
       this.turn.setFromUnitVectors(AHEAD, this.way.normalize());
-      this.bodies.setMatrixAt(bodies++, this.matrix.compose(this.at, this.turn, this.size.setScalar(1)));
       if (age >= this.missile.burn) continue;
       // The flame stands at its tail. Two puffs a time leave no gaps in the trail at this speed.
       this.at.addScaledVector(this.way, -2.6);
@@ -123,7 +118,6 @@ export class CombatEffects {
       this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(3, 3, 0.13)));
       if (smokes && dt > 0) for (const back of [0, dt / 2]) this.puff(this.at.addScaledVector(this.way.copy(velocity), -back), 2.8, 2.5, false, 0.8, this.next);
     }
-    this.bodies.count = bodies;
     this.streaks.count = count;
     for (const { instanceColor } of [this.streaks, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
     let [dark, bright] = [0, 0];
@@ -153,7 +147,7 @@ export class CombatEffects {
     }
     this.smoke.count = dark;
     this.fire.count = bright;
-    for (const mesh of [this.streaks, this.smoke, this.fire, this.bodies]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.streaks, this.smoke, this.fire]) mesh.instanceMatrix.needsUpdate = true;
   }
 
   private explode(position: Vec3, size = 1): void {

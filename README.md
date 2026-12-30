@@ -43,7 +43,7 @@ It leaves you alone on the ground and for the first seconds in the air. Shooting
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
 | Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Every jet has the same gun: 1,500 rounds, 75 a second. About half a second of hits brings the enemy down |
-| Z | Launch one homing missile, six on each flight. Keep the enemy within 20 degrees of your nose and 8 km for a second, until a box and MISSILE LOCK show. It smokes for four seconds, then coasts and slows down: from close up it nearly always hits, but from far off a hard turn at the last moment can shake it off |
+| Z | Launch one homing missile, six on each flight. They hang three under each wing and leave from the left and right in turn. To lock on, get behind the enemy, within 5 km, and keep it within 12 degrees of your nose for two seconds, until a box and MISSILE LOCK show. It smokes for seven seconds, then coasts and slows down: from close up it nearly always hits, but from beyond 3 km a hard turn in the last two seconds can shake it off |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | C | Recentre the mouse stick |

@@ -16,9 +16,9 @@ export interface SoundFrame {
   ear: Vec3;
   /** What happened since the last frame. */
   events: readonly CombatEvent[];
-  /** Rounds left, and how often each side has been hit or has fired, as seconds since. */
+  /** Rounds left, how many have hit the player so far, and seconds since the enemy was hit. */
   ammo: number;
-  sinceHurt: number;
+  struck: number;
   sinceHit: number;
   enemy: { jet: string; position: Vec3; power: number; afterburner: number; ammo: number } | null;
   ground: 'PULL UP' | 'GEAR UP' | null;
@@ -46,8 +46,12 @@ const LOOP_FROM = 0.1;
 const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, rattle: 8, gun: 1.6 } as const;
 /** The gun counts as firing until this long after its last round, s. */
 const GUN_HOLD = 0.12;
-/** Rounds hit faster than the ear can tell apart: no more than one strike in this time, s. */
+/** Rounds hit faster than the ear can tell apart: no more than one strike on the enemy in this time, s. */
 const STRIKE_GAP = 0.045;
+/** An enemy lands 20 to 35 rounds in a burst, most of them in rushes. On the player's own hull, those that land within this time share one blow, s. */
+const HULL_GAP = 0.033;
+/** A blow waits at most this long for the one before it, about one frame, s. */
+const HULL_LATE = 0.02;
 
 /** One gun, as one unbroken burst for as long as it fires. */
 interface Gun {
@@ -81,6 +85,8 @@ export class Sound {
   private strikes!: GainNode;
   private lastStrike: File | null = null;
   private nextStrike = 0;
+  private nextPound = 0;
+  private lastPound: File | null = null;
   private noise!: AudioBuffer;
   private live!: Record<'cabin' | 'wind' | 'buffet' | 'rolling' | 'gear' | 'rattle', GainNode> & {
     windFilter: BiquadFilterNode;
@@ -96,7 +102,7 @@ export class Sound {
   private quiet = true;
   private nextNote = 0;
   private nextBeep = 0;
-  private before: { ammo: number; missiles: number; enemyAmmo: number; sinceHurt: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
+  private before: { ammo: number; missiles: number; enemyAmmo: number; struck: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
 
   /** Browsers allow sound only after a click or key press, so this is called from one. */
   wake(): void {
@@ -164,7 +170,7 @@ export class Sound {
       if (frame.ammo < before.ammo) this.fire(this.gun, 1.1, 0);
       if (enemy && enemy.ammo < before.enemyAmmo) this.fire(this.enemyGun, 1.1 * loudnessAt(gap), lateness(gap));
       if (frame.missiles < before.missiles) this.whoosh();
-      if (frame.sinceHurt < before.sinceHurt) this.strike(HULL, 1.7);
+      if (frame.struck > before.struck) this.pound(1.7);
       if (frame.sinceHit < before.sinceHit) this.strike(STRIKE, (frame.seated ? 1.1 : 1.7) * strikeLoudness(gap));
       if (flight.crashed && !before.crashed) this.boom(1, 0);
       if (flight.gear !== before.gear) {
@@ -177,7 +183,7 @@ export class Sound {
     }
     for (const gun of [this.gun, this.enemyGun]) if (gun.burst && ctx.currentTime > gun.last + GUN_HOLD) this.cease(gun);
     this.before = {
-      ammo: frame.ammo, missiles: frame.missiles, enemyAmmo: enemy?.ammo ?? 0, sinceHurt: frame.sinceHurt, sinceHit: frame.sinceHit, crashed: flight.crashed, gear: flight.gear,
+      ammo: frame.ammo, missiles: frame.missiles, enemyAmmo: enemy?.ammo ?? 0, struck: frame.struck, sinceHit: frame.sinceHit, crashed: flight.crashed, gear: flight.gear,
       brake: flight.speedBrake, burner: flight.afterburner, touchdown: flight.touchdown,
     };
     for (const { kind, position } of frame.events) {
@@ -438,6 +444,19 @@ export class Sound {
     this.lastStrike = file;
     const source = this.play(file, this.strikes, loud * (0.85 + 0.3 * Math.random()));
     if (source) source.playbackRate.value = 0.9 + 0.22 * Math.random();
+  }
+
+  /** Rounds go into the player's own jet. */
+  private pound(loud: number): void {
+    const now = this.ctx!.currentTime;
+    const at = Math.max(now, this.nextPound);
+    if (at > now + HULL_LATE) return;
+    // Not quite even, or it would sound like a machine.
+    this.nextPound = at + HULL_GAP * (0.88 + 0.24 * Math.random());
+    const fresh = HULL.filter((file) => file !== this.lastPound);
+    this.lastPound = fresh[Math.floor(Math.random() * fresh.length)]!;
+    const source = this.play(this.lastPound, this.strikes, loud * (0.85 + 0.3 * Math.random()), at - now);
+    if (source) source.playbackRate.value = 0.94 + 0.12 * Math.random();
   }
 
   /** A missile leaves the rail and tears away. */
