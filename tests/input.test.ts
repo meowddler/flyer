@@ -107,7 +107,7 @@ describe('key settings', () => {
   });
 
   it('remembers changes, and falls back to the defaults when the saved keys are bad', () => {
-    const mine = rebind(defaultBindings(), { action: 'look', index: 0 }, 'KeyZ');
+    const mine = rebind(defaultBindings(), { action: 'look', index: 0 }, 'KeyU');
     expect(save(mine)).toEqual(mine);
     const { track: _, ...older } = mine;
     expect(save(older)).toEqual(mine);

@@ -20,14 +20,14 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'throttleDown', label: 'Throttle down', keys: ['KeyF'] },
   { id: 'speedBrake', label: 'Speed and wheel brakes (hold)', keys: ['KeyB'] },
   { id: 'fire', label: 'Fire the gun (hold)', keys: ['Space'] },
-  { id: 'missile', label: 'Launch a homing missile (needs MISSILE LOCK)', keys: ['KeyZ'] },
+  { id: 'missile', label: 'Launch a homing missile (needs MISSILE LOCK)', keys: ['Mouse2', 'KeyC'] },
   { id: 'gear', label: 'Landing gear', keys: ['KeyG'] },
   { id: 'mouseSteer', label: 'Steer with the mouse (hold)', keys: ['Mouse0'] },
-  { id: 'look', label: 'Look around (hold)', keys: ['Mouse2'] },
+  { id: 'look', label: 'Look around (hold)', keys: ['Mouse1', 'KeyZ'] },
   { id: 'lookBehind', label: 'Look behind (hold)', keys: ['KeyX'] },
   { id: 'track', label: 'Track a target', keys: ['KeyT'] },
   { id: 'camera', label: 'Next camera', keys: ['KeyV'] },
-  { id: 'recentre', label: 'Recentre the mouse stick', keys: ['KeyC'] },
+  { id: 'recentre', label: 'Recentre the mouse stick', keys: ['KeyY'] },
   { id: 'mouse', label: 'Mouse steering on, off', keys: ['KeyM'] },
   { id: 'respawn', label: 'Start again', keys: ['Backspace'] },
   { id: 'pause', label: 'Pause (Esc always works too)', keys: ['KeyP'] },
@@ -79,12 +79,37 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
 const ADDED: readonly Action[] = ['fire', 'missile', 'sound'];
 const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
 
+/** What these three were on until the missile moved to the right mouse button. */
+const MOVED: Partial<Record<Action, string>> = { missile: 'KeyZ', look: 'Mouse2', recentre: 'KeyC' };
+
+/** Keys saved before that move: whoever kept the old defaults gets the new ones, and a key the player chose stays. */
+function moveOn(from: Record<string, unknown>): Record<string, unknown> {
+  const { missile } = from;
+  if (missile !== undefined && !(Array.isArray(missile) && missile.length === 1)) return from;
+  const next = { ...from };
+  const own = (id: Action): unknown[] => (Array.isArray(from[id]) ? (from[id] as unknown[]).filter((code) => code !== MOVED[id]) : []);
+  const moved = ACTIONS.filter(({ id }) => id in MOVED);
+  const used = new Set(ACTIONS.flatMap(({ id, keys }): unknown[] => (id in MOVED ? own(id) : [from[id] ?? keys].flat())));
+  for (const { id, keys } of moved) {
+    const codes = own(id).slice(0, keys.length);
+    for (const code of [...keys, ...SPARE]) {
+      if (codes.length === keys.length) break;
+      if (used.has(code)) continue;
+      used.add(code);
+      codes.push(code);
+    }
+    next[id] = codes;
+  }
+  return next;
+}
+
 /** Check saved bindings. Anything unusable brings back the defaults, all together so that no key ends up doing two jobs. */
 export function readBindings(saved: unknown): Bindings {
   if (typeof saved !== 'object' || saved === null) return defaultBindings();
-  const { rocket, ...from } = saved as Record<string, unknown>;
+  const { rocket, ...old } = saved as Record<string, unknown>;
   // The missile has taken the place of the rockets, and their key.
-  if (rocket !== undefined) from['missile'] = rocket;
+  if (rocket !== undefined) old['missile'] = rocket;
+  const from = moveOn(old);
   const seen = new Set<string>();
   const taken = new Set(Object.values(from).flat());
   const result = defaultBindings() as Record<Action, readonly string[]>;

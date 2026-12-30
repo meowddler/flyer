@@ -24,15 +24,28 @@ export interface Skill {
   /** Seconds it stays on the other jet's tail before it breaks off and gives the other its turn, and how long that lasts. */
   press: number;
   rest: number;
+  /** Seconds after a launch until it notices the missile, how long before the hit it breaks, and how much stick it uses then. */
+  notice: number;
+  breakAt: number;
+  evade: number;
+  /** Whether it runs from the missile until then, which wears it out. */
+  runs: boolean;
+}
+
+/** A missile that is after this jet. */
+export interface Threat {
+  age: number;
+  position: Vec3;
+  velocity: Vec3;
 }
 
 export const SKILLS: Record<FightingLevel, Skill> = {
-  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9 },
-  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6 },
-  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3 },
+  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9, notice: 2.5, breakAt: 1, evade: 0.6, runs: false },
+  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6, notice: 2, breakAt: 1.5, evade: 0.7, runs: true },
+  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3, notice: 0.5, breakAt: 2.8, evade: 1, runs: true },
 };
 
-export type Mood = 'attack' | 'defend' | 'speed' | 'rest' | 'pull up';
+export type Mood = 'attack' | 'defend' | 'speed' | 'rest' | 'evade' | 'pull up';
 
 /** It never plans to go below this, m, nor above the other. */
 const FLOOR = 350;
@@ -67,12 +80,14 @@ export class Ace {
   private circling = 0;
   private burst = 0;
   private side = 1;
+  /** In its last turn away from a missile. */
+  private breaking = false;
 
   constructor(level: FightingLevel, private readonly spec: AircraftSpec, private readonly aim: Aim) {
     this.skill = SKILLS[level];
   }
 
-  next(f: FlightState, other: FlightState, dt: number): FlightInputs {
+  next(f: FlightState, other: FlightState, dt: number, missile: Threat | null = null): FlightInputs {
     const { skill } = this;
     this.time += dt;
     this.moodTime += dt;
@@ -90,7 +105,8 @@ export class Ace {
     const off = angle(nose, toward);
     const theirNose = rotate(vec3(), other.orientation, vec3(0, 0, -1));
     const theirOff = Math.PI - angle(theirNose, toward);
-    this.decide(f, dt, distance, off, theirOff);
+    const threat = missile && missile.age > skill.notice && (skill.runs || this.breaking || timeLeft(f, missile) < skill.breakAt) ? missile : null;
+    this.decide(f, dt, distance, off, theirOff, threat);
 
     const want = vec3();
     let throttle = 1;
@@ -134,6 +150,23 @@ export class Ace {
         throttle = f.airspeed > 200 ? 0.6 : 0.85;
         break;
       }
+      case 'evade': {
+        if (!threat) break;
+        const gap = addScaled(copyVec(vec3(), threat.position), f.position, -1);
+        const right = normalize(vec3(-nose.z, 0, nose.x));
+        if (this.breaking || timeLeft(f, threat) < skill.breakAt) {
+          // Into the missile, as tight as it goes, and never back the other way.
+          if (!this.breaking) this.side = this.easierSide(f, right, gap);
+          this.breaking = true;
+          addScaled(want, right, this.side);
+          want.y = -0.25;
+        } else {
+          // Run downhill: it burns out behind, and speed is what the last turn needs.
+          addScaled(want, normalize(vec3(gap.x, 0, gap.z)), -1);
+          want.y = f.airspeed < TURNING + 40 ? -0.45 : -0.08;
+        }
+        break;
+      }
       case 'pull up':
         copyVec(want, f.velocity);
         want.y = 0;
@@ -157,13 +190,16 @@ export class Ace {
     return { pitch, roll, yaw: 0, throttle, speedBrake: brake, gear: false };
   }
 
-  private decide(f: FlightState, dt: number, distance: number, off: number, theirOff: number): void {
+  private decide(f: FlightState, dt: number, distance: number, off: number, theirOff: number, threat: Threat | null): void {
     const { skill } = this;
     const path = Math.asin(clamp(f.velocity.y / Math.max(f.airspeed, 1), -1, 1));
     // Height a pull out of this dive takes, with room for rolling upright first.
     const needed = path < 0 ? (f.airspeed ** 2 / (3.5 * GRAVITY)) * (1 - Math.cos(path)) - f.velocity.y * 0.8 : 0;
     if (f.position.y - FLOOR * 0.5 < needed || f.position.y < FLOOR * 0.5) return this.turnTo('pull up');
     if (this.mood === 'pull up' && (path < 0.05 || f.position.y < FLOOR * 0.7)) return;
+
+    if (threat) return this.turnTo('evade');
+    this.breaking = false;
 
     this.resting -= dt;
     const behindThem = off < 40 * DEG && theirOff > 110 * DEG && distance < skill.reach;
@@ -187,6 +223,12 @@ export class Ace {
     // One choice lasts a moment, as with a person.
     if (this.mood === 'defend' && this.moodTime < 1.5) return;
     this.turnTo(this.resting > 0 ? 'rest' : 'attack');
+  }
+
+  /** Which way to break: where the jet already leans, or towards a missile that comes from the side. 1 is right. */
+  private easierSide(f: FlightState, right: Vec3, gap: Vec3): number {
+    const lean = dot(rotate(vec3(), f.orientation, vec3(0, 1, 0)), right);
+    return lean + (2 * dot(right, gap)) / Math.max(1, length(gap)) < 0 ? -1 : 1;
   }
 
   private turnTo(mood: Mood): void {
@@ -248,12 +290,19 @@ export class Ace {
     const ready = Math.max(0, Math.cos(tilt));
     // It turns only as hard as leaves it some speed, unless it is being chased.
     const spare = clamp((v - 90) / (this.mood === 'defend' ? 30 : 70), 0.35, 1);
-    const most = this.mood === 'pull up' ? 1 : skill.pull * spare;
+    const most = this.mood === 'pull up' ? 1 : this.mood === 'evade' ? skill.evade : skill.pull * spare;
     const pitch = clamp(((rate * ready) / best) * 0.8 + (rate * ready - f.rates.x) * 1.5, -0.25, most);
     // Turning by a hair needs no wild roll.
     const roll = clamp(tilt * 1.6 + f.rates.z * 0.18, -1, 1) * clamp(Math.hypot(lift.x, lift.y) / 0.03, 0.2, 1);
     return { pitch, roll };
   }
+}
+
+/** Seconds until a missile that keeps closing like this arrives. */
+function timeLeft(f: FlightState, missile: Threat): number {
+  const gap = addScaled(copyVec(vec3(), missile.position), f.position, -1);
+  const nearing = -dot(gap, addScaled(copyVec(vec3(), missile.velocity), f.velocity, -1)) / Math.max(1, length(gap));
+  return length(gap) / Math.max(1, nearing);
 }
 
 function angle(a: Vec3, b: Vec3): number {

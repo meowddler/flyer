@@ -415,8 +415,11 @@ export class Hud {
         ctx.fillRect(at.x - 18 * s, at.y - r - 9 * s, 0.36 * enemy.health * s, 4 * s);
       }
     }
-    const square = missiles.square && this.place(missiles.square, camera);
-    if (enemy && square) {
+    const place = missiles.square && this.place(missiles.square, camera);
+    if (enemy && place) {
+      // The seeker sees more than the screen shows: outside it, the square waits at the edge.
+      const edge = 60 * s;
+      const square = { x: Math.max(edge, Math.min(this.width - edge, place.x)), y: Math.max(edge, Math.min(this.height - edge, place.y)) };
       const frame = Math.max(13 * s, (9 / Math.max(enemy.distance, 20)) * this.focal(camera));
       const r = missiles.locked ? frame + 4 * s : 9 * s;
       this.stroke(() => ctx.rect(square.x - r, square.y - r, 2 * r, 2 * r), AMBER, missiles.locked ? 2.5 : 1.8);

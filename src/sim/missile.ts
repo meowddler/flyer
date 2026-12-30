@@ -14,8 +14,14 @@ export interface MissileSpec {
   lockRange: number;
   lockAngleFar: number;
   lockTimeFar: number;
-  /** Only from behind, where the hot engines show: this near to straight behind the target, degrees. */
-  tailAngle: number;
+  /** Head-on, with the hot engines hidden, a jet looks as far away as one seen from behind at `lockRange` when it is only this far, m. */
+  lockRangeFront: number;
+  /** Once locked, it holds on this far off the nose, degrees. */
+  lockKeep: number;
+  /** Seconds the seeker still remembers a jet it has lost sight of. */
+  lockMemory: number;
+  /** The seeker cannot follow a jet that sweeps past faster than this, degrees a second. */
+  lockSweep: number;
   /** It turns this many times as fast as the line to the target does. */
   gain: number;
   /** It loses a target farther than this off its own nose, degrees. */
@@ -29,6 +35,10 @@ export interface MissileSpec {
   drag: number;
   /** Tightest turn at peak speed, g, and how much such a turn slows it on top, m/s². */
   maxG: number;
+  /** While the motor burns, its jet turns the missile this hard even when slow, g. */
+  launchG: number;
+  /** The share of `turnDrag` it feels while the motor burns, up to 1. */
+  burnTurnDrag: number;
   turnDrag: number;
   /** Ends after so long, s, or below this speed, m/s. */
   life: number;
@@ -38,7 +48,7 @@ export interface MissileSpec {
 }
 
 const FIELDS = [
-  'count', 'lockNear', 'lockAngle', 'lockTime', 'lockRange', 'lockAngleFar', 'lockTimeFar', 'tailAngle', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'turnDrag', 'life', 'minSpeed', 'blast',
+  'count', 'lockNear', 'lockAngle', 'lockTime', 'lockRange', 'lockAngleFar', 'lockTimeFar', 'lockRangeFront', 'lockKeep', 'lockMemory', 'lockSweep', 'gain', 'maxOffNose', 'peakSpeed', 'burn', 'push', 'ease', 'drag', 'maxG', 'launchG', 'burnTurnDrag', 'turnDrag', 'life', 'minSpeed', 'blast',
 ] as const satisfies readonly (keyof MissileSpec)[];
 
 /** Check a missile file, naming every bad field. */
@@ -93,7 +103,7 @@ export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec,
   addScaled(pull, nose, -dot(pull, nose));
   // The slower it flies, the less it can turn.
   const pace = speed / spec.peakSpeed;
-  const most = spec.maxG * GRAVITY * Math.min(1, pace * pace);
+  const most = GRAVITY * Math.max(spec.maxG * Math.min(1, pace * pace), missile.age < spec.burn ? spec.launchG : 0);
   const wanted = length(pull);
   const used = Math.min(wanted, most);
   addScaled(velocity, pull, (dt * used) / Math.max(wanted, 1e-6));
@@ -104,7 +114,8 @@ export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec,
   // The motor eases off over the last stretch to its peak speed, however fast the jet was.
   const push = burning ? spec.push * clamp((spec.peakSpeed - speed) / spec.ease, 0, 1) : 0;
   const drag = spec.drag * pace * pace * (airDensity(position.y) / SEA_LEVEL_DENSITY);
-  const bleed = spec.turnDrag * (used / (spec.maxG * GRAVITY * Math.max(pace, 0.1))) ** 2;
+  // While it burns, the motor does most of the turning, not the fins.
+  const bleed = spec.turnDrag * (burning ? spec.burnTurnDrag : 1) * Math.min(1, used / (spec.maxG * GRAVITY * Math.max(pace, 0.1))) ** 2;
   copyVec(velocity, addScaled(vec3(), turned, Math.max(1, speed + (push - drag - bleed) * dt)));
   velocity.y -= GRAVITY * dt;
   addScaled(position, velocity, dt);
@@ -122,24 +133,42 @@ export function lockAt(spec: MissileSpec, distance: number): { angle: number; ti
   return { angle: spec.lockAngle + (spec.lockAngleFar - spec.lockAngle) * t, time: spec.lockTime + (spec.lockTimeFar - spec.lockTime) * t };
 }
 
-/** Locks on to the jet near the nose, and lets go at once when it leaves that area. */
+/** Locks on to the jet near the nose, from any side, and lets go when it has been out of sight for a moment. */
 export class MissileLock {
   /** 0 with nothing there, 1 locked on. */
   hold = 0;
+  /** Seconds since the jet was last in sight. */
+  private blind = 0;
 
   get locked(): boolean {
-    return this.hold >= 1;
+    return this.hold >= 1 && this.blind === 0;
+  }
+
+  /** How far along it is, 1 only when a missile can go now. */
+  get progress(): number {
+    return this.locked ? 1 : Math.min(this.hold, 0.99);
   }
 
   update(shooter: FlightState, target: FlightState, spec: MissileSpec, dt: number): void {
     const away = addScaled(copyVec(vec3(), target.position), shooter.position, -1);
     const far = length(away);
-    const { angle, time } = lockAt(spec, far);
+    // How far away it looks: from the front, the engines hide behind the jet.
+    const tail = dot(rotate(vec3(), target.orientation, vec3(0, 0, -1)), away) / Math.max(1, far);
+    const reach = spec.lockRangeFront + ((spec.lockRange - spec.lockRangeFront) * (1 + tail)) / 2;
+    const { angle, time } = lockAt(spec, (far * spec.lockRange) / reach);
     // Once locked, it holds on more easily than it took hold.
-    const ahead = dot(rotate(vec3(), shooter.orientation, vec3(0, 0, -1)), away) > far * Math.cos((this.locked ? spec.lockAngle : angle) * DEG);
-    const behind = dot(rotate(vec3(), target.orientation, vec3(0, 0, -1)), away) > far * Math.cos(spec.tailAngle * DEG);
-    const seen = ahead && behind && far < spec.lockRange && !shooter.crashed && !shooter.onGround && !target.crashed;
+    const ahead = dot(rotate(vec3(), shooter.orientation, vec3(0, 0, -1)), away) > far * Math.cos((this.hold >= 1 ? spec.lockKeep : angle) * DEG);
+    if (shooter.crashed || shooter.onGround || target.crashed) {
+      this.hold = 0;
+      return;
+    }
+    const passing = addScaled(copyVec(vec3(), target.velocity), shooter.velocity, -1);
+    addScaled(passing, away, -dot(passing, away) / Math.max(1, far * far));
+    const seen = ahead && far < reach && length(passing) < far * spec.lockSweep * DEG;
+    this.blind = seen ? 0 : this.blind + dt;
+    // Out of sight for a moment changes nothing; longer, and it is lost.
+    if (!seen && this.blind > spec.lockMemory) this.hold = 0;
     // The hair makes up for rounding, so that it takes the time it says.
-    this.hold = seen ? Math.min(1, this.hold + dt / time + 1e-9) : 0;
+    if (seen) this.hold = Math.min(1, this.hold + dt / time + 1e-9);
   }
 }

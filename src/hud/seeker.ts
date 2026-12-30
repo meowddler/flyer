@@ -1,10 +1,10 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 
 /** It looks for a jet this near to the nose, degrees, and up to this many times as far as a lock can reach. */
-const LOOK = 40;
+const LOOK = 60;
 const FAR = 1.6;
-/** How far from the nose it roams, rad: inside the 12 degrees where a lock is possible. */
-const ROAM = [0.15, 0.09] as const;
+/** How far from the nose it roams, rad: well inside the area where a lock is possible. */
+const ROAM = [0.26, 0.14] as const;
 /** Seconds to close most of the way to the jet, or to wander off again. */
 const GLIDE = 0.12;
 

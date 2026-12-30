@@ -1,5 +1,5 @@
 import './style.css';
-import { type Object3D, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
+import { type Material, Mesh, type Object3D, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import { AIRCRAFT } from './data/aircraft';
 import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
@@ -42,13 +42,17 @@ const SEAT_NEAR = 0.03;
 const HEAD_BOW = 0.15;
 /** The aiming circle shows when the enemy is this near, m. */
 const GUN_REACH = 1400;
-/** Who the enemy is, the lightest file first: never the player's own type. */
-const OPPONENTS = ['tejas', 'su-30mki'] as const;
-
 /** Standing on its wheels, as on the apron. */
 const PARKED: JetPose = {
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0,
 };
+
+const shuffled = <T>(things: readonly T[]): T[] => things.map((thing) => ({ thing, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ thing }) => thing);
+
+interface Rival {
+  spec: AircraftSpec;
+  model: JetModel;
+}
 
 function startGame(): void {
   const settings = loadSettings();
@@ -101,7 +105,7 @@ function startGame(): void {
   let tracking: 'enemy' | 'runway' | null = null;
   /** The gun and the enemy. There is none until that jet has loaded. */
   let combat: Combat | null = null;
-  let rival: { spec: AircraftSpec; model: JetModel } | null = null;
+  let rival: Rival | null = null;
   const rivalPosition = new Vector3();
   const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE);
   const missiles = new Missiles(scene, MISSILE.count);
@@ -164,6 +168,20 @@ function startGame(): void {
     thing.removeFromParent();
     cull(true);
   };
+  /** Send a jet's pictures to the graphics card one at a time, a frame apart, so that a flight going on does not stutter. */
+  const sendSlowly = async (thing: Object3D): Promise<void> => {
+    const pictures = new Set<Texture>();
+    thing.traverse((object) => {
+      if (!(object instanceof Mesh)) return;
+      for (const material of [object.material].flat() as Material[]) {
+        for (const value of Object.values(material)) if (value instanceof Texture) pictures.add(value);
+      }
+    });
+    for (const picture of pictures) {
+      renderer.initTexture(picture);
+      await new Promise((done) => { setTimeout(done, 30); });
+    }
+  };
   /** Send a cockpit to the graphics card early, so that the first look inside does not stutter. */
   const prepare = async ({ view, inside, raised, instruments }: Cockpit): Promise<void> => {
     for (const own of [inside, raised]) if (own) own.visible = true;
@@ -217,7 +235,7 @@ function startGame(): void {
     if (chooser.open) apron.show(next.model.root, parkedHeight(next.spec));
     else {
       setScene();
-      if (settings.mode !== 'free') void readyRival(next.spec);
+      if (settings.mode !== 'free') void readyRival();
     }
     if (next.whole) {
       chooser.ready();
@@ -286,49 +304,57 @@ function startGame(): void {
     combat = null;
     effects.clear();
     rival?.model.root.removeFromParent();
+    // The next flight meets another jet.
+    rival = anotherRival();
   };
-  let rivalLoad: { spec: AircraftSpec; done: Promise<void> } | null = null;
-  /** Have the enemy's jet ready for a flight in `own`. This begins on the main screen, so that neither the way into the flight nor its start stutters. */
-  const readyRival = (own: AircraftSpec): Promise<void> => {
-    const next = jetBy(OPPONENTS.find((id) => id !== own.id)!);
-    if (rival?.spec === next) {
-      rivalLoad = null;
-      return Promise.resolve();
+  /** The enemies' jets, each loaded once and kept: together they take about 160 MB on the graphics card, and no fight waits for one. */
+  const hangar: Rival[] = [];
+  let filling: Promise<void> | null = null;
+  const loadRival = async (next: AircraftSpec): Promise<void> => {
+    const wheels = next.gear.wheels.map((w) => w.position);
+    let model: JetModel;
+    try {
+      model = await loadJetModel(next.model, wheels, next.hudGlass, () => undefined);
+      takeSeat(model.cockpit, false);
+      await sendSlowly(model.root);
+      await renderer.compileAsync(model.root, rig.camera, scene);
+      drawOnce(model.root);
+    } catch (error) {
+      console.warn(`Could not load the enemy's jet.`, error);
+      model = buildDelta(wheels);
     }
-    if (rivalLoad?.spec === next) return rivalLoad.done;
-    if (rival) disposeJet(rival.model);
-    rival = null;
-    const load = async (): Promise<void> => {
-      const wheels = next.gear.wheels.map((w) => w.position);
-      let model: JetModel;
-      try {
-        model = await loadJetModel(next.model, wheels, next.hudGlass, () => undefined);
-        takeSeat(model.cockpit, false);
-        await renderer.compileAsync(model.root, rig.camera, scene);
-        if (rivalLoad === mine) drawOnce(model.root);
-      } catch (error) {
-        console.warn(`Could not load the enemy's jet.`, error);
-        model = buildDelta(wheels);
-      }
-      // The player has chosen another jet meanwhile, which meets another enemy.
-      if (rivalLoad !== mine) {
-        disposeJet(model);
-        return;
-      }
-      rivalLoad = null;
-      rival = { spec: next, model };
-    };
-    const mine: { spec: AircraftSpec; done: Promise<void> } = { spec: next, done: Promise.resolve() };
-    rivalLoad = mine;
-    return mine.done = load();
+    hangar.push({ spec: next, model });
+  };
+  /**
+   * Have the enemies' jets ready, in any order, the player's own type too. This begins on the main screen, so that neither the way into the flight
+   * nor its start stutters. Done when the first one is there.
+   */
+  const readyRival = (): Promise<void> => filling ??= (() => {
+    const [first, ...others] = shuffled(AIRCRAFT);
+    const ready = loadRival(first!).then(() => { rival ??= hangar[0]!; });
+    void others.reduce((before, next) => before.then(() => loadRival(next)), ready);
+    return ready;
+  })();
+  /** Any jet that is ready but the one just met. The choice is made here, because the simulation itself holds no chance. */
+  const anotherRival = (): Rival | null => shuffled(hangar.filter((r) => r !== rival))[0] ?? rival;
+  /** When the fight has brought in a fresh enemy, show its jet and choose the one after it. */
+  const changeRival = (): void => {
+    if (!combat || !rival) return;
+    const { spec: type } = combat.enemy;
+    if (type !== rival.spec) {
+      rival.model.root.removeFromParent();
+      rival = hangar.find((r) => r.spec === type)!;
+      combat.next = null;
+    }
+    combat.next ??= shuffled(hangar.filter((r) => r !== rival))[0]?.spec ?? null;
   };
   /** Bring in the enemy, unless this is a free flight. The player never waits for it. */
   const meetRival = async (): Promise<void> => {
     if (settings.mode === 'free') return;
     const own = simulation;
-    await readyRival(spec);
+    await readyRival();
     // The player has gone back to the main screen meanwhile, flies another jet or has changed the mode, or this was asked for twice.
-    if (simulation !== own || !flown || !rival || rival.spec === spec || combat || modeNow() === 'free') return;
+    if (simulation !== own || !flown || !rival || combat || modeNow() === 'free') return;
     combat = new Combat(simulation, rival.spec, settings.enemy, MISSILE);
   };
   const modeNow = (): Mode => settings.mode;
@@ -339,7 +365,7 @@ function startGame(): void {
       if (tracking === 'enemy') tracking = null;
     } else if (flown) {
       if (!combat) void meetRival();
-    } else if (shown) void readyRival(shown.spec);
+    } else if (shown) void readyRival();
   };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet): void => {
@@ -541,7 +567,7 @@ function startGame(): void {
     const aim = !crashed && distance < GUN_REACH ? drawn(aimPoint(simulation.flight, enemy.flight).point) : null;
     return {
       ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim,
-      missiles: { left: missilesLeft, locked: lock.locked, square: seeker.shown ? seeker.at : null, key: keyName(settings.keys.missile[0]!), sinceRefused },
+      missiles: { left: missilesLeft, locked: lock.locked, square: seeker.shown ? seeker.at : null, key: keyName(settings.keys.missile[0]!).toUpperCase(), sinceRefused },
       down: crashed && crashReason === 'SHOT DOWN',
       enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health: foe.health },
     };
@@ -624,6 +650,7 @@ function startGame(): void {
     }
 
     const events = combat?.events.splice(0) ?? [];
+    changeRival();
     const foe = combat && rival && combat.enemy.flight;
     if (combat && rival && foe) {
       const { enemy } = combat;
@@ -664,7 +691,7 @@ function startGame(): void {
       sound.update({
         jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
         sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false,
-        missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.hold : 0,
+        missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),
       });
@@ -706,7 +733,7 @@ function startGame(): void {
 
     const { onGround, crashed: lost } = flight;
     seeker.update(position, orientation, foe && !foe.crashed ? rivalPosition : null, {
-      hold: combat?.lock.hold ?? 0, left: combat?.missilesLeft ?? 0, lockRange: MISSILE.lockRange, ready: !onGround && !lost,
+      hold: combat?.lock.progress ?? 0, left: combat?.missilesLeft ?? 0, lockRange: MISSILE.lockRange, ready: !onGround && !lost,
     }, dt);
     hud.draw({
       flight,
@@ -741,7 +768,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, input, settings, scene },
     });
   }
 }

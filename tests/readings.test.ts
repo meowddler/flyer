@@ -35,15 +35,15 @@ describe('what the instruments read', () => {
     expect(ahead!.range).toBeCloseTo(5);
     expect(ahead!.onRadar).toBe(true);
     expect(right!.bearing).toBeCloseTo(Math.PI / 2);
-    expect(right!.onRadar).toBe(false);
-    // Turn to face it.
-    expect(at(90, 0, 0, [enemy(3 * MILE, 1000, 0)]).tracks[0]).toMatchObject({ onRadar: true });
   });
 
-  it('the radar does not see behind, too far off, or far above the nose', () => {
-    expect(at(0, 0, 0, [enemy(0, 1000, 5 * MILE)]).tracks[0]!.onRadar).toBe(false);
+  it('the radar sees all the way round, also above and in any attitude, but not too far off', () => {
+    for (const [x, y, z] of [[0, 1000, -5], [3, 1000, 0], [0, 1000, 5], [-4, 1000, 4], [0, 9000, -1]] as const) {
+      expect(at(0, 0, 0, [enemy(x * MILE, y, z * MILE)]).tracks[0]!.onRadar).toBe(true);
+      expect(at(90, 40, 170, [enemy(x * MILE, y, z * MILE)]).tracks[0]!.onRadar).toBe(true);
+    }
+    expect(Math.abs(at(0, 0, 0, [enemy(0, 1000, 5 * MILE)]).tracks[0]!.bearing)).toBeCloseTo(Math.PI);
     expect(at(0, 0, 0, [enemy(0, 1000, -60 * MILE)]).tracks[0]!.onRadar).toBe(false);
-    expect(at(0, 0, 0, [enemy(0, 9000, -2000)]).tracks[0]!.onRadar).toBe(false);
   });
 
   it('turns the short way, and picks a scale that fits', () => {

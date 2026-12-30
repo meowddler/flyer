@@ -1,4 +1,4 @@
-import { type Reading, RADAR_REACH, scaleFor, SWEEP, type Track } from './readings';
+import { type Reading, RADAR_REACH, scaleFor, type Track } from './readings';
 
 /* The pages of the cockpit's screens and dials, drawn on 2D canvases. Everything is large: a screen is about 150 pixels wide in flight. */
 
@@ -121,39 +121,38 @@ function drawTrack(pen: Pen, track: Track, x: number, y: number, size: number, m
   pen.restore();
 }
 
+/** All the way round, seen from above with the nose up: what is behind the jet is below its mark. */
 const radar: Draw = (pen, w, h, { tracks, time, heading }) => {
   const seen = tracks.filter((t) => t.onRadar);
-  const scale = seen.length ? scaleFor(seen) : RADAR_REACH;
-  const [x, y] = [w / 2, h * 0.92];
-  // The far corners run off the sides, so that the rest can be larger.
-  const r = Math.min(h * 0.76, w * 0.8);
-  const [from, to] = [-Math.PI / 2 - SWEEP, -Math.PI / 2 + SWEEP];
+  const jets = seen.filter((t) => t.kind !== 'runway');
+  // Other jets set the scale. The runway, which may be near, waits on the rim when it does not fit.
+  const scale = seen.length ? scaleFor(jets.length ? jets : seen) : RADAR_REACH;
+  const [x, y, r] = [w / 2, h * 0.53, Math.min(w * 0.46, h * 0.41)];
   pen.fillStyle = '#06170d';
   pen.beginPath();
-  pen.moveTo(x, y);
-  pen.arc(x, y, r, from, to);
+  pen.arc(x, y, r, 0, TAU);
   pen.fill();
-  for (const share of [1 / 3, 2 / 3, 1]) ring(pen, DIM, h * 0.008, x, y, r * share, from, to);
-  for (const angle of [from, -Math.PI / 2, to]) line(pen, DIM, h * 0.008, x, y, x + r * Math.cos(angle), y + r * Math.sin(angle));
-  // The beam goes to and fro, and leaves a glow behind it.
-  const phase = (time / 1.6) % 2;
-  const sweep = phase < 1 ? phase : 2 - phase;
-  const back = phase < 1 ? -1 : 1;
+  for (const share of [1 / 3, 2 / 3, 1]) ring(pen, DIM, h * 0.008, x, y, r * share);
+  line(pen, DIM, h * 0.008, x, y - r, x, y + r);
+  line(pen, DIM, h * 0.008, x - r, y, x + r, y);
+  // The beam goes round, and leaves a glow behind it.
+  const beam = ((time / 2.4) % 1) * TAU;
   for (let i = 0; i < 6; i++) {
-    const angle = Math.max(from, Math.min(to, from + sweep * 2 * SWEEP + back * i * 0.045));
+    const angle = beam - i * 0.06;
     pen.globalAlpha = 1 - i * 0.16;
-    line(pen, GREEN, h * 0.012, x, y, x + r * Math.cos(angle), y + r * Math.sin(angle));
+    line(pen, GREEN, h * 0.012, x, y, x + r * Math.sin(angle), y - r * Math.cos(angle));
   }
   pen.globalAlpha = 1;
   for (const track of seen) {
-    const out = (track.range / scale) * r;
-    if (out < r) drawTrack(pen, track, x + out * Math.sin(track.bearing), y - out * Math.cos(track.bearing), h * 0.045, r / scale);
+    const out = Math.min(1, track.range / scale) * r;
+    drawTrack(pen, track, x + out * Math.sin(track.bearing), y - out * Math.cos(track.bearing), h * 0.045, r / scale);
   }
-  text(pen, 'RADAR', w * 0.03, h * 0.07, h * 0.1, GREEN, 'left');
-  text(pen, `${scale}NM`, w * 0.97, h * 0.07, h * 0.1, GREEN, 'right');
-  text(pen, heading3(heading), w * 0.03, h * 0.94, h * 0.09, WHITE, 'left');
-  const nearest = nearestOf(seen);
-  if (nearest) text(pen, nearest.range.toFixed(1), w * 0.97, h * 0.94, h * 0.09, COLORS[nearest.kind], 'right');
+  jetMark(pen, x, y, h * 0.045, AMBER);
+  text(pen, 'RADAR', w * 0.02, h * 0.06, h * 0.09, GREEN, 'left');
+  text(pen, `${scale}NM`, w * 0.98, h * 0.06, h * 0.09, GREEN, 'right');
+  text(pen, heading3(heading), w * 0.02, h * 0.95, h * 0.09, WHITE, 'left');
+  const nearest = nearestOf(jets.length ? jets : seen);
+  if (nearest) text(pen, nearest.range.toFixed(1), w * 0.98, h * 0.95, h * 0.09, COLORS[nearest.kind], 'right');
 };
 
 const nearestOf = (tracks: readonly Track[]): Track | undefined =>

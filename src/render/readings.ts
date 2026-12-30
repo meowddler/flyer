@@ -1,5 +1,5 @@
 import type { FlightState } from '../sim/flight';
-import { rotate, rotateInverse, vec3, type Vec3 } from '../sim/math';
+import { rotate, vec3, type Vec3 } from '../sim/math';
 
 /** Something a screen can show: the runway and other jets. */
 export interface Contact {
@@ -21,7 +21,7 @@ export interface Track {
   heading: number;
   /** Nautical miles. */
   length: number;
-  /** Within what the radar sweeps: ahead, and not far above or below the nose. */
+  /** Within the radar's reach. It sees all the way round, above and below too. */
   onRadar: boolean;
 }
 
@@ -54,9 +54,7 @@ export interface Reading {
 
 const DEG = 180 / Math.PI;
 const METRES_PER_MILE = 1852;
-/** Half the radar's sweep across and up, rad, and its reach in nautical miles. */
-export const SWEEP = Math.PI / 3;
-const SWEEP_UP = Math.PI / 4;
+/** The radar's reach, nautical miles. */
 export const RADAR_REACH = 40;
 
 export function readInstruments(
@@ -89,15 +87,13 @@ export function readInstruments(
     tracks: contacts.map((contact) => {
       const away = vec3(contact.position.x - position.x, contact.position.y - position.y, contact.position.z - position.z);
       const range = Math.hypot(away.x, away.z) / METRES_PER_MILE;
-      const seen = rotateInverse(vec3(), orientation, away);
       return {
         kind: contact.kind,
         bearing: turnBetween(heading, Math.atan2(away.x, -away.z)),
         range,
         heading: turnBetween(heading, contact.heading),
         length: (contact.length ?? 0) / METRES_PER_MILE,
-        onRadar: range < RADAR_REACH && Math.abs(Math.atan2(seen.x, -seen.z)) < SWEEP
-          && Math.abs(Math.atan2(seen.y, Math.hypot(seen.x, seen.z))) < SWEEP_UP,
+        onRadar: range < RADAR_REACH,
       };
     }),
   };

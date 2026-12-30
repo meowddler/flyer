@@ -29,7 +29,7 @@ Feel is believable but forgiving, not a strict simulator.
   not in the menu, by the user's choice.
 - The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`). Behind them the chosen jet stands on
   the runway or, for a start in the air, circles the airbase (`src/render/patrol.ts`): `src/render/title.ts` holds the drifting camera and its swing into
-  the flight, which starts exactly where the jet is by then. The enemy's jet loads behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded. The modes stand above Fly: Free flight (no enemy, no gun) and Practice
+  the flight, which starts exactly where the jet is by then. The enemies' jets load behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded. The modes stand above Fly: Free flight (no enemy, no gun) and Practice
   (Harmless, Easy, Medium, Hard; `practice` and `normal` in the code), and can be changed in a paused flight. Add Missions and Multiplayer there only when they work.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
@@ -51,7 +51,7 @@ Feel is believable but forgiving, not a strict simulator.
 - Instruments: `src/render/panels.ts` says where each jet's screens, moving levers (`quadrants`) and show switches (`boards`) are,
   `screens.ts` draws the pages,
   `readings.ts` turns the flight state into what they read. The radar and map show `contacts` from `src/main.ts`: the runway
-  and the enemy. Simple and readable, not a full simulator, by the user's choice.
+  and the enemy. Simple and readable, not a full simulator, by the user's choice. The radar sees all the way round in every jet, also by the user's choice.
 - Other models: placeholders until the user supplies licensed glTF files. Never commit secrets or unlicensed assets.
 - Heavy effects (volumetric clouds, motion blur, screen space reflections) only if the user asks.
 
@@ -96,13 +96,20 @@ Permanent, by the user's order, for every session and every time a browser is op
    straight shot would hit; the rocket itself never steers. Only the player has them so far.
    **Off the controls and the display since 2026-12-30**, by the user's choice: one press, one missile that follows. Only the simulation and its tests remain.
    **Homing missile: done, approved 2026-12-30:** `src/sim/missile.ts`, every number in `src/data/weapons/missile.json` (made up for
-   play), passed into `Combat`. Z sends one, six for every jet, only with a lock (otherwise NO LOCK shows). `drag` and `turnDrag` are tuned so that close shots hit and a
-   late hard break beats one that has slowed down (`tests/missile.test.ts`). Only the player has them; `ace.ts` does not know of them yet.
-   **Harder shot: done, approved 2026-12-30:** a lock takes 1 s within 12 degrees up to 1 km, rising to 4 s within 7 degrees at 5 km (`lockAt`), by the user's choice, and only from behind (`tailAngle`). `burn`, `drag` and `life` let it catch a jet 5 km ahead.
+   play), passed into `Combat`. One press sends one, six for every jet, only with a lock (otherwise NO LOCK shows). `drag` and `turnDrag` are tuned so that close shots hit and a
+   late hard break beats one that has slowed down (`tests/missile.test.ts`). Only the player has them.
+   **Harder shot: done, approved 2026-12-30:** a lock takes 1 s within 45 degrees of the nose up to 1 km, rising to 4 s within 20 degrees at 5 km (`lockAt`), by the user's choice, and holds to 60. It works from every side,
+   but the reach falls to 1 km head-on (`lockRangeFront`). A lock must be honest: `locked` only while the target is in sight, and not one that sweeps past (`lockSweep`). Judge it in real
+   dogfights (`tests/ace.test.ts`), never only from straight behind: the first version could not lock once in 36 minutes against Hard. Real seekers: R-73 40 to 75 degrees, ASRAAM about 90; vazgriz/FlightSim 45.
    Three missiles hang under each wing at the aircraft file's `pylons` and leave left and right in turn (`stationOf`); `src/render/missiles.ts` draws them, hung and flying, from the user's model.
    **Lock square and beeps, by the user's choice ("the beeps are perfect": keep their pitch and rhythm; they must be loud):** a small square (never a ring) roams about the nose while the enemy is in front, slides onto it and follows it with
    beeps that speed up (`beepGap`), then one long beep while locked. `src/hud/seeker.ts` moves the square, for show only.
+   **The enemy dodges, waiting for the user's approval:** the mood `evade` in `ace.ts`: it notices a missile after `notice` s, runs downhill for speed (`runs`, not Easy), and breaks hard
+   `breakAt` s before the hit. Within 2 km nobody gets away. Of 16 shots each at 3, 4 and 4.8 km, 14, 10 and 5 hit Medium, 8, 6 and 0 hit Hard. A slow enemy cannot turn, so it is an easy target.
+   Harmless never tries (`tests/ace.test.ts`).
    A new jet needs `pylons` clear of its own tanks and pods.
+   **Random enemies, waiting for the user's approval:** every new enemy comes in another jet, picked in `src/main.ts` out of all four, the player's own type too, and handed to
+   `Combat.next`, because the simulation holds no chance. All four are loaded once, from the main screen on, and kept (`hangar`, about 160 MB): loading one in a fight froze the picture.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
@@ -118,7 +125,8 @@ Keyboard plus mouse as a joystick (on/off key, sensitivity, invert Y, recentre k
 left button is held: each press starts from centre and release centres it. Any steering key (pitch, roll, rudder)
 centres the mouse stick at once and holds it there; throttle keys do not. The speed brake is open only while B is held;
 B also works the wheel brakes on the ground.
-Hold the right button to look around (the view returns on release), X looks behind, T tracks the enemy, then the runway, then nothing, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
+The missile is on the right mouse button, or C under the thumb, as in most jet games: the user found Z highly inconvenient. Fighting keys must be reachable without letting go of W, A, S, D or the
+mouse. Saved old defaults are moved on in `readBindings` (`moveOn`). Hold the middle button or Z to look around (the view returns on release), X looks behind, T tracks the enemy, then the runway, then nothing, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
 `src/input/bindings.ts`. G is the gear (flaps follow), H shows or hides the controls list. Gamepad later. Space
 fires the gun. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys).
 

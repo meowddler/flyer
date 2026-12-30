@@ -43,12 +43,12 @@ It leaves you alone on the ground and for the first seconds in the air. Shooting
 | R / F, or mouse wheel | Throttle up / down. Afterburner above 90% |
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
 | Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Every jet has the same gun: 1,500 rounds, 75 a second. About half a second of hits brings the enemy down |
-| Z | Launch one homing missile, six on each flight. They hang three under each wing and leave from the left and right in turn. A small square roams about your nose while the enemy is in front of you. To lock on, get behind the enemy, within 5 km, and keep it near your nose: the square slides onto it and beeps faster and faster, then MISSILE LOCK shows with one long beep. The closer you are, the easier: within 1 km it takes one second and the enemy may be 12 degrees off your nose, at 5 km it takes four seconds and 7 degrees. It smokes for seven seconds, then coasts and slows down: from close up it nearly always hits, but from beyond 3 km a hard turn in the last two seconds can shake it off |
+| Right mouse button, or C | Launch one homing missile, six on each flight. They hang three under each wing and leave from the left and right in turn. A small square roams about your nose while the enemy is in front of you. To lock on, get within 5 km from behind (3 km from the side, 1 km head-on) and keep it near your nose, which reaches wider than the display: the square slides onto it and beeps faster and faster, then MISSILE LOCK shows with one long beep. The closer you are, the easier: behind it within 1 km it takes one second and the enemy may be 45 degrees off your nose, at 5 km it takes four seconds and 20 degrees. Once locked it holds to 60 degrees. In a turning fight, slow to 330 to 390 knots: that is where every jet turns best. It smokes for seven seconds, then coasts and slows down: from close up it nearly always hits, but from beyond 3 km a hard turn in the last two seconds can shake it off. Easy enemies only turn at the last moment; Medium and Hard ones also run and dive, the better ones sooner and harder |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
-| C | Recentre the mouse stick |
+| Y | Recentre the mouse stick |
 | M | Mouse steering on / off |
-| Hold right mouse button | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
+| Hold middle mouse button, or Z | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
 | X (hold) | Look behind |
 | T | Track the enemy, then the runway, then nothing: keeps it in view, with an arrow when it is out of sight |
 | V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with working screens and dials, and a stick that follows your controls |

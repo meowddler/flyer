@@ -22,7 +22,7 @@ const aim = (player: Simulation, combat: Combat): void => {
 };
 
 describe('the practice jet', () => {
-  for (const id of ['tejas', 'su-30mki']) {
+  for (const { id } of AIRCRAFT) {
     it(`flies its routine safely for five minutes in the ${id}`, () => {
       const { player, combat } = meet(id);
       const { enemy } = combat;
@@ -147,6 +147,32 @@ describe('after a fight', () => {
     expect(combat.foe.health).toBe(100);
     expect(player.flight.position.z - position.z).toBeGreaterThan(2000);
     expect(position.y).toBeGreaterThanOrEqual(900);
+  });
+
+  it('the next enemy comes in the jet that was chosen, and stays in it until another is', () => {
+    const { player, combat } = meet('tejas');
+    const down = (): void => {
+      const { spawnCount } = combat.enemy;
+      combat.enemy.flight.crashed = true;
+      const was = combat.enemy;
+      for (let i = 0; i < 4 / STEP && combat.enemy === was && was.spawnCount === spawnCount; i++) {
+        player.step(air);
+        combat.step(false);
+      }
+    };
+    combat.next = by('su-30mki');
+    expect(combat.enemy.spec.id).toBe('tejas');
+    down();
+    expect(combat.enemy.spec.id).toBe('su-30mki');
+    expect([combat.foe.health, combat.enemy.flight.crashed, combat.next]).toEqual([100, false, null]);
+    down();
+    expect(combat.enemy.spec.id).toBe('su-30mki');
+    // The player's own type, and also after the player starts again.
+    combat.next = by('fa-18e');
+    player.respawn();
+    combat.step(false);
+    expect(combat.enemy.spec.id).toBe('fa-18e');
+    expect(Math.hypot(combat.enemy.flight.position.x - player.flight.position.x, combat.enemy.flight.position.z - player.flight.position.z)).toBeGreaterThan(1000);
   });
 
   it('running into the other jet ends both', () => {

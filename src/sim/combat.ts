@@ -64,7 +64,7 @@ export interface CombatEvent {
 
 /** One side of the fight. */
 export interface Fighter {
-  readonly sim: Simulation;
+  sim: Simulation;
   health: number;
   ammo: number;
   damage: number;
@@ -101,6 +101,8 @@ export class Combat {
   readonly foe: Fighter;
   kills = 0;
   losses = 0;
+  /** The jet the next enemy comes in. Chosen from outside, so that a fight can be repeated. Null for the same one again. */
+  next: AircraftSpec | null = null;
   private drone!: Drone;
   private ace: Ace | null = null;
   /** Seconds the player has been up and away. */
@@ -148,16 +150,20 @@ export class Combat {
 
   /** Advance one fixed step, after the player's own. */
   step(firing: boolean, launching = false, homing = false): void {
-    const { me, foe, enemy } = this;
+    const { me, foe } = this;
     const player = me.sim;
     if (player.spawnCount !== me.spawns) this.restart();
+    let { enemy } = this;
     const lost = apart(enemy.flight, player.flight) > LOST;
     if (enemy.flight.crashed || lost) enemy.spawn = this.spawnAhead(player);
     if (lost && !enemy.flight.crashed) enemy.respawn();
     const { flight } = player;
     this.aloft = flight.onGround || flight.crashed ? 0 : this.aloft > 0 || flight.position.y > PEACE_HEIGHT ? this.aloft + STEP : 0;
     enemy.step(this.fly());
-    if (enemy.spawnCount !== foe.spawns) this.renew();
+    if (enemy.spawnCount !== foe.spawns) {
+      this.renew();
+      enemy = this.enemy;
+    }
 
     for (const side of [me, foe]) {
       // What is left of a step counts towards the next round, so that the rate is right although it does not fit the steps.
@@ -184,8 +190,16 @@ export class Combat {
   /** What the enemy's pilot does. Until the player is ready, or when it is down, the pilot only flies its routine. */
   private fly(): FlightInputs {
     const { enemy } = this;
-    if (this.ace && this.aloft > PEACE_TIME) return this.ace.next(enemy.flight, this.me.sim.flight, STEP);
+    const missile = this.incoming();
+    if (this.ace && (this.aloft > PEACE_TIME || missile)) return this.ace.next(enemy.flight, this.me.sim.flight, STEP, missile);
     return this.drone.next(enemy.flight, STEP);
+  }
+
+  /** The nearest missile after the enemy, or null. */
+  private incoming(): Missile | null {
+    const { position } = this.enemy.flight;
+    const gap = (m: Missile): number => length(addScaled(copyVec(vec3(), m.position), position, -1));
+    return this.missiles.reduce<Missile | null>((near, m) => (m.live && m.homing && (!near || gap(m) < gap(near)) ? m : near), null);
   }
 
   private restart(): void {
@@ -205,7 +219,9 @@ export class Combat {
 
   /** A fresh enemy. */
   private renew(): void {
-    const { foe, level } = this;
+    const { foe, level, next } = this;
+    if (next && next !== foe.sim.spec) foe.sim = new Simulation(next, foe.sim.spawn, foe.sim.field);
+    this.next = null;
     refill(foe);
     // What was after the last one does not turn to the new one.
     this.lock.hold = 0;

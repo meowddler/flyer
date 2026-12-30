@@ -39,7 +39,7 @@ describe('homing', () => {
 
   it('gives up on a target far off its nose, and flies straight', () => {
     const missile = shot(vec3(0, 0, -500));
-    const target = { position: vec3(1000, 2000, -900), velocity: vec3() };
+    const target = { position: vec3(1000, 2000, -200), velocity: vec3() };
     for (let i = 0; i < 3 / STEP; i++) stepMissile(missile, target, MISSILE, STEP);
     expect(missile.homing).toBe(false);
     expect(missile.position.x).toBe(0);
@@ -94,25 +94,58 @@ describe('the lock', () => {
     expect(times[3]).toBeGreaterThan(times[2]! + 0.5);
     expect(times[4]).toBeGreaterThan(3.5);
     expect(takes(5400, 0)).toBe(Infinity);
-    expect(takes(800, 11)).toBeLessThan(1.1);
-    expect(takes(4500, 11)).toBe(Infinity);
-    expect(takes(4500, 6)).toBeLessThan(5);
+    // A wide look close up, as with real missiles, and a narrow one far away.
+    expect(takes(800, 43)).toBeLessThan(1.1);
+    expect(takes(800, 48)).toBe(Infinity);
+    expect(takes(4500, 26)).toBe(Infinity);
+    expect(takes(4500, 18)).toBeLessThan(5);
   });
 
-  it('drops at once when the jet leaves that area', () => {
-    const { player, combat } = meet(2500);
-    fly(player, combat, 2.5);
+  it('holds on farther off the nose than it takes hold, and remembers for a moment', () => {
+    const { player, combat } = meet(1500);
+    fly(player, combat, 2);
     expect(combat.lock.locked).toBe(true);
-    fly(player, combat, STEP, 13);
+    fly(player, combat, 1, 55);
+    expect(combat.lock.locked).toBe(true);
+    // Out of sight it cannot be fired, but what it had is kept for a moment.
+    fly(player, combat, 0.3, 90);
+    expect(combat.lock.locked).toBe(false);
+    expect(combat.lock.progress).toBeLessThan(1);
+    fly(player, combat, 2 * STEP);
+    expect(combat.lock.locked).toBe(true);
+    fly(player, combat, MISSILE.lockMemory + 0.1, 90);
     expect(combat.lock.hold).toBe(0);
   });
 
-  it('works only from behind the jet', () => {
-    for (const [heading, takes] of [[0, true], [45, true], [90, false], [180, false], [-50, true], [-80, false]] as const) {
-      const { player, combat } = meet(2000, heading);
+  it('works from every side, but from the front only close up', () => {
+    const starts = (ahead: number, heading: number): boolean => {
+      const { player, combat } = meet(ahead, heading);
       combat.lock.hold = 0;
-      fly(player, combat, 0.3);
-      expect(combat.lock.hold > 0, `${heading}`).toBe(takes);
+      fly(player, combat, 0.1);
+      return combat.lock.hold > 0;
+    };
+    for (const heading of [0, 60, -60, 90, -90]) expect(starts(2000, heading), `${heading}`).toBe(true);
+    expect(starts(2000, 180)).toBe(false);
+    expect(starts(900, 180)).toBe(true);
+    expect(starts(4000, 0)).toBe(true);
+    expect(starts(4000, 90)).toBe(false);
+  });
+
+  it('cannot follow a jet that whips past', () => {
+    const { player, combat } = meet(250, 90);
+    combat.lock.hold = 0;
+    fly(player, combat, 0.1);
+    expect(combat.lock.hold).toBe(0);
+  });
+
+  it('is true to its word: close up, a missile sent at 40 degrees off the nose hits a jet that turns hard', () => {
+    for (const ahead of [400, 700, 1200]) {
+      const { player, combat } = meet(ahead);
+      fly(player, combat, 1.6, 40);
+      expect(combat.lock.locked, `${ahead}`).toBe(true);
+      fly(player, combat, STEP, 40, true);
+      for (let i = 0; i < 10 / STEP && combat.missiles.some((m) => m.live); i++) fly(player, combat, STEP, 40);
+      expect(combat.kills, `${ahead}`).toBe(1);
     }
   });
 
@@ -136,7 +169,7 @@ describe('the lock', () => {
 /** Send one from `ahead` metres, and let the enemy break hard this many seconds before it arrives (0: never). */
 const duel = (ahead: number, heading: number, late: number) => {
   // The sight is tested on its own. Here it takes any shot, to see how the missile flies.
-  const { player, combat } = meet(ahead, heading, 1500, { ...MISSILE, lockRange: 9000, tailAngle: 180 });
+  const { player, combat } = meet(ahead, heading, 1500, { ...MISSILE, lockRange: 9000, lockRangeFront: 9000, lockSweep: 9999 });
   const inner = combat as unknown as { drone: { next: (f: FlightState, dt: number) => FlightInputs } };
   const routine = inner.drone;
   const missile = combat.missiles[0]!;
@@ -276,9 +309,25 @@ describe('the missiles under the wings', () => {
 });
 
 describe('the missile key', () => {
-  it('is Z, or whatever key the player had given to the rockets it replaces', () => {
-    expect(defaultBindings().missile).toEqual(['KeyZ']);
-    expect(readBindings({ ...defaultBindings(), rocket: ['KeyJ'], missile: ['Digit1'] }).missile).toEqual(['KeyJ']);
-    expect(readBindings({ ...defaultBindings(), rocket: ['KeyZ'], missile: ['Digit1'], up: ['KeyI', 'ArrowDown'] }).up).toEqual(['KeyI', 'ArrowDown']);
+  /** As saved before the missile moved to the right mouse button. */
+  const before = { ...defaultBindings(), missile: ['KeyZ'], look: ['Mouse2'], recentre: ['KeyC'] };
+
+  it('is the right mouse button, or C, also for players who had saved the old keys', () => {
+    expect(defaultBindings().missile).toEqual(['Mouse2', 'KeyC']);
+    expect(readBindings(before)).toEqual(defaultBindings());
+    const { missile: _, ...older } = before;
+    expect(readBindings(older)).toEqual(defaultBindings());
+  });
+
+  it('leaves alone what a player chose', () => {
+    const mine = readBindings({ ...before, missile: ['KeyJ'], gear: ['KeyZ'], up: ['KeyI', 'ArrowDown'] });
+    expect(mine.missile).toEqual(['KeyJ', 'Mouse2']);
+    expect([mine.gear, mine.up]).toEqual([['KeyZ'], ['KeyI', 'ArrowDown']]);
+    expect(mine.look[0]).toBe('Mouse1');
+    const codes = Object.values(mine).flat();
+    expect(new Set(codes).size).toBe(codes.length);
+    // The rockets' key, from longer ago.
+    expect(readBindings({ ...before, rocket: ['KeyJ'], missile: ['Digit1'] }).missile[0]).toBe('KeyJ');
+    expect(readBindings(mine)).toEqual(mine);
   });
 });

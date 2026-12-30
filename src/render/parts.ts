@@ -1,5 +1,5 @@
 import {
-  Box3, type BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InterleavedBufferAttribute, type Material, Mesh,
+  Box3, BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InterleavedBufferAttribute, type Material, Mesh,
   MeshStandardMaterial, Uint32BufferAttribute, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -69,16 +69,18 @@ export function split(source: BufferGeometry, pick: (bounds: Box3, triangle: num
   const bounds = new Box3();
   const point = new Vector3();
   for (let i = 0; i < index.count; i += 3) {
-    const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
     bounds.makeEmpty();
-    for (const corner of corners) bounds.expandByPoint(point.fromBufferAttribute(position, corner));
-    (pick(bounds, i / 3) ? picked : rest).push(...corners);
+    for (let c = 0; c < 3; c++) bounds.expandByPoint(point.fromBufferAttribute(position, index.getX(i + c)));
+    (pick(bounds, i / 3) ? picked : rest).push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
   }
   return [picked, rest].map((corners) => {
     const part = new BufferGeometry();
     for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
       const from = source.getAttribute(name);
-      part.setAttribute(name, new Float32BufferAttribute(corners.flatMap((c) => Array.from({ length: size }, (_, k) => from.getComponent(c, k))), size));
+      // Plain loops: a jet has hundreds of thousands of corners, and is loaded while another one flies.
+      const values = new Float32Array(corners.length * size);
+      for (let i = 0; i < corners.length; i++) for (let k = 0; k < size; k++) values[i * size + k] = from.getComponent(corners[i]!, k);
+      part.setAttribute(name, new BufferAttribute(values, size));
     }
     part.setIndex(new Uint32BufferAttribute(Uint32Array.from(corners, (_, i) => i), 1));
     return part;
@@ -107,7 +109,7 @@ export function looseParts(source: BufferGeometry): Box3[] {
   };
   const seen = new Map<string, number>();
   for (let i = 0; i < position.count; i++) {
-    const key = [0, 1, 2].map((c) => position.getComponent(i, c).toFixed(3)).join();
+    const key = `${Math.round(position.getX(i) * 1000)},${Math.round(position.getY(i) * 1000)},${Math.round(position.getZ(i) * 1000)}`;
     const twin = seen.get(key);
     if (twin === undefined) seen.set(key, i);
     else parent[find(i)] = find(twin);

@@ -60,8 +60,8 @@ describe('the controller', () => {
     expect(lost).not.toHaveBeenCalled();
   });
 
-  it('looks with the right button and steers with the left, never both', () => {
-    send(view, 'mousedown', { button: 2 });
+  it('looks with the middle button and steers with the left, never both', () => {
+    send(view, 'mousedown', { button: 1 });
     send(page, 'mousemove', { movementX: 100, movementY: 0 });
     expect(input.look.yaw).toBeGreaterThan(0.2);
     expect(input.read(0.01).roll).toBe(0);
@@ -72,13 +72,29 @@ describe('the controller', () => {
     key('KeyD');
     expect(input.read(0.5).roll).toBe(1);
     key('KeyD', 'keyup');
-    send(page, 'mouseup', { button: 2 });
+    send(page, 'mouseup', { button: 1 });
     for (let i = 0; i < 200; i++) input.read(0.01);
     expect(input.look.yaw).toBe(0);
     send(view, 'mousedown', { button: 0 });
     send(page, 'mousemove', { movementX: 100, movementY: 0 });
     expect(input.read(0.01).roll).toBeGreaterThan(0);
     expect(input.look.yaw).toBe(0);
+  });
+
+  it('launches with the right button, while the left one goes on steering and Space fires the gun', () => {
+    send(view, 'mousedown', { button: 0 });
+    send(page, 'mousemove', { movementX: 100, movementY: 0 });
+    key('Space');
+    const { roll } = input.read(0.01);
+    expect([input.homing, input.firing]).toEqual([false, true]);
+    send(view, 'mousedown', { button: 2 });
+    expect([input.homing, input.firing, input.look.held]).toEqual([true, true, false]);
+    expect(input.read(0.01).roll).toBe(roll);
+    send(page, 'mouseup', { button: 2 });
+    expect(input.homing).toBe(false);
+    expect(input.read(0.01).roll).toBe(roll);
+    key('KeyC');
+    expect(input.homing).toBe(true);
   });
 
   it('follows changed keys, and Esc always pauses', () => {
@@ -96,7 +112,7 @@ describe('the controller', () => {
   it('lets go of everything when paused', () => {
     key('KeyB');
     key('KeyX');
-    send(view, 'mousedown', { button: 2 });
+    send(view, 'mousedown', { button: 1 });
     input.setActive(false);
     expect([input.read(0.01).speedBrake, input.lookBehind, input.look.held]).toEqual([false, false, false]);
   });
