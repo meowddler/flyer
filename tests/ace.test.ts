@@ -24,7 +24,7 @@ const duel = (seat: FightingLevel | 'passive', level: Level, seconds: number, { 
       const drone = new Drone(height);
       const pilot = seat === 'passive' ? null : new Ace(seat, player.spec, aimPoint);
       ace = pilot;
-      fly = pilot ? (f) => pilot.next(f, combat.enemy.flight, STEP) : (f) => drone.next(f, STEP);
+      fly = pilot ? (f) => pilot.next(f, combat.enemy.flight, STEP, null, null, player.body.load) : (f) => drone.next(f, STEP);
     }
     player.step(fly(player.flight));
     combat.step(ace?.firing ?? false);

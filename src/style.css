@@ -11,12 +11,18 @@ body { margin: 0; overflow: hidden; }
 
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 
-#hud { pointer-events: none; }
+#hud, #sight { pointer-events: none; }
+
+#sight { position: fixed; inset: 0; display: grid; place-items: center; }
+
+#sight[hidden], #sight [hidden] { display: none; }
+
+#sight-note { margin: 0; font: 600 20px Bahnschrift, system-ui, sans-serif; letter-spacing: 0.12em; color: #8b979e; }
 
 body:is(.opening, :has(:is(#menu, #choose, #map):not([hidden]))) #controls { visibility: hidden; }
 
 /* A paused flight keeps its display, behind the menu. */
-body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]))) #hud { visibility: hidden; }
+body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]))) :is(#hud, #sight) { visibility: hidden; }
 
 #controls {
   position: fixed;

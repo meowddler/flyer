@@ -20,7 +20,9 @@ import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
+import { Sight } from './hud/sight';
 import { Seeker } from './hud/seeker';
+import { JetVapour } from './render/vapour';
 import { Missiles } from './render/missiles';
 import { Patrol } from './render/patrol';
 import { SWING_TIME, TitleView } from './render/title';
@@ -117,9 +119,11 @@ function startGame(): void {
   let rival: Rival | null = null;
   const rivalPosition = new Vector3();
   const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
+  const vapours = { me: new JetVapour(scene, environment.palette), foe: new JetVapour(scene, environment.palette) };
   const missiles = new Missiles(scene, MISSILE.count);
   void missiles.load();
   const seeker = new Seeker();
+  const sight = new Sight();
   let paused = true;
   let started = false;
   /** The camera's way from the main screen to the flight, 0 to 1, or null. */
@@ -689,6 +693,7 @@ function startGame(): void {
       // A new flight must not begin with the last one's throttle and gear.
       if (simulation.spawnCount !== lastSpawn) input.reset(simulation.spawn.throttle, simulation.flight.gear > 0);
       controls = input.read(dt);
+      simulation.body.on = settings.gEffects;
       for (let n = clock.advance(elapsed); n > 0; n--) {
         simulation.step(controls);
         combat?.step(input.firing, false, input.homing, input.flaring);
@@ -699,6 +704,7 @@ function startGame(): void {
         gearNote = { text: `GEAR RAISED: ABOVE ${gearKnots()} KNOTS`, at: simulation.flight.time };
       }
     }
+    for (const vapour of Object.values(vapours)) vapour.hide();
     const { innerWidth: width, innerHeight: height } = window;
     if (chooser.open) {
       apron.update(chooser.stage.getBoundingClientRect(), width, height);
@@ -792,6 +798,7 @@ function startGame(): void {
     rig.update({
       position, orientation, velocity: flight.velocity, airspeed: flight.airspeed, alpha: flight.alpha, gear: flight.gear, buffet: paused ? 0 : buffet,
     }, { yaw: look.yaw, pitch: look.pitch, zoom: look.zoom, behind: input.lookBehind, target }, dt);
+    if (combat && rival && foe) vapours.foe.update(rival.spec, foe, rivalPosition, rival.model.root.quaternion, scene, rig.camera.position, dt);
     environment.update(rig.camera.position);
     const land = surfaceAt(HOME_BASE, position.x, position.z);
     // How fast the path is turning to the right, smoothed over a moment.
@@ -809,6 +816,7 @@ function startGame(): void {
         sinceHit: combat?.foe.sinceHurt ?? Infinity, warning: combat?.warning ?? null,
         missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
+        awake: simulation.body.out === 0,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear, land, impact }),
       });
     }
@@ -821,9 +829,10 @@ function startGame(): void {
     missiles.fly(combat, (1 - t) * STEP);
     body.position.copy(position);
     body.quaternion.copy(orientation);
+    vapours.me.update(spec, flight, position, orientation, place, rig.camera.position, dt);
     if (flight.onGround) rolled += flight.airspeed * dt;
     jet.update({
-      ...controls, afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time,
+      ...(simulation.hands ?? controls), afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time,
       gear: flight.gear, flaps: flight.flaps, steer: steerAngle(spec, controls.yaw, flight.airspeed), rolled,
       compression: [flight.wheels[0]!.compression, flight.wheels[1]!.compression, flight.wheels[2]!.compression],
     });
@@ -851,6 +860,7 @@ function startGame(): void {
     seeker.update(position, orientation, foe && !foe.crashed ? rivalPosition : null, {
       hold: combat?.lock.progress ?? 0, left: combat?.missilesLeft ?? 0, lockRange: MISSILE.lockRange, ready: !onGround && !lost,
     }, dt);
+    sight.update(simulation.body);
     hud.draw({
       flight,
       orientation,
@@ -884,7 +894,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, environment, input, settings, scene },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, environment, input, settings, scene, vapours },
     });
   }
 }

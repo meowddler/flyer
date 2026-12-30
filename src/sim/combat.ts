@@ -186,6 +186,8 @@ export class Combat {
     if (lost && !enemy.flight.crashed) enemy.respawn();
     const { flight } = player;
     this.aloft = flight.onGround || flight.crashed ? 0 : this.aloft > 0 || flight.position.y > PEACE_HEIGHT ? this.aloft + STEP : 0;
+    // The same rules for both pilots.
+    enemy.body.on = player.body.on;
     enemy.step(this.fly());
     if (enemy.spawnCount !== foe.spawns) {
       this.renew();
@@ -198,20 +200,21 @@ export class Combat {
       side.sinceShot += STEP;
       side.sinceHurt += STEP;
     }
-    if (firing) this.fire(me);
-    if (this.ace?.firing && this.mood !== 'practice') this.fire(foe);
+    const [awake, theirs] = [player.body.out === 0, enemy.body.out === 0];
+    if (firing && awake) this.fire(me);
+    if (theirs && this.ace?.firing && this.mood !== 'practice') this.fire(foe);
     for (const round of this.rounds) if (round.live) this.move(round);
     this.sight.update(flight, enemy.flight, STEP);
     this.rocketWait = Math.max(0, this.rocketWait - STEP);
-    if (launching && this.salvo === 0 && this.rocketWait === 0) this.salvo = Math.min(ROCKET.salvo, this.rocketsLeft);
+    if (launching && awake && this.salvo === 0 && this.rocketWait === 0) this.salvo = Math.min(ROCKET.salvo, this.rocketsLeft);
     if (this.salvo > 0) this.launch();
     for (const rocket of this.rockets) if (rocket.live) this.moveRocket(rocket);
     if (this.missile) {
       const { ace } = this;
-      const hunting = ace !== null && this.mood !== 'practice' && !flight.crashed;
-      this.stepFlares(this.myFlares, me, this.theirs, flaring);
-      this.stepFlares(this.theirFlares, foe, this.mine, ace?.flaring ?? false);
-      this.stepMissiles(this.missile, this.mine, me, foe, homing, true);
+      const hunting = ace !== null && theirs && this.mood !== 'practice' && !flight.crashed;
+      this.stepFlares(this.myFlares, me, this.theirs, flaring && awake);
+      this.stepFlares(this.theirFlares, foe, this.mine, theirs && (ace?.flaring ?? false));
+      this.stepMissiles(this.missile, this.mine, me, foe, homing && awake, true);
       this.stepMissiles(this.missile, this.theirs, foe, me, hunting && ace.launching, hunting && ace.seeking);
     }
 
@@ -225,7 +228,7 @@ export class Combat {
   private fly(): FlightInputs {
     const { enemy } = this;
     const missile = this.incoming();
-    if (this.ace && (this.aloft > PEACE_TIME || missile)) return this.ace.next(enemy.flight, this.me.sim.flight, STEP, missile, this.theirs);
+    if (this.ace && (this.aloft > PEACE_TIME || missile)) return this.ace.next(enemy.flight, this.me.sim.flight, STEP, missile, this.theirs, enemy.body.load);
     return this.drone.next(enemy.flight, STEP);
   }
 

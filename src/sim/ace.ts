@@ -71,6 +71,10 @@ const STAND_OFF = 900;
 const RETHINK = 5;
 /** Faster than this a turn only gets wider, m/s. */
 const TURNING = 215;
+/** It eases its turn when this much of the way to a black-out, and pulls hard again when back at the second. Only a missile makes it go on, to the third. */
+const [TIRED, RESTED, LAST_BREATH] = [0.8, 0.4, 0.95];
+/** Stick it uses meanwhile: about 3 g. */
+const EASY_PULL = 0.3;
 const UP = vec3(0, 1, 0);
 
 /** Where to point the nose so that rounds meet the other jet. */
@@ -116,6 +120,8 @@ export class Ace {
   private fleeing: Threat | null = null;
   private toDrop = 0;
   private sinceDrop = Infinity;
+  /** Letting the blood come back. */
+  private easing = false;
   /** In its last turn away from a missile. */
   private breaking = false;
 
@@ -125,8 +131,9 @@ export class Ace {
     this.choose();
   }
 
-  next(f: FlightState, other: FlightState, dt: number, missile: Threat | null = null, rack: Rack | null = null): FlightInputs {
+  next(f: FlightState, other: FlightState, dt: number, missile: Threat | null = null, rack: Rack | null = null, load = 0): FlightInputs {
     const { skill } = this;
+    this.easing = load > (this.mood === 'evade' ? LAST_BREATH : TIRED) || (this.easing && load > RESTED && this.mood !== 'evade');
     if (--this.look <= 0) {
       this.land = landAhead(this.field, f.position, f.velocity);
       this.look = 8;
@@ -378,7 +385,7 @@ export class Ace {
     const ready = Math.max(0, Math.cos(tilt));
     // It turns only as hard as leaves it some speed, unless it is being chased.
     const spare = clamp((v - 90) / (this.mood === 'defend' ? 30 : 70), 0.35, 1);
-    const most = this.mood === 'pull up' ? 1 : this.mood === 'evade' ? skill.evade : skill.pull * spare;
+    const most = this.mood === 'pull up' ? 1 : this.easing ? EASY_PULL : this.mood === 'evade' ? skill.evade : skill.pull * spare;
     const pitch = clamp(((rate * ready) / best) * 0.8 + (rate * ready - f.rates.x) * 1.5, -0.25, most);
     // Turning by a hair needs no wild roll.
     const roll = clamp(tilt * 1.6 + f.rates.z * 0.18, -1, 1) * clamp(Math.hypot(lift.x, lift.y) / 0.03, 0.2, 1);

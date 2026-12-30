@@ -33,6 +33,7 @@ export class Menu {
   private readonly volume = element<HTMLInputElement>('volume');
   private readonly volumeValue = element('volume-value');
   private readonly invert = element<HTMLInputElement>('invert-y');
+  private readonly gEffects = element<HTMLInputElement>('g-effects');
   private readonly places = [...document.querySelectorAll<HTMLInputElement>('input[name="start-from"]')];
   private readonly times = [...document.querySelectorAll<HTMLInputElement>('input[name="day-time"]')];
   private readonly modes = [...document.querySelectorAll<HTMLInputElement>('input[name="mode"]')];
@@ -53,6 +54,7 @@ export class Menu {
       settings.mouseStick = this.mouse.checked;
       settings.mouseSensitivity = Number(this.sensitivity.value);
       settings.invertY = this.invert.checked;
+      settings.gEffects = this.gEffects.checked;
       if (Number(this.volume.value) !== settings.volume) settings.muted = false;
       settings.volume = Number(this.volume.value);
       settings.start = PLACES.find((p) => p === this.places.find((e) => e.checked)?.value) ?? settings.start;
@@ -62,7 +64,7 @@ export class Menu {
       this.refresh();
       on.change();
     };
-    for (const input of [this.mouse, this.sensitivity, this.volume, this.invert, ...this.places, ...this.times, ...this.modes, ...this.enemies]) input.addEventListener('input', changed);
+    for (const input of [this.mouse, this.sensitivity, this.volume, this.invert, this.gEffects, ...this.places, ...this.times, ...this.modes, ...this.enemies]) input.addEventListener('input', changed);
     // Up and down walk the page. Left and right still work the choices and the slider.
     this.root.addEventListener('keydown', (e) => {
       const items = this.items();
@@ -152,6 +154,7 @@ export class Menu {
     this.volume.value = String(this.settings.volume);
     this.volumeValue.textContent = this.settings.muted ? 'off' : `${Math.round(this.settings.volume * 100)}%`;
     this.invert.checked = this.settings.invertY;
+    this.gEffects.checked = this.settings.gEffects;
   }
 }
 

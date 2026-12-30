@@ -116,16 +116,16 @@ then multiplayer (7): 1v1, 2v2 and a co-op mode with two players in one two-seat
    **The enemy fires missiles: done, approved 2026-12-30:** `mine` and `theirs` in `combat.ts` are the same `Rack` under the same rules. `ace.ts` picks gun or missile at random every 5 to 10 s
    (`missiles`, `patience`, `reload` in `SKILLS`), never the gun twice running while a missile is ready, hangs back at 900 m to lock, one in the air at a time. The user met one that sat on
    their six and only shot: judge changes with an enemy behind a player who turns gently, not only in hard dogfights. One takes 60 health (`playerDamage`). `Combat.warning` feeds everything: `WarningTune` in
-   `mix.ts` plays the parts of the user's `missilelock.mp3` (from Zedge, in git since 2026-12-30 by the user's order, as is `flare.mp3`; plain beeps without it). By the user's choice the slow part is the recording
+   `mix.ts` plays the parts of the user's `missilelock.mp3` (from Zedge, in git since 2026-12-30 by the user's order, as is `flare.mp3`, pages in `CREDITS.md`; plain beeps without it). By the user's choice the slow part is the recording
    itself, looped and never cut up (quick beeps cut from it were turned down), only while an enemy is locking on; the fast part runs from the lock until the missile is gone, never sped up (tried and turned down); a red arrow in `gunSight` shows its side. No voice for it, the page `warning` is the lamp in each cockpit, clear of radar and map; with a missile in the air MISSILE also blinks on the glass and the `flight` screen; and from
    outside `ENEMY LOCK ON` and `INCOMING MISSILE` flash, because `MISSILE LOCK` is the player's own. "Pull up" and "stall" are heard over it.
    **Flares: done, approved 2026-12-30:** `src/sim/flares.ts`, numbers in `src/data/weapons/flare.json`: key X, six bursts of twelve for both sides. They leave one by one from `flarePort` in a tight line, pushed out of the belly, and only physics (the jet's speed, tilt and turning, air drag, gravity) shapes it:
    the user turned down a fan like a cargo plane's ("flower"). Never script a pattern. One roll of the seeded chance for each burst and missile (`foolChance`): best in a
    hard turn, less each time. A fooled missile (`fooled`, `decoy`) goes for the flare and does no harm. `flares`, `flareAt` and `bursts` in `SKILLS` say how well an enemy uses them; Harmless never does. The user finds the difficulty good (2026-12-30): no balancing step.
    Still to come: more than one enemy.
-4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
-   16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
-   at 5 g and 10 s at 9 g, straight between them on log-log axes, with tunnel vision on the way.
+4. G effects: **done, approved 2026-12-30.** `src/sim/body.ts` (`BODY`), stepped by `Simulation` for both pilots: grey, tunnel, black, then passing out; red when pushing. NASA TP-1538's line: black-out
+   after 300 s at 5 g and 10 s at 9 g, straight between them on log-log axes. By the user's choice shorter than life: 4 s unconscious and 3 s with weak hands (really about 12 and 16), a slow fade and never a sudden one
+   (at 9 g from 3.5 s to 14 s, out at 16 s), no strain key and no grunts (tried and turned down). The enemy eases its turn in time (`TIRED` in `ace.ts`). `src/hud/sight.ts` draws the veil over picture and display. One switch in Settings (`gEffects`) for all of it, both pilots.
 5. Missions: dogfight and airbase defence.
 6. Variety: at least 6 visibly different fictional jets that handle differently.
 7. Multiplayer: 1v1 and 2v2 over WebSockets, authoritative Node server, room codes, prediction, interpolation.
@@ -184,6 +184,8 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   `docs/flight-model.md`; `tests/physics.test.ts` holds the tolerances. Never copy GPL data (such as JSBSim's).
 - Keep the clean 1 g stall near 125 knots indicated. By the user's choice, a limiter like a real F-16's
   (`limits.gLimitCurve`) stops hard pulls short of the stall; the jet stalls only when slow.
+- Cloud on the wings, by the user's order from the real physics: `src/sim/vapour.ts` (suction, cooling, dew point; `HASTE`, `PEAK` and `CORE` are fitted by eye), drawn by `src/render/vapour.ts` on the
+  shape in `wing` of each aircraft's file, measured from its model (`D:\flyer-work\pw\wingmap.mjs`). First version pushed 2026-12-30; the user wants it far more extensive, like DCS, Microsoft Flight Simulator and the real thing.
 - `handling.turnDrag` (0.65) lets the jets off part of a turn's drag, because the user found they lost speed too fast. Top speeds stay as published:
   about Mach 1.1 low down, Mach 2 for the Su-30 at 40,000 ft.
 - `handling.turnBoost` (1.35) makes every jet turn quicker than real, because the user found a full circle too slow, and the F/A-18E has 9 G instead of its real 7.5, so that

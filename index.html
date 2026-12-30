@@ -9,6 +9,7 @@
   <body>
     <canvas id="view"></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
+    <div id="sight" hidden><p id="sight-note" hidden>YOU PASSED OUT</p></div>
     <aside id="controls" aria-label="Controls" hidden>
       <dl id="controls-list"></dl>
     </aside>
@@ -55,6 +56,7 @@
         <h2 id="settings-title">Settings</h2>
         <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding <span id="steer-key"></span></label>
         <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
+        <label><input id="g-effects" type="checkbox" /> G effects (blackout and red-out)</label>
         <label class="range">
           <span>Sensitivity <output id="sensitivity-value"></output></span>
           <input id="sensitivity" type="range" step="0.1" />

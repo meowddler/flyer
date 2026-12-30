@@ -40,6 +40,17 @@ It leaves you alone on the ground and for the first seconds in the air. Shooting
 Practice always starts in the air. In Free flight your jet decides where you start: every squadron has its own end of a runway, and **Shelter** parks you at home, so that you taxi out yourself. The runways are 36L/18R and 36R/18L, and you can roll into the open hangars.
 Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of the runway and pointing anywhere. A start in the air puts you somewhere in that circle too.
 
+## G forces
+
+Hard turns drain the blood from your head: colours fade slowly, then you see through a tunnel, then nothing. At 9 G it begins after 3 or 4 seconds and is dark after 14, at 7 G after 60, and below 5 G it never happens.
+Ease off and your sight comes back over a few seconds. Keep pulling in the dark and you pass out for 4 seconds, then fly with weak hands for 3 more. Pushing the nose down hard slowly turns everything red.
+The enemy feels G too. It can all be switched off in Settings.
+
+## Cloud on the wings
+
+In a hard turn low down, white cloud flashes over the wings and thin lines trail from their tips, as on real jets: lift is low pressure, the air expands and cools, and its water becomes visible.
+The heavy F/A-18 and Su-30 show it sooner than the lighter Rafale and Tejas. High up the air is too dry for it.
+
 ## Controls
 
 | Input | Action |
@@ -63,7 +74,7 @@ Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of th
 | Backspace | Start again |
 | H | Show / hide the controls list |
 | N | Sound on / off. The volume is in Settings |
-| P or Esc | Pause and settings (start place, time of day, mouse sensitivity, invert Y, keys) |
+| P or Esc | Pause and settings (start place, time of day, mouse sensitivity, invert Y, G effects, keys) |
 | F3 | Frame rate |
 
 These are the defaults. To change a key, open the menu and press **Controls**. Your keys are saved in the browser.

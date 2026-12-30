@@ -168,7 +168,7 @@ const scratchTurn = new Quaternion();
 const scratchMatrix = new Matrix4();
 
 export class Environment {
-  private readonly palette = createPalette();
+  readonly palette = createPalette();
   private readonly land: Land;
   private readonly sky = createSky(this.palette);
   private readonly markers: Markers;

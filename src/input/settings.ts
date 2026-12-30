@@ -7,6 +7,8 @@ export interface Settings {
   mouseSensitivity: number;
   /** Off: mouse back (towards you) pulls the nose up, like a real stick. */
   invertY: boolean;
+  /** Hard turns take the pilot's sight, and in the end consciousness. */
+  gEffects: boolean;
   /** 0 to 1. */
   volume: number;
   muted: boolean;
@@ -34,7 +36,7 @@ export type DayTime = (typeof DAY_TIMES)[number];
 
 export const SENSITIVITY_RANGE = { min: 0.2, max: 3 } as const;
 const KEY = 'flyer.settings';
-const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, volume: 0.7, muted: false, start: 'runway', time: 'evening', mode: 'practice', enemy: 'easy', jet: '', showControls: true };
+const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, gEffects: true, volume: 0.7, muted: false, start: 'runway', time: 'evening', mode: 'practice', enemy: 'easy', jet: '', showControls: true };
 
 /** Merge saved JSON over the defaults, ignoring anything malformed. */
 export function readSettings(json: string | null): Settings {
@@ -52,6 +54,7 @@ export function readSettings(json: string | null): Settings {
         ? Math.min(SENSITIVITY_RANGE.max, Math.max(SENSITIVITY_RANGE.min, s))
         : DEFAULTS.mouseSensitivity,
     invertY: typeof saved.invertY === 'boolean' ? saved.invertY : DEFAULTS.invertY,
+    gEffects: typeof saved.gEffects === 'boolean' ? saved.gEffects : DEFAULTS.gEffects,
     volume: typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1 ? saved.volume : DEFAULTS.volume,
     muted: saved.muted === true,
     jet: typeof saved.jet === 'string' ? saved.jet : DEFAULTS.jet,

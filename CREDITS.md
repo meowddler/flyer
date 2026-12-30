@@ -127,9 +127,9 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
   The `hull` ones are pitched down, dulled and cut short, each behind a sharp crack and a deep punch made in code.
 - `voice-*.mp3`: computer speech made for this game with Piper and its voice "kristin", trained on public domain LibriVox recordings:
   https://huggingface.co/rhasspy/piper-voices. Not a recording of any aircraft's warning system.
-
 - `missilelock.mp3` (the enemy's missile warning) and `flare.mp3`: added by the project's owner, from Zedge. **Not Creative Commons:** their makers and licences are not known,
-  so they are not free to reuse from here.
+  so they are not free to reuse from here. Pages: https://www.zedge.net/ringtones/74d2536b-b0f8-45be-ae35-84962dd5326a (missile lock) and
+  https://www.zedge.net/notification-sounds/2c1c5a79-40e7-4293-822d-c992e5bfc160 (flare).
 
 Every other sound is made in code (`src/audio/sound.ts`).
 

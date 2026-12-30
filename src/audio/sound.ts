@@ -21,6 +21,8 @@ export interface SoundFrame {
   struck: number;
   sinceHit: number;
   enemy: { jet: string; position: Vec3; power: number; afterburner: number; ammo: number } | null;
+  /** Whether the pilot is conscious. */
+  awake: boolean;
   ground: 'PULL UP' | 'GEAR UP' | null;
   /** What the enemy's missiles are doing. */
   warning: Warning;
@@ -39,6 +41,8 @@ const VOICE = { 'pull up': 'voice-pullup', gear: 'voice-gear', stall: 'voice-sta
 /** Rounds going through metal: the player's own jet, heard from inside, and the enemy's. Several of each, so that a burst never repeats itself. */
 const HULL = ['hull-1', 'hull-2', 'hull-3', 'hull-4'] as const;
 const STRIKE = ['hit-1', 'hit-2', 'hit-3', 'hit-4'] as const;
+/** What an unconscious pilot still hears. */
+const FAR_AWAY = 0.12;
 /** The recordings in `public/sounds`, all free to use: see `CREDITS.md`. */
 const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-end', 'voice-pullup', 'voice-stall', 'voice-gear', 'missilelock', 'flare', ...HULL, ...STRIKE] as const;
 type File = (typeof FILES)[number];
@@ -147,16 +151,17 @@ export class Sound {
     const { flight, ear, enemy } = frame;
     if (this.quiet) {
       this.quiet = false;
-      this.ease(this.alarms.gain, 1, 0.02);
       this.ease(this.airframe.gain, 1, 0.05);
-      this.ease(this.strikes.gain, 1, 0.02);
     }
     const mix = mixOf(flight, frame.shaking);
     const { live } = this;
+    const heard = frame.awake || flight.crashed ? 1 : FAR_AWAY;
+    this.ease(this.alarms.gain, heard, heard < 1 ? 0.3 : 0.05);
+    this.ease(this.strikes.gain, heard, heard < 1 ? 0.3 : 0.05);
     // Everything else gives way to the pilot's own gun, and to a jet that shakes violently.
-    this.ease(this.world.gain, (frame.seated ? 0.75 : 1) * (this.gun.burst ? 0.6 : 1) * (1 - 0.35 * mix.rattle), 0.05);
-    this.ease(this.airframe.gain, 1 - 0.3 * mix.rattle, 0.05);
-    this.ease(this.guns.gain, frame.seated ? 1.2 : 2.6, 0.05);
+    this.ease(this.world.gain, heard * (frame.seated ? 0.75 : 1) * (this.gun.burst ? 0.6 : 1) * (1 - 0.35 * mix.rattle), 0.05);
+    this.ease(this.airframe.gain, heard * (1 - 0.3 * mix.rattle), 0.05);
+    this.ease(this.guns.gain, heard * (frame.seated ? 1.2 : 2.6), 0.05);
     this.ease(this.gunCanopy.frequency, frame.seated ? 1300 : 16000, 0.05);
     this.ease(this.canopy.frequency, frame.seated ? 1100 : 16000, 0.05);
     this.engines = this.tune(this.engines, frame.jet);

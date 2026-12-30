@@ -116,6 +116,8 @@ export interface AircraftSpec {
   gunPort: Point;
   /** Where the flares leave, m. */
   flarePort: Point;
+  /** The top of the right wing from the body to the tip: [right, up, front edge, back edge], m. The left is the same. Cloud forms on it. */
+  wing: readonly (readonly [number, number, number, number])[];
   /** Where the middle of each homing missile hangs under the right wing, the first to leave first. The left wing is the same. */
   pylons: readonly Point[];
   /** Weapon ids. Unused: every jet has the same simple gun, see `combat.ts`. */
@@ -240,6 +242,9 @@ export function parseAircraft(raw: unknown): AircraftSpec {
   const hung = root['pylons'];
   const pylons = (Array.isArray(hung) ? hung : []).map((p, i) => point(p, `pylons.${i}`));
   if (pylons.length === 0 || pylons.some(([x]) => x <= 0)) problems.push('pylons must be points under the right wing');
+  const shape = root['wing'];
+  const wing = (Array.isArray(shape) && shape.every((w) => isNumbers(w) && w.length === 4) ? shape : []) as [number, number, number, number][];
+  if (wing.length < 2 || wing.some(([x, , front, back], i) => x <= (wing[i - 1]?.[0] ?? 0) || front >= back)) problems.push('wing must be a list of [right, up, front, back] from the body to the tip');
   const glass = root['hudGlass'];
   const corners = Array.isArray(glass) ? glass.map((p, i) => point(p, `hudGlass.${i}`)) : null;
   if (glass !== undefined && !(corners && corners.length >= 4 && corners.every((p) => p[2] < 0))) {
@@ -331,6 +336,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
     },
     gunPort: point(root['gunPort'], 'gunPort'),
     flarePort: point(root['flarePort'], 'flarePort'),
+    wing,
     pylons,
     weapons: weapons as string[],
   };
