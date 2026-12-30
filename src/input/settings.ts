@@ -25,7 +25,10 @@ export interface Settings {
 
 export const MODES = ['free', 'practice'] as const;
 export type Mode = (typeof MODES)[number];
-export type StartPlace = 'runway' | 'air';
+export const PLACES = ['runway', 'shelter', 'air'] as const;
+export type StartPlace = (typeof PLACES)[number];
+/** Where a flight begins. A fight always begins in the air. */
+export const placeOf = ({ mode, start }: Pick<Settings, 'mode' | 'start'>): StartPlace => (mode === 'free' ? start : 'air');
 export const DAY_TIMES = ['morning', 'afternoon', 'evening'] as const;
 export type DayTime = (typeof DAY_TIMES)[number];
 
@@ -52,7 +55,7 @@ export function readSettings(json: string | null): Settings {
     volume: typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1 ? saved.volume : DEFAULTS.volume,
     muted: saved.muted === true,
     jet: typeof saved.jet === 'string' ? saved.jet : DEFAULTS.jet,
-    start: saved.start === 'air' || saved.start === 'runway' ? saved.start : DEFAULTS.start,
+    start: PLACES.find((p) => p === saved.start) ?? DEFAULTS.start,
     time: DAY_TIMES.find((t) => t === saved.time) ?? DEFAULTS.time,
     mode: MODES.find((m) => m === saved.mode) ?? DEFAULTS.mode,
     enemy: LEVELS.find((l) => l === saved.enemy) ?? DEFAULTS.enemy,

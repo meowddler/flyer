@@ -1,98 +1,128 @@
-import {
-  BoxGeometry, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial,
-  MeshLambertMaterial, Points, PointsMaterial, type Vector3,
-} from 'three';
-import type { Airfield, Area } from '../sim/airfield';
+import { AdditiveBlending, BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Points, ShaderMaterial, type Vector3 } from 'three';
+import { type Airfield, isPaved, SHOULDER } from '../sim/airfield';
+import { build, merge, night, sign } from './buildings';
+import type { Palette } from './haze';
+import { AIM_DISTANCE } from './markings';
+import { JetShade, Tarmac } from './tarmac';
+import { growTrees, plantTrees } from './trees';
 
-/** How far past the threshold landings aim, m. */
-export const AIM_DISTANCE = 300;
 const PAPI_ANGLES = [2.5, 2.83, 3.17, 3.5];
-
-type Rect = [minX: number, maxX: number, minZ: number, maxZ: number, color: Color];
-
-const ASPHALT = new Color(0x34373a);
-const CONCRETE = new Color(0x62656a);
 const WHITE = new Color(0xe2e2da);
-const YELLOW = new Color(0xc9a227);
 const RED = new Color(1, 0.12, 0.08);
 
-/** Flat coloured rectangles, painted straight onto the ground in the order given. */
-function paint(rects: Rect[]): Mesh<BufferGeometry, MeshBasicMaterial> {
-  const position: number[] = [];
-  const color: number[] = [];
-  for (const [x0, x1, z0, z1, c] of rects) {
-    position.push(x0, 0, z1, x1, 0, z1, x1, 0, z0, x0, 0, z1, x1, 0, z0, x0, 0, z0);
-    for (let i = 0; i < 6; i++) color.push(c.r, c.g, c.b);
-  }
+interface Lamp { x: number; y: number; z: number; color: Color; /** Its size, m. */ size: number }
+
+/** Round lamps: as big as they are close by, and small sparks far away. */
+function lights(lamps: readonly Lamp[], by: { value: number }): Points<BufferGeometry, ShaderMaterial> {
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
-  geometry.setAttribute('color', new Float32BufferAttribute(color, 3));
-  // Drawn right after the ground and before anything standing on it, so it needs no depth and cannot flicker.
-  const mesh = new Mesh(geometry, new MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false }));
-  mesh.renderOrder = -0.5;
-  return mesh;
+  geometry.setAttribute('position', new Float32BufferAttribute(lamps.flatMap((p) => [p.x, p.y, p.z]), 3));
+  geometry.setAttribute('color', new Float32BufferAttribute(lamps.flatMap((p) => [p.color.r, p.color.g, p.color.b]), 3));
+  geometry.setAttribute('size', new Float32BufferAttribute(lamps.map((p) => p.size), 1));
+  const points = new Points(geometry, new ShaderMaterial({
+    transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { uBright: by },
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float size;
+      uniform float uBright;
+      varying vec3 vColor;
+      void main() {
+        vec4 view = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * view;
+        float wide = size * 1100.0 / max(-view.z, 1.0);
+        gl_PointSize = clamp(wide, 2.2, 26.0);
+        // Too small to be drawn, it gets fainter instead.
+        vColor = color * uBright * clamp(wide / 2.2, 0.22, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float a = 1.0 - smoothstep(0.35, 1.0, d);
+        gl_FragColor = vec4(mix(vColor, vec3(max(vColor.r, max(vColor.g, vColor.b))), 0.18 * (1.0 - smoothstep(0.0, 0.5, d))) * a, a);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  points.frustumCulled = false;
+  return points;
 }
 
-function runwayPaint({ minX, maxX, minZ, maxZ }: Area): Rect[] {
-  const rects: Rect[] = [[minX, maxX, minZ, maxZ, ASPHALT]];
-  const middle = (minX + maxX) / 2;
-  for (const side of [minX + 1, maxX - 2]) rects.push([side, side + 1, minZ, maxZ, WHITE]);
-  for (let z = minZ + 90; z < maxZ - 120; z += 60) rects.push([middle - 0.5, middle + 0.5, z, z + 36, WHITE]);
-  // The same markings at both ends, measured inwards.
-  for (const [end, inward] of [[maxZ, -1], [minZ, 1]] as const) {
-    const bar = (x: number, width: number, from: number, length: number): void => {
-      const [a, b] = [end + inward * from, end + inward * (from + length)];
-      rects.push([x - width / 2, x + width / 2, Math.min(a, b), Math.max(a, b), WHITE]);
+/** Three strands of barbed wire on leaning posts, along the walls. */
+function wire(field: Airfield): LineSegments {
+  const at: number[] = [];
+  for (const { x, z, width, depth, height, facing, kind } of field.buildings) {
+    if (kind !== 'wall' || depth < 0.8) continue;
+    const angle = (facing * Math.PI) / 180;
+    const spot = (along: number, up: number, out: number): void => {
+      at.push(x + Math.cos(angle) * along + Math.sin(angle) * out, height + up, z + Math.sin(angle) * along - Math.cos(angle) * out);
     };
-    for (let i = 0; i < 6; i++) for (const side of [-1, 1]) bar(middle + side * (3 + i * 3), 1.7, 6, 45);
-    for (const side of [-1, 1]) {
-      bar(middle + side * 9, 7, AIM_DISTANCE, 45);
-      for (const [from, stripes] of [[150, 3], [450, 2], [600, 1]] as const) {
-        for (let i = 0; i < stripes; i++) bar(middle + side * (7 + i * 3), 1.8, from, 22);
-      }
-    }
+    const half = width / 2;
+    for (const k of [0.33, 0.66, 1]) { spot(-half, k * 0.75, k * 0.45); spot(half, k * 0.75, k * 0.45); }
+    for (let a = -half; a <= half; a += 5) { spot(a, 0, 0); spot(a, 0.8, 0.48); }
   }
-  return rects;
-}
-
-function lights(points: { x: number; y: number; z: number; color: Color }[], size: number): Points {
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(points.flatMap((p) => [p.x, p.y, p.z]), 3));
-  geometry.setAttribute('color', new Float32BufferAttribute(points.flatMap((p) => [p.color.r, p.color.g, p.color.b]), 3));
-  return new Points(geometry, new PointsMaterial({ size, sizeAttenuation: false, vertexColors: true }));
+  geometry.setAttribute('position', new Float32BufferAttribute(at, 3));
+  return new LineSegments(geometry, new LineBasicMaterial({ color: 0x3a3c3c, transparent: true, opacity: 0.55 }));
 }
 
-/** Runway, taxiways, lights and buildings, built from the airfield file. */
+/** Runways, taxiways, lights, trees and buildings, built from the airfield file. */
 export class Airbase {
   readonly root = new Group();
-  private readonly pavement: Mesh<BufferGeometry, MeshBasicMaterial>;
-  private readonly papi: Points;
+  readonly jetShade = new JetShade();
+  private readonly tarmac: Tarmac;
+  private readonly papi: Points<BufferGeometry, ShaderMaterial>;
   private readonly papiLights: { x: number; z: number; inward: number; angle: number }[] = [];
+  /** Lamps on the ground are hard to see by day. */
+  private readonly lamps = { value: 1 };
 
-  constructor(field: Airfield) {
-    const { runway } = field;
-    const taxiLines = field.paved.slice(0, -1).map((a): Rect => {
-      const [x, z] = [(a.minX + a.maxX) / 2, (a.minZ + a.maxZ) / 2];
-      return a.maxX - a.minX < a.maxZ - a.minZ ? [x - 0.2, x + 0.2, a.minZ, a.maxZ, YELLOW] : [a.minX, a.maxX, z - 0.2, z + 0.2, YELLOW];
+  constructor(field: Airfield, palette: Palette) {
+    const trees = plantTrees(field);
+    this.tarmac = new Tarmac(field, palette, trees);
+    this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.jetShade.mesh, growTrees(trees), wire(field));
+
+    const lamps: Lamp[] = [];
+    const floods: Lamp[] = [];
+    const [warm, green, red, blue] = [new Color(1, 0.8, 0.5), new Color(0.12, 1, 0.35), new Color(1, 0.1, 0.06), new Color(0.12, 0.3, 1)];
+    for (const runway of field.runways) {
+      for (let z = runway.minZ; z <= runway.maxZ; z += 60.96) {
+        for (const x of [runway.minX - SHOULDER, runway.maxX + SHOULDER]) lamps.push({ x, y: 0.4, z, color: warm, size: 0.5 });
+      }
+      for (let i = 0; i <= 10; i++) {
+        const x = runway.minX + ((runway.maxX - runway.minX) * i) / 10;
+        // Green shows where it begins, red where it ends: here both, side by side.
+        lamps.push({ x, y: 0.4, z: runway.maxZ + 3, color: green, size: 0.5 }, { x, y: 0.4, z: runway.minZ - 3, color: green, size: 0.5 });
+      }
+      // The way in: bars of lights before each end.
+      for (const [end, out] of [[runway.maxZ, 1], [runway.minZ, -1]] as const) {
+        for (let d = 60; d <= 300; d += 60) for (let i = -2; i <= 2; i++) {
+          const x = (runway.minX + runway.maxX) / 2 + i * (d === 300 ? 5 : 1.4);
+          lamps.push({ x, y: 0.5, z: end + out * d, color: warm, size: 0.45 });
+        }
+      }
+    }
+    for (const { points, width } of field.taxiways) points.slice(1).forEach((b, i) => {
+      const a = points[i]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [u, v] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      for (let d = 10; d < length; d += 30) for (const side of [-1, 1]) {
+        const off = side * (width / 2 + 1);
+        const [x, z] = [a[0] + u * d - v * off, a[1] + v * d + u * off];
+        if (!isPaved(field, x, z)) lamps.push({ x, y: 0.35, z, color: blue, size: 0.35 });
+      }
     });
-    this.pavement = paint([
-      ...field.paved.map((a): Rect => [a.minX, a.maxX, a.minZ, a.maxZ, CONCRETE]), ...taxiLines, ...runwayPaint(runway),
-    ]);
-    this.root.add(this.pavement);
-
-    const edge: { x: number; y: number; z: number; color: Color }[] = [];
-    const [warm, green] = [new Color(1, 0.86, 0.6), new Color(0.15, 1, 0.35)];
-    for (let z = runway.minZ; z <= runway.maxZ; z += 60.96) {
-      for (const x of [runway.minX - 1.5, runway.maxX + 1.5]) edge.push({ x, y: 0.4, z, color: warm });
+    // Red ones on everything tall, so that nobody flies into it.
+    for (const b of field.buildings) {
+      if (b.kind === 'tower') lamps.push({ x: b.x, y: b.height + 6.2, z: b.z, color: red, size: 1 });
+      if (b.kind === 'hangar') lamps.push({ x: b.x, y: b.height + 0.4, z: b.z, color: red, size: 0.6 });
+      if (b.kind === 'radar') lamps.push({ x: b.x, y: b.height + 0.4, z: b.z, color: red, size: 0.6 });
+      if (b.kind === 'mast') {
+        const a = (b.facing * Math.PI) / 180;
+        floods.push({ x: b.x + Math.sin(a) * 0.6, y: b.height - 0.3, z: b.z - Math.cos(a) * 0.6, color: warm, size: 1.6 });
+      }
     }
-    for (let i = 0; i <= 8; i++) {
-      const x = runway.minX + ((runway.maxX - runway.minX) * i) / 8;
-      edge.push({ x, y: 0.4, z: runway.maxZ + 2, color: green }, { x, y: 0.4, z: runway.minZ - 2, color: green });
-    }
-    this.root.add(lights(edge, 3));
+    this.root.add(lights(lamps, this.lamps), lights(floods, night));
 
     // Four lights left of each landing direction, level with the aiming point.
-    for (const inward of [-1, 1]) {
+    for (const runway of field.runways) for (const inward of [-1, 1]) {
       const end = inward < 0 ? runway.maxZ : runway.minZ;
       PAPI_ANGLES.forEach((angle, i) => {
         const x = inward < 0 ? runway.minX - 14 - i * 7 : runway.maxX + 14 + i * 7;
@@ -100,36 +130,24 @@ export class Airbase {
         this.papiLights.push({ x, z: end + inward * AIM_DISTANCE, inward, angle });
       });
     }
-    this.papi = lights(this.papiLights.map(({ x, z }) => ({ x, y: 1, z, color: RED })), 9);
+    this.papi = lights(this.papiLights.map(({ x, z }) => ({ x, y: 1, z, color: RED, size: 2.6 })), { value: 1.4 });
     (this.papi.geometry.getAttribute('color') as Float32BufferAttribute).setUsage(DynamicDrawUsage);
     this.root.add(this.papi);
 
-    const wall = new MeshLambertMaterial({ color: 0x9aa3a6 });
-    const roof = new MeshLambertMaterial({ color: 0x5d6d74 });
-    const door = new MeshLambertMaterial({ color: 0x3b444a });
-    const block = (material: MeshLambertMaterial, w: number, h: number, d: number, x: number, y: number, z: number): void => {
-      const mesh = new Mesh(new BoxGeometry(w, h, d), material);
-      mesh.position.set(x, y, z);
-      this.root.add(mesh);
-    };
-    for (const { x, z, width, depth, height, kind } of field.buildings) {
-      if (kind === 'tower') {
-        block(wall, width * 0.6, height, depth * 0.6, x, height / 2, z);
-        const cab = new Mesh(new CylinderGeometry(width * 0.75, width * 0.55, 5, 8), door);
-        cab.position.set(x, height + 2.5, z);
-        this.root.add(cab);
-        block(roof, width * 1.3, 0.6, depth * 1.3, x, height + 5.3, z);
-      } else {
-        block(wall, width, height * 0.75, depth, x, height * 0.375, z);
-        block(roof, width * 0.8, height * 0.25, depth + 1.5, x, height * 0.875, z);
-        block(door, 0.4, height * 0.6, depth * 0.8, x - width / 2 - 0.2, height * 0.3, z);
-      }
+    this.root.add(...merge(field.buildings.map(build)));
+    for (const b of field.buildings) if (b.name) this.root.add(sign(b.name, b));
+    for (const { name, hangar } of field.squadrons) {
+      const home = field.buildings.find((b) => b.x === hangar.x && b.z === hangar.z);
+      if (home) this.root.add(sign(name.toUpperCase(), home));
     }
   }
 
-  /** Dim the painted ground to suit the sky's light. The lamps stay bright. */
-  tint(color: Color): void {
-    this.pavement.material.color.copy(color);
+  /** For a sun in this direction. `dark` is 0 by day and 1 in the evening. */
+  setLight(sun: Vector3, dark: number): void {
+    this.tarmac.shade(sun);
+    this.jetShade.setSun(sun);
+    night.value = dark;
+    this.lamps.value = 0.55 + 0.45 * dark;
   }
 
   /** Colour the approach lights for where they are seen from: red too low, white too high, two of each on the slope. */

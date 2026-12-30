@@ -129,7 +129,7 @@ describe('the gun', () => {
     for (let i = 0; i < 2 / STEP; i++) combat.step(false);
     expect(combat.foe.health).toBe(100);
     expect(combat.events).toHaveLength(0);
-    const { x, z } = HOME_BASE.buildings[0]!;
+    const { x, z } = HOME_BASE.buildings.find((b) => b.kind === 'hangar' && b.facing === 270 && b.z === -1370)!;
     copyVec(player.flight.position, vec3(x - 300, 8, z));
     combat.step(true);
     for (let i = 0; i < 1 / STEP; i++) combat.step(false);
@@ -152,7 +152,7 @@ describe('after a fight', () => {
   });
 
   it('enemies come in anywhere in the circle round the runway, pointing anywhere, never on top of the player', () => {
-    const middle = middleOf(HOME_BASE.runway);
+    const middle = middleOf(HOME_BASE.runways[0]);
     const sides = new Set<number>();
     const ways = new Set<number>();
     const start = (seed: number, x: number, z: number) => {

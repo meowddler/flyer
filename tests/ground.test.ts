@@ -57,7 +57,7 @@ describe('parked', () => {
 
   it('stands on the paved runway', () => {
     const { x, z } = HOME_BASE.starts.runway.position;
-    expect(inside(HOME_BASE.runway, x, z)).toBe(true);
+    expect(inside(HOME_BASE.runways[0], x, z)).toBe(true);
     expect(isPaved(HOME_BASE, 300, 300)).toBe(false);
   });
 });
@@ -308,7 +308,7 @@ describe('a whole flight', () => {
     expect(f.crashReason).toBe('');
     expect(phases).toEqual(['roll', 'climb', 'downwind', 'final', 'flare', 'stop']);
     expect(f.airspeed).toBeLessThan(0.05);
-    expect(inside(HOME_BASE.runway, f.position.x, f.position.z)).toBe(true);
+    expect(inside(HOME_BASE.runways[0], f.position.x, f.position.z)).toBe(true);
     expect(f.touchdown!.sinkRate).toBeLessThan(3);
     expect(f.touchdown!.airspeed * KNOTS).toBeGreaterThan(135);
     expect(f.touchdown!.airspeed * KNOTS).toBeLessThan(165);
@@ -317,22 +317,34 @@ describe('a whole flight', () => {
 });
 
 describe('the buildings', () => {
-  const level = (x: number, y: number, z: number): Simulation =>
-    new Simulation(spec, { position: vec3(x, y, z), heading: Math.PI / 2, airspeed: 200, throttle: 0.8 }, HOME_BASE);
+  const level = (x: number, y: number, z: number, heading = Math.PI / 2): Simulation =>
+    new Simulation(spec, { position: vec3(x, y, z), heading, airspeed: 200, throttle: 0.8 }, HOME_BASE);
 
   it('are solid, from the hangars to the top of the tower', () => {
-    for (const { x, z, height, kind } of HOME_BASE.buildings) {
-      const sim = run(level(x - 150, height * 0.6, z), 2, idle({ gear: false, throttle: 0.8 }));
-      expect(sim.flight.crashReason).toBe('HIT A BUILDING');
-      expect(Math.abs(sim.flight.position.x - x)).toBeLessThan(45);
-      expect(run(level(x - 150, height + 20, z), 1, idle({ gear: false, throttle: 0.8 })).flight.crashed, kind).toBe(false);
+    for (const { x, z, depth, height, facing, kind } of HOME_BASE.buildings) {
+      const front = (facing * Math.PI) / 180;
+      const out = depth / 2 + 16;
+      const from = (y: number): Simulation => level(x + Math.sin(front) * out, y, z - Math.cos(front) * out, front + Math.PI);
+      const { flight } = run(from(Math.max(2.5, height * 0.6)), 0.5, idle({ gear: false, throttle: 0.8 }));
+      expect(flight.crashReason, `${kind} ${x} ${z}`).toBe('HIT A BUILDING');
+      expect(Math.hypot(flight.position.x - x, flight.position.z - z), `${kind} ${x} ${z}`).toBeLessThan(depth / 2 + 18);
+      expect(run(from(height + 40), 0.4, idle({ gear: false, throttle: 0.8 })).flight.crashed, kind).toBe(false);
     }
   });
 
   it('leave the runway, the taxiways and the gaps between hangars free', () => {
-    for (const { minX, maxX, minZ, maxZ } of [HOME_BASE.runway, ...HOME_BASE.paved]) {
-      for (const x of [minX, maxX]) for (const z of [minZ, maxZ]) expect(inBuilding(HOME_BASE, x, 2, z)).toBe(false);
+    for (const { minX, maxX, minZ, maxZ } of HOME_BASE.runways) {
+      for (let x = minX - 30; x <= maxX + 30; x += 10) for (let z = minZ; z <= maxZ; z += 10) expect(inBuilding(HOME_BASE, x, 2, z)).toBe(false);
     }
-    expect(run(level(215, 8, -1325), 1.4, idle({ gear: false, throttle: 0.8 })).flight.crashReason).not.toBe('HIT A BUILDING');
+    // The widest jet needs 7.4 m each side of the yellow line. The way into a shelter ends at its door.
+    for (const { name, points } of HOME_BASE.taxiways) points.slice(1).forEach((b, i) => {
+      const a = points[i]!;
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let d = 0; d <= long - (name ? 0 : 10); d += 4) for (const side of [-9, 0, 9]) {
+        const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+        expect(inBuilding(HOME_BASE, a[0] + u * d - v * side, 2, a[1] + v * d + u * side), `${name} ${a} ${b}`).toBe(false);
+      }
+    });
+    expect(run(level(215, 8, -1325), 1, idle({ gear: false, throttle: 0.8 })).flight.crashReason).not.toBe('HIT A BUILDING');
   });
 });

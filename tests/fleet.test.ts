@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { HOME_BASE } from '../src/data/airfields';
-import { inside } from '../src/sim/airfield';
+import { inside, middleOf } from '../src/sim/airfield';
 import { GRAVITY, SEA_LEVEL_DENSITY } from '../src/sim/atmosphere';
 import { createFlightState, type FlightInputs, stepFlight } from '../src/sim/flight';
 import { rotate, sampleCurve, vec3 } from '../src/sim/math';
@@ -133,9 +133,11 @@ describe.each(AIRCRAFT.map((spec) => ({ id: spec.id, spec })))('$id', ({ id, spe
     expect(sim.flight.position.y).toBeGreaterThan(20);
   });
 
-  it('takes off, flies a circuit, lands and stops on the runway', () => {
-    const sim = new Simulation(spec, HOME_BASE.starts.runway, HOME_BASE);
-    const pilot = new CircuitPilot(sim, Math.max(1, (stallSpeed * 1.3) / 82));
+  it.each([0, 1])('takes off, flies a circuit, lands and stops on runway %i', (which) => {
+    const runway = HOME_BASE.runways[which]!;
+    const { runway: start } = HOME_BASE.starts;
+    const sim = new Simulation(spec, { ...start, position: { ...start.position, x: middleOf(runway).x, z: runway.maxZ - 60 } }, HOME_BASE);
+    const pilot = new CircuitPilot(sim, Math.max(1, (stallSpeed * 1.3) / 82), runway);
     for (let i = 0; i < 480 * STEP_RATE && !sim.flight.crashed; i++) {
       const input = pilot.next();
       sim.step(pilot.phase === 'stop' && sim.flight.airspeed < 0.1 ? idle() : input);
@@ -144,7 +146,7 @@ describe.each(AIRCRAFT.map((spec) => ({ id: spec.id, spec })))('$id', ({ id, spe
     expect(f.crashReason).toBe('');
     expect(pilot.phase).toBe('stop');
     expect(f.airspeed).toBeLessThan(0.05);
-    expect(inside(HOME_BASE.runway, f.position.x, f.position.z)).toBe(true);
+    expect(inside(runway, f.position.x, f.position.z)).toBe(true);
     expect(f.touchdown!.sinkRate).toBeLessThan(spec.gear.maxSinkRate * 0.65);
   });
 });

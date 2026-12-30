@@ -49,6 +49,7 @@ export class TitleView {
     const k = ease(swing);
     shade.visible = !aloft;
     shade.position.set(jet.x, 0.02, jet.z);
+    shade.rotation.y = -heading;
     shade.material.uniforms['uDark']!.value = 0.85 * (1 - k);
     const across = (REACH * height) / Math.max(stage.width, 1);
     const up = (REACH * 0.42 * height) / Math.max(stage.height, 1);

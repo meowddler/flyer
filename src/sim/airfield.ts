@@ -9,15 +9,70 @@ export interface Area {
   maxZ: number;
 }
 
+/** A corner of something on the ground, m: east, south. */
+export type Spot = readonly [x: number, z: number];
+
+/** A paved strip along a line that may bend. */
+export interface Taxiway {
+  name?: string;
+  points: readonly Spot[];
+  width: number;
+}
+
+/** Something solid: flying into it is a crash. */
+export interface Building {
+  x: number;
+  z: number;
+  /** Along the front. */
+  width: number;
+  /** From front to back. */
+  depth: number;
+  height: number;
+  /** Where the front looks, degrees clockwise from north. */
+  facing: number;
+  /** A block is any plain building with a flat roof; a watch is a small tower on the boundary; a mast carries floodlights;
+   * an arch is two pillars with a curved board over a gate. */
+  kind: 'hangar' | 'tower' | 'shelter' | 'wall' | 'block' | 'bungalow' | 'duplex' | 'arch' | 'watch' | 'mast' | 'tank' | 'radar' | 'truck';
+  /** A hangar with its doors open: a jet can taxi in. */
+  open?: boolean;
+  /** Written over the front. */
+  name?: string;
+}
+
+/** A squadron's own corner of the base, at one end of a runway. */
+export interface Squadron {
+  name: string;
+  /** The ids of the jets that live here. */
+  jets: readonly string[];
+  /** Which of the buildings is its hangar. */
+  hangar: { x: number; z: number };
+  runway: Spawn;
+  /** Before one of its shelters, nose out. */
+  shelter: Spawn;
+}
+
 /** An airbase on flat ground. The simulation, the scenery and later missions all read the same file. */
 export interface Airfield {
   name: string;
-  /** Runs north-south. */
-  runway: Area;
-  /** Taxiways and aprons. */
-  paved: readonly Area[];
-  /** Solid: flying into one is a crash. */
-  buildings: readonly { x: number; z: number; width: number; depth: number; height: number; kind: 'hangar' | 'tower' }[];
+  /** All run north-south. The first is the main one. */
+  runways: readonly [Area, ...Area[]];
+  /** Where one ends in the side of another, or of a runway, the corners are paved too. */
+  taxiways: readonly Taxiway[];
+  /** Parking and run-up areas: convex, of any shape. */
+  aprons: readonly (readonly Spot[])[];
+  /** For cars. */
+  roads: readonly Taxiway[];
+  /** Sports grounds. Only painted. */
+  greens: readonly (readonly Spot[])[];
+  /** Lawns with a path round them, trees and water. Both shapes are convex. */
+  parks: readonly { shape: readonly Spot[]; pond: readonly Spot[] }[];
+  /** The line of the outer wall, and of the residential side. */
+  boundary: readonly Spot[];
+  homes: readonly Spot[];
+  /** Where jets park. `facing` in degrees, the way the nose points. */
+  stands: readonly { x: number; z: number; facing: number; number: number }[];
+  squadrons: readonly Squadron[];
+  buildings: readonly Building[];
   starts: { runway: Spawn; air: Spawn };
 }
 
@@ -35,17 +90,199 @@ export const middleOf = ({ minX, maxX, minZ, maxZ }: Area): { x: number; z: numb
 
 export const inside = (a: Area, x: number, z: number): boolean => x >= a.minX && x <= a.maxX && z >= a.minZ && z <= a.maxZ;
 
+/** The paved edge outside a runway's white lines, m. */
+export const SHOULDER = 3;
+/** The opening of an open hangar: shares of its width and height. The back wall is this thick, m. */
+export const DOORWAY = { width: 0.84, height: 0.66, back: 2 } as const;
+
+/** What is painted at the south and the north end of a runway: the way it leads, in tens of degrees, and which of two side by side it is. */
+export function runwayNames(field: Airfield, index: number): { south: string; north: string } {
+  const xs = field.runways.map((r) => middleOf(r).x);
+  if (xs.length < 2) return { south: '36', north: '18' };
+  const west = xs[index] === Math.min(...xs);
+  return { south: west ? '36L' : '36R', north: west ? '18R' : '18L' };
+}
+
+/** Whether a point is in an area with any outline. */
+export function inOutline(outline: readonly Spot[], x: number, z: number): boolean {
+  let odd = false;
+  outline.forEach(([x1, z1], i) => {
+    const [x2, z2] = outline[(i + 1) % outline.length]!;
+    if (z1 > z !== z2 > z && x < ((x2 - x1) * (z - z1)) / (z2 - z1) + x1) odd = !odd;
+  });
+  return odd;
+}
+
+/** The four corners of a building's floor. */
+export function floorOf({ x, z, width, depth, facing }: Pick<Building, 'x' | 'z' | 'width' | 'depth' | 'facing'>): Spot[] {
+  const angle = (facing * Math.PI) / 180;
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  return ([[-1, 1], [1, 1], [1, -1], [-1, -1]] as const).map(([a, b]): Spot => {
+    const [u, v] = [(a * width) / 2, (b * depth) / 2];
+    return [x + u * c - v * s, z + u * s + v * c];
+  });
+}
+
+const corners = ({ minX, maxX, minZ, maxZ }: Area): Spot[] => [[minX, maxZ], [maxX, maxZ], [maxX, minZ], [minX, minZ]];
+
+/** How far the paved corner of a junction reaches along both sides, m, for each metre of the narrower strip's half width. */
+const CORNER = 1.7;
+
+/** The two paved corners where a strip from `end` (its other end is `from`) runs into the side of a strip from `a` to `b`. */
+function junction(end: Spot, from: Spot, half: number, a: Spot, b: Spot, otherHalf: number): Spot[][] {
+  const [length, reach] = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(from[0] - end[0], from[1] - end[1])];
+  const u: Spot = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+  const v: Spot = [(from[0] - end[0]) / reach, (from[1] - end[1]) / reach];
+  const along = (end[0] - a[0]) * u[0] + (end[1] - a[1]) * u[1];
+  const off = Math.abs((end[0] - a[0]) * u[1] - (end[1] - a[1]) * u[0]);
+  // The side of the other strip that this one comes from.
+  const side = -v[0] * u[1] + v[1] * u[0] > 0 ? 1 : -1;
+  const n: Spot = [-u[1] * side, u[0] * side];
+  const steep = v[0] * n[0] + v[1] * n[1];
+  if (off > 1 || along < 0 || along > length || steep < 0.2) return [];
+  const cut = CORNER * half;
+  return [-1, 1].flatMap((s) => {
+    const m: Spot = [-v[1] * s, v[0] * s];
+    const t = (otherHalf - half * (m[0] * n[0] + m[1] * n[1])) / steep;
+    const corner: Spot = [end[0] + v[0] * t + m[0] * half, end[1] + v[1] * t + m[1] * half];
+    const way = Math.sign(m[0] * u[0] + m[1] * u[1]);
+    const tip: Spot = [corner[0] + u[0] * way * cut, corner[1] + u[1] * way * cut];
+    const at = (tip[0] - a[0]) * u[0] + (tip[1] - a[1]) * u[1];
+    return at < 0 || at > length ? [] : [[corner, tip, [corner[0] + v[0] * cut, corner[1] + v[1] * cut] as Spot]];
+  });
+}
+
+/** Where a jet's flight from the ground begins: with its own squadron, or on the main runway if it has none. */
+export function startOf(field: Airfield, jet: string, place: 'runway' | 'shelter'): Spawn {
+  return field.squadrons.find((s) => s.jets.includes(jet))?.[place] ?? field.starts.runway;
+}
+
+/** The taxiways and aprons, as convex shapes that overlap. The scenery paints exactly these. */
+export const pavementOf = (field: Airfield): (readonly Spot[])[] => [
+  ...field.aprons, ...field.buildings.filter((b) => b.open).map((b) => floorOf({ ...b, depth: b.depth + 14 })), ...stripShapes(field.taxiways, field.runways),
+];
+export const roadsOf = (field: Airfield): Spot[][] => stripShapes(field.roads, []);
+
+function stripShapes(strips: readonly Taxiway[], runways: readonly Area[]): Spot[][] {
+  const shapes: Spot[][] = [];
+  const lines = [
+    ...runways.map((r) => ({ points: [[middleOf(r).x, r.minZ], [middleOf(r).x, r.maxZ]] as Spot[], half: (r.maxX - r.minX) / 2 })),
+    ...strips.map(({ points, width }) => ({ points, half: width / 2 })),
+  ];
+  strips.forEach(({ points, width }, index) => {
+    const half = width / 2;
+    points.slice(1).forEach((b, i) => {
+      const a = points[i]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const [x, z] = [((b[1] - a[1]) / length) * half, (-(b[0] - a[0]) / length) * half];
+      shapes.push([[a[0] + x, a[1] + z], [b[0] + x, b[1] + z], [b[0] - x, b[1] - z], [a[0] - x, a[1] - z]]);
+      // Round where it bends.
+      if (i > 0) shapes.push(Array.from({ length: 16 }, (_, k): Spot => [a[0] + half * Math.cos((k * Math.PI) / 8), a[1] + half * Math.sin((k * Math.PI) / 8)]));
+    });
+    for (const [end, from] of [[points[0]!, points[1]!], [points.at(-1)!, points.at(-2)!]] as const) {
+      lines.forEach((other, j) => {
+        if (j === runways.length + index) return;
+        other.points.slice(1).forEach((b, i) => shapes.push(...junction(end, from, half, other.points[i]!, b, other.half)));
+      });
+    }
+  });
+  return shapes;
+}
+
+/** Things by the squares of ground they touch, so that only those close by are looked at. */
+class Squares<T> {
+  private static readonly SIZE = 100;
+  private readonly lists = new Map<number, T[]>();
+
+  constructor(things: readonly T[], boxOf: (thing: T) => Area) {
+    for (const thing of things) {
+      const { minX, maxX, minZ, maxZ } = boxOf(thing);
+      for (let i = Math.floor(minX / Squares.SIZE); i <= Math.floor(maxX / Squares.SIZE); i++) {
+        for (let j = Math.floor(minZ / Squares.SIZE); j <= Math.floor(maxZ / Squares.SIZE); j++) {
+          const key = Squares.key(i, j);
+          const list = this.lists.get(key);
+          if (list) list.push(thing);
+          else this.lists.set(key, [thing]);
+        }
+      }
+    }
+  }
+
+  private static key(i: number, j: number): number {
+    return (i + 5000) * 10_000 + j + 5000;
+  }
+
+  at(x: number, z: number): readonly T[] {
+    return this.lists.get(Squares.key(Math.floor(x / Squares.SIZE), Math.floor(z / Squares.SIZE))) ?? [];
+  }
+}
+
+const boxOf = (shape: readonly Spot[]): Area => {
+  const [xs, zs] = [shape.map((p) => p[0]), shape.map((p) => p[1])];
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+};
+
+/** A shape with the box round it, which rules most of them out at once. */
+interface Paved extends Area { shape: readonly Spot[] }
+const pavedBy = new WeakMap<Airfield, Squares<Paved>>();
+const builtBy = new WeakMap<readonly Building[], Squares<Building>>();
+
+function pavedAt(field: Airfield, x: number, z: number): readonly Paved[] {
+  let squares = pavedBy.get(field);
+  if (!squares) {
+    const runways = field.runways.map((r) => corners({ ...r, minX: r.minX - SHOULDER, maxX: r.maxX + SHOULDER }));
+    squares = new Squares([...runways, ...pavementOf(field), ...roadsOf(field)].map((shape) => ({ shape, ...boxOf(shape) })), (p) => p);
+    pavedBy.set(field, squares);
+  }
+  return squares.at(x, z);
+}
+
+function buildingsAt(all: readonly Building[], x: number, z: number): readonly Building[] {
+  let squares = builtBy.get(all);
+  if (!squares) {
+    squares = new Squares(all, (b) => boxOf(floorOf(b)));
+    builtBy.set(all, squares);
+  }
+  return squares.at(x, z);
+}
+
+/** Whether a point is in a convex shape, whichever way round its corners go. */
+function within(shape: readonly Spot[], x: number, z: number): boolean {
+  let [left, right] = [false, false];
+  for (let i = 0; i < shape.length; i++) {
+    const [a, b] = [shape[i]!, shape[(i + 1) % shape.length]!];
+    const turn = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
+    if (turn > 1e-6) left = true;
+    else if (turn < -1e-6) right = true;
+  }
+  return !(left && right);
+}
+
 export const isPaved = (field: Airfield | null, x: number, z: number): boolean =>
-  field !== null && (inside(field.runway, x, z) || field.paved.some((a) => inside(a, x, z)));
+  field !== null && pavedAt(field, x, z).some((p) => inside(p, x, z) && within(p.shape, x, z));
 
 /** The control room on a tower stands out above its walls by this much, m. `airbase.ts` draws it so. */
 const TOWER_TOP = 5.6;
+/** From the top of an arch down to the underside of its board, m. */
+export const ARCH_BOARD = 3.4;
+/** Nothing on an airbase is taller, m. */
+const TALLEST = 60;
 
-/** Whether a point is inside a building. */
+/** Whether a point is inside a building. A shelter is an arch from side to side. */
 export const inBuilding = (field: Airfield | null, x: number, y: number, z: number): boolean =>
-  field !== null && field.buildings.some((b) => {
-    const [across, along] = b.kind === 'tower' && y < b.height ? [b.width * 0.3, b.depth * 0.3] : [b.width / 2, b.depth / 2];
-    return y < b.height + (b.kind === 'tower' ? TOWER_TOP : 0) && Math.abs(x - b.x) < across && Math.abs(z - b.z) < along;
+  field !== null && y < TALLEST && buildingsAt(field.buildings, x, z).some((b) => {
+    const [dx, dz] = [x - b.x, z - b.z];
+    if (Math.abs(dx) + Math.abs(dz) > b.width + b.depth) return false;
+    const angle = (b.facing * Math.PI) / 180;
+    const across = Math.abs(dx * Math.cos(angle) + dz * Math.sin(angle)) / b.width;
+    const along = Math.abs(dz * Math.cos(angle) - dx * Math.sin(angle)) / b.depth;
+    const reach = b.kind === 'tower' && y < b.height ? 0.3 : 0.5;
+    if (across >= reach || along >= reach) return false;
+    // Into the open doors, as far as the back wall.
+    if (b.open && across < DOORWAY.width / 2 && y < b.height * DOORWAY.height && dz * Math.cos(angle) - dx * Math.sin(angle) < b.depth / 2 - DOORWAY.back) return false;
+    if (b.kind === 'arch' && across < 0.44 && y < b.height - ARCH_BOARD) return false;
+    if (b.kind === 'shelter') return y < b.height * Math.sqrt(1 - 4 * across * across);
+    return y < b.height + (b.kind === 'tower' ? TOWER_TOP : 0);
   });
 
 /** Height of the ground under a wheel, m. Grass is bumpy. */

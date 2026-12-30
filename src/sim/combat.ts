@@ -273,7 +273,7 @@ export class Combat {
   /** Anywhere in the circle round the runway, pointing anywhere, and not too near or far from the player. */
   private somewhere(player: Simulation): Spawn {
     const { position: p } = player.flight;
-    const base = player.field ? middleOf(player.field.runway) : p;
+    const base = player.field ? middleOf(player.field.runways[0]) : p;
     // A player who has left the airbase behind takes the circle along.
     const middle = Math.hypot(p.x - base.x, p.z - base.z) < ARENA.radius + FARTHEST ? base : p;
     let best = placeInArena(middle, this.chance);

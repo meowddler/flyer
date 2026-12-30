@@ -1,5 +1,5 @@
 import { LEVELS } from '../sim/ace';
-import { DAY_TIMES, MODES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
+import { DAY_TIMES, MODES, PLACES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
 import { stepTo } from './pages';
 
 export interface MenuActions {
@@ -53,7 +53,7 @@ export class Menu {
       settings.invertY = this.invert.checked;
       if (Number(this.volume.value) !== settings.volume) settings.muted = false;
       settings.volume = Number(this.volume.value);
-      settings.start = this.places.find((p) => p.checked)?.value === 'air' ? 'air' : 'runway';
+      settings.start = PLACES.find((p) => p === this.places.find((e) => e.checked)?.value) ?? settings.start;
       settings.time = DAY_TIMES[this.times.findIndex((t) => t.checked)] ?? settings.time;
       settings.mode = MODES.find((m) => m === this.modes.find((e) => e.checked)?.value) ?? settings.mode;
       settings.enemy = LEVELS.find((l) => l === this.enemies.find((e) => e.checked)?.value) ?? settings.enemy;
@@ -139,6 +139,7 @@ export class Menu {
     for (const place of this.places) place.checked = place.value === this.settings.start;
     for (const time of this.times) time.checked = time.value === this.settings.time;
     for (const mode of this.modes) mode.checked = mode.value === this.settings.mode;
+    element('start-from').hidden = this.settings.mode !== 'free';
     element('enemy').hidden = this.settings.mode === 'free';
     element('no-enemy').hidden = this.settings.mode !== 'free';
     for (const enemy of this.enemies) enemy.checked = enemy.value === this.settings.enemy;

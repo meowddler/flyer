@@ -1,5 +1,6 @@
 import { GRAVITY } from '../src/sim/atmosphere';
 import type { FlightInputs } from '../src/sim/flight';
+import { type Area, middleOf } from '../src/sim/airfield';
 import { clamp, DEG, rotate, vec3 } from '../src/sim/math';
 import type { Simulation } from '../src/sim/simulation';
 
@@ -17,11 +18,13 @@ export class CircuitPilot {
   private power = 1;
 
   /** `pace` scales the speeds for jets that land faster or slower than the Kestrel. */
-  constructor(private readonly sim: Simulation, private readonly pace = 1) {}
+  constructor(private readonly sim: Simulation, private readonly pace = 1, private readonly runway: Area = { minX: 0, maxX: 0, minZ: -3048, maxZ: 0 }) {}
 
   next(): FlightInputs {
     const f = this.sim.flight;
-    const { x, y, z } = f.position;
+    const { y } = f.position;
+    // Measured from the south end of its runway.
+    const [x, z] = [f.position.x - middleOf(this.runway).x, f.position.z - this.runway.maxZ];
     const course = Math.atan2(f.velocity.x, -f.velocity.z);
     if (this.phase === 'roll' && f.onGround) return idle({ throttle: 1, pitch: f.airspeed > 68 * this.pace ? 0.6 : 0, yaw: this.steer(0) });
     if (this.phase === 'roll') this.phase = 'climb';

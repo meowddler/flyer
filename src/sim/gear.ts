@@ -90,8 +90,10 @@ export function wheelForces(
     rotate(arm, state.orientation, arm);
     const x = state.position.x + arm.x;
     const z = state.position.z + arm.z;
-    const paved = isPaved(field, x, z);
-    const depth = groundHeight(paved, x, z) - state.position.y - arm.y;
+    const height = state.position.y + arm.y;
+    // High up it makes no difference what is below.
+    const paved = height < 1 && isPaved(field, x, z);
+    const depth = groundHeight(paved, x, z) - height;
     if (depth <= 0 || state.gear < 1) {
       contact.compression = contact.along = contact.across = 0;
       return;

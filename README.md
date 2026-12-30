@@ -1,7 +1,7 @@
 # Flyer
 
 A browser-based 3D jet dogfighting game built with Three.js, TypeScript and Vite.
-It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: four jets, a runway, take-off and landing.
+It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: four jets, an airbase with two runways and four squadrons, take-off and landing.
 
 ## Run it
 
@@ -37,6 +37,7 @@ turning hard across its nose; against a missile from far off, turn as hard as yo
 Press X for flares: six bursts of twelve on each flight. They leave one after another in a tight line, and your flying shapes it: a ribbon to the outside of a hard turn, a corkscrew in a roll. A burst fools a missile within 2 km about one time in three when you fly straight, and three times in four in a hard turn, so turn first, then
 press. A missile that has seen through one burst is half as likely to fall for the next. The three that fight have six bursts too, and the better ones use them at a better moment.
 It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun, the missiles and the flares.
+Practice always starts in the air. In Free flight your jet decides where you start: every squadron has its own end of a runway, and **Shelter** parks you at home, so that you taxi out yourself. The runways are 36L/18R and 36R/18L, and you can roll into the open hangars.
 Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of the runway and pointing anywhere. A start in the air puts you somewhere in that circle too.
 
 ## Controls

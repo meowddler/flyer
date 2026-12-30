@@ -68,6 +68,8 @@ Permanent, by the user's order, for every session and every time a browser is op
 - If the window cannot be shown, stop and tell the user why instead of testing hidden.
 
 ## Layers
+Order chosen by the user on 2026-12-30: graphics first (8), beginning with the airbase, then terrain and sky (`docs/plan-graphics.md`); then G effects (4);
+then multiplayer (7): 1v1, 2v2 and a co-op mode with two players in one two-seat jet. Left for later: more than one enemy, missions, more jets.
 1. Flight: one jet, HUD, chase and cockpit cameras, flat terrain. **Done, approved 2026-12-29.** Speed brake (hold B), the
    F-16-class physics base and the G/angle-of-attack limiter were added afterwards: **approved 2026-12-29.**
 2. Airbase: runway, take-off, landing. Defence starts on the runway, attack in the air. **Done, approved 2026-12-29**, with
@@ -142,7 +144,23 @@ fires the gun. Never Ctrl (Ctrl+W closes the tab, and a page cannot stop it). Fi
 which the user accepts; Alt's own menu is held back in `controller.ts`.
 
 ## Notes
-- The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery. The runway runs north-south.
+- The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery: two parallel north-south runways about 1 km apart (fights are centred on the first), taxiways and
+  roads as bent lines with a width, aprons of any convex shape, and buildings that face any way (`facing`). `pavementOf` in `airfield.ts` turns the lines into shapes, paved corners
+  included; the wheels and the scenery use the same ones. By the user's choice it is uneven, never four equal squares, and takes after Indian bases: a crooked boundary wall 14 ft high with
+  watch towers. The residential side (homes, flats, offices, sports ground) is always beside the runways, never before their ends, by the user's order: in the east, right of both,
+  behind its own wall and gate, and about as big as the technical side: one main road (the only one 12 m wide or more, which `trees.ts` lines with trees) runs from the technical area to the
+  main gate. Coming in by the main gate, on the right (north): the officers' lines (`bungalow`: bigger homes side by side and back to back), a big officers' mess, one big park and the school;
+  on the left: `duplex` homes, two parks and a community centre. No home above two floors, by the user's order. Trees fill whatever is empty. Over the gates stand curved boards (`arch`), TECHNICAL AREA
+  on the inner one. The layout is made by `python tools/airbase-layout.py`, which writes `home.json`: change it there, not by hand. It is what the player protects, never a target that scores. Runway numbers follow the compass (`runwayNames`): 36L/18R and 36R/18L.
+  Hangars with `open` can be rolled into (`DOORWAY` is what is solid and what is drawn). `boundary`, `homes` and `stands` in the file say where the grass is mown, trees grow and jets park.
+- How the base is drawn: `src/render/tarmac.ts` (all pavement, paint, worn edges and the shade things throw: flat shapes in one shader, drawn before everything else without depth, so nothing
+  flickers), `markings.ts` (numbers, bars, hold lines, stands), `buildings.ts` (shapes and weathered surfaces, merged by material; `night` lights windows), `trees.ts`, `airbase.ts` (lamps,
+  wire, signs), `haze.ts` (palette and noise shared with the sky). Shade is painted, not a shadow map: it falls on the ground only. Photos in `public/textures` are CC0, in `CREDITS.md`.
+  `tests/airfield.test.ts` rolls and drives over the whole base: all joined up, nothing overlaps, walls shut, and what is drawn is what is solid.
+- Four squadrons, plainly named by the user's choice, one at each runway end: Su-30 and Rafale (first runway, south and north), F/A-18 and Tejas (second, south and north). The jet
+  decides where a flight from the ground starts (`startOf`): on its runway end, or at its shelter. A new jet joins a squadron's `jets`. Practice always starts in the air (`placeOf`),
+  because nobody should have to take off or land in a fight, by the user's choice; Free flight chooses.
+  **Airbase done, approved 2026-12-30.** Next: the land, one whole map (`docs/plan-graphics.md`, step 1). Later, not now: a second base with a different layout and no homes.
 - `src/sim/gear.ts` holds the wheels. `tests/pilot.ts` flies a whole circuit through `FlightInputs`: a start for the AI.
 - Landings are forgiving by the user's choice: `gear.maxSinkRate`, `TIP_LEVERAGE` and the tail guard in `flight.ts`.
 - `gear.maxSpeed` is the gear's speed limit, by the user's choice: above it the gear will not go down, and comes up if it is out.
@@ -156,7 +174,7 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
 - `handling.turnBoost` (1.35) makes every jet turn quicker than real, because the user found a full circle too slow, and the F/A-18E has 9 G instead of its real 7.5, so that
   somebody picks it. Keep the jets different: the user agreed not to give them all the same turn.
 - Fights begin anywhere in a circle of 10 km round the runway (`ARENA` in `airfield.ts`), by the user's choice, not head on: the enemy 3 to 7 km from the player, pointing anywhere, from a
-  seed given by `src/main.ts`. A start in the air is random too, and the patrol on the main screen starts somewhere else each time. A start from the runway stays on the runway.
+  seed given by `src/main.ts`. A start in the air is random too, and the patrol on the main screen starts somewhere else each time. Only Free flight can start on the ground.
 - The HUD shows true airspeed in knots, by the user's choice, so that it moves together with the Mach number. Limits such as the stall and the gear
   are still by indicated airspeed inside the simulation.
 - The Playwright plugin needs Google Chrome, which is not installed. Use Edge through `visible.mjs` (see Browser rules).

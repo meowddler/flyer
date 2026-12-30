@@ -132,3 +132,11 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
   so they are not free to reuse from here.
 
 Every other sound is made in code (`src/audio/sound.ts`).
+
+## Ground textures
+
+In `public/textures`, from Poly Haven, all CC0 1.0 (public domain). Used for the grain of the ground; the colours, joints, cracks and marks are made in code.
+
+- `asphalt.jpg`: "Aerial Asphalt 01", https://polyhaven.com/a/aerial_asphalt_01
+- `concrete.jpg`: "Concrete Floor Worn 001", https://polyhaven.com/a/concrete_floor_worn_001
+- `grass.jpg`: "Leafy Grass", https://polyhaven.com/a/leafy_grass
