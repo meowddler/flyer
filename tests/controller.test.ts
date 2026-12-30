@@ -111,7 +111,8 @@ describe('the controller', () => {
 
   it('lets go of everything when paused', () => {
     key('KeyB');
-    key('KeyX');
+    key('AltLeft');
+    expect(input.lookBehind).toBe(true);
     send(view, 'mousedown', { button: 1 });
     input.setActive(false);
     expect([input.read(0.01).speedBrake, input.lookBehind, input.look.held]).toEqual([false, false, false]);

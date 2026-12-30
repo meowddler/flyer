@@ -49,6 +49,8 @@ export interface HudFrame {
     /** What its missiles are doing, and how far off the nearest one in the air is, m. */
     warning: Warning;
     incoming: number;
+    /** Which side that one comes from, rad: 0 ahead, a quarter turn to the right, half a turn behind. */
+    from: number;
     kills: number;
     /** Just shot down. */
     down: boolean;
@@ -57,6 +59,8 @@ export interface HudFrame {
     aim: { circle: Vector3; nose: Vector3 } | null;
     /** Homing missiles left, whether one is locked on, where the square that looks for the enemy is, and seconds since the key was pressed in vain. */
     missiles: { left: number; locked: boolean; square: Vector3 | null; key: string; sinceRefused: number };
+    /** Bursts left, and seconds since the last one and since one was asked for in vain. */
+    flares: { left: number; key: string; sinceBurst: number; sinceRefused: number };
   } | null;
   /** Height of the aircraft origin when standing on its wheels, m. */
   parkedHeight: number;
@@ -113,6 +117,13 @@ export function groundWarning(flight: Pick<FlightState, 'position' | 'velocity' 
   // A normal approach also meets the ground in seconds, so with the wheels down only a hard one warns.
   const tooFast = flight.gear < 1 || flight.velocity.y < -maxSinkRate * 1.5;
   return !flight.onGround && tooFast && timeToGround(height, flight.velocity.y) < 4 ? 'PULL UP' : null;
+}
+
+/** Which way a thing lies from a jet, seen from above as on the radar, rad: 0 ahead, positive to the right. */
+export function bearingTo(at: Vector3, facing: Quaternion, thing: { x: number; z: number }): number {
+  const nose = new Vector3(0, 0, -1).applyQuaternion(facing);
+  const [x, z] = [thing.x - at.x, thing.z - at.z];
+  return Math.atan2(nose.x * z - nose.z * x, nose.x * x + nose.z * z);
 }
 
 /** Whether something that flashes is lit now. */
@@ -174,6 +185,7 @@ export class Hud {
     }
     if (frame.gun && (frame.gun.sinceShot < NOTICE || frame.gun.ammo === 0)) reading.words.unshift(frame.gun.ammo ? `GUN ${frame.gun.ammo}` : 'GUN EMPTY');
     if (frame.gun && frame.gun.missiles.sinceRefused < NOTICE) reading.words.unshift(frame.gun.missiles.left ? 'NO LOCK' : 'NO MISSILES');
+    if (frame.gun && Math.min(frame.gun.flares.sinceBurst, frame.gun.flares.sinceRefused) < NOTICE) reading.words.unshift(frame.gun.flares.left || frame.gun.flares.sinceBurst < NOTICE ? `FLARES ${frame.gun.flares.left}` : 'NO FLARES');
     if (frame.gun?.missiles.locked) reading.words.unshift(`MISSILES ${frame.gun.missiles.left}`);
     if (frame.gun && frame.gun.health < 100) reading.words.push(`DAMAGE ${Math.ceil(100 - frame.gun.health)}%`);
     const glassInView = frame.glass !== null && this.onGlass(frame.glass, frame, reading);
@@ -277,7 +289,10 @@ export class Hud {
     if (feet < 500 && !flight.onGround) say(`R ${feet}`, box.outer, lines[1]!, small, 'right');
     // Under the nose mark: with the nose this high the path marker is far below, so the place is free.
     const warning = wingWarning(flight, frame.relaxedAlphaDeg, true);
-    if (warning === 'HIGH AOA') at(0, fit.warning, () => this.plate(warning, 10.5, 34, AMBER));
+    const missile = frame.gun?.warning === 'missile' && warning !== 'STALL';
+    if (missile) {
+      if (lit(frame)) at(0, fit.warning, () => this.plate('MISSILE', 14, 34, RED));
+    } else if (warning === 'HIGH AOA') at(0, fit.warning, () => this.plate(warning, 10.5, 34, AMBER));
     else if (warning && lit(frame)) at(0, fit.warning, () => this.plate(warning, 17, 34, RED));
     words.forEach((word, i) => say(word, 0, fit.words.y + i * fit.words.step, small, 'center', AMBER));
     ctx.restore();
@@ -385,7 +400,7 @@ export class Hud {
   }
 
   /** A frame and a health bar on the enemy; in reach, a circle to fly the cross onto. */
-  private gunSight({ enemy, aim, missiles, sinceHit, sinceHurt, chased, warning, incoming, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation, seated, paused }: HudFrame): void {
+  private gunSight({ enemy, aim, missiles, flares, sinceHit, sinceHurt, chased, warning, incoming, from, down, kills }: NonNullable<HudFrame['gun']>, { camera, flight, glass, orientation, seated, paused }: HudFrame): void {
     const { ctx, scale: s } = this;
     if (flight.crashed) return;
     if (down) this.text(`ENEMY DOWN   ${kills}`, this.width / 2, this.height / 2 - 170 * s, 26, 'center', AMBER);
@@ -397,10 +412,27 @@ export class Hud {
       ctx.fillStyle = edge;
       ctx.fillRect(0, 0, this.width, this.height);
     }
+    if (warning === 'missile') {
+      // Round the middle of the view. From the seat it stays above the panel, clear of the radar.
+      const [side, over, under] = seated ? [165, 165, 72] : [190, 190, 178];
+      ctx.save();
+      ctx.translate(this.width / 2 + Math.sin(from) * side * s, this.height / 2 - Math.cos(from) * (Math.cos(from) > 0 ? over : under) * s);
+      ctx.rotate(from);
+      ctx.beginPath();
+      for (const [x, y] of [[0, -16], [15, 10], [0, 3], [-15, 10]] as const) ctx.lineTo(x * s, y * s);
+      ctx.closePath();
+      ctx.fillStyle = RED;
+      ctx.strokeStyle = SHADE;
+      ctx.lineWidth = 2 * s;
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    }
     // From the seat, lamps on the panel say it.
-    const threat = seated || warning === null || warning === 'locking' ? null : warning === 'missile' ? `MISSILE   ${Math.round(incoming / 100) / 10} KM` : 'ENEMY LOCK';
+    const threat = seated || warning === null || warning === 'locking' ? null : warning === 'missile' ? `INCOMING MISSILE   ${Math.round(incoming / 100) / 10} KM` : 'ENEMY LOCK ON';
     if (threat) {
       if (paused || flight.time % 0.3 < 0.2) this.text(threat, this.width / 2, this.height / 2 + 222 * s, 24, 'center', RED);
+      if (warning === 'missile' && flares.left > 0) this.text(`PRESS ${flares.key} FOR FLARES`, this.width / 2, this.height / 2 + 246 * s, 14, 'center', AMBER);
     } else if (chased && !down && flight.time % 0.6 < 0.4) this.text('BEHIND YOU', this.width / 2, this.height / 2 + 130 * s, 20, 'center', RED);
     const at = enemy && this.place(enemy.position, camera);
     if (enemy && at) {

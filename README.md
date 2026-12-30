@@ -32,10 +32,11 @@ Chosen on the main screen, or in the pause menu during a flight:
 
 **Harmless** only flies and turns, **Easy**, **Medium** and **Hard** fight back. It has the same controls and limits as you.
 Every few seconds the three that fight pick the gun or a missile at random. They have six missiles too, under the same rules as yours, and one takes 60 of your 100 health.
-You hear it coming: two beeps when an enemy starts to lock on, a slow alarm while it does, a fast one once it has or when its missile is on the way, and two low beeps when
-you are safe. In the cockpit a lamp blinks amber, then red, and the missile is an amber ring on the radar. From outside, `ENEMY LOCK` and `MISSILE` flash in red. Break the lock by
+You hear it coming: a slow alarm while an enemy is locking on (one that is only behind you makes no sound, as in a real jet), a fast one once it has locked on and until its missile is gone, and then two low beeps. In the cockpit a lamp blinks amber, then red, MISSILE blinks in red on the glass and on a big screen, and the missile is an amber ring on the radar. From outside, `ENEMY LOCK ON` and `INCOMING MISSILE` flash in red. With a missile in the air a red arrow round the middle of the view points to the side it comes from. Break the lock by
 turning hard across its nose; against a missile from far off, turn as hard as you can in the last two or three seconds.
-It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun and the missiles.
+Press X for flares: six bursts of twelve on each flight. They leave one after another in a tight line, and your flying shapes it: a ribbon to the outside of a hard turn, a corkscrew in a roll. A burst fools a missile within 2 km about one time in three when you fly straight, and three times in four in a hard turn, so turn first, then
+press. A missile that has seen through one burst is half as likely to fall for the next. The three that fight have six bursts too, and the better ones use them at a better moment.
+It leaves you alone on the ground and for the first seconds in the air. Shooting it down repairs your jet and refills the gun, the missiles and the flares.
 Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of the runway and pointing anywhere. A start in the air puts you somewhere in that circle too.
 
 ## Controls
@@ -49,12 +50,13 @@ Each enemy comes in another jet, 3 to 7 km from you, anywhere within 10 km of th
 | G | Landing gear up / down. Flaps follow. Locked on the ground. It will not go down above 250 knots (Su-30: 270), and comes up by itself if you go faster with it down |
 | Space (hold) | Fire the gun. Within 1,400 m, fly the cross onto the circle. Every jet has the same gun: 1,500 rounds, 75 a second. About half a second of hits brings the enemy down |
 | Right mouse button, or C | Launch one homing missile, six on each flight. They hang three under each wing and leave from the left and right in turn. A small square roams about your nose while the enemy is in front of you. To lock on, get within 5 km from behind (3 km from the side, 1 km head-on) and keep it near your nose, which reaches wider than the display: the square slides onto it and beeps faster and faster, then MISSILE LOCK shows with one long beep. The closer you are, the easier: behind it within 1 km it takes one second and the enemy may be 45 degrees off your nose, at 5 km it takes four seconds and 20 degrees. Once locked it holds to 60 degrees. In a turning fight, slow to 330 to 390 knots: that is where every jet turns best. It smokes for seven seconds, then coasts and slows down: from close up it nearly always hits, but from beyond 3 km a hard turn in the last two seconds can shake it off. Easy enemies only turn at the last moment; Medium and Hard ones also run and dive, the better ones sooner and harder |
+| X | Drop a burst of flares against a missile, best in a hard turn |
 | B (hold) | Speed brake, and wheel brakes when the wheels are on the ground |
 | Hold left mouse button | Mouse joystick. Starts from centre, and centres again on release. A steering key also centres it |
 | Y | Recentre the mouse stick |
 | M | Mouse steering on / off |
-| Hold middle mouse button, or Z | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
-| X (hold) | Look behind |
+| Hold Shift, or the middle mouse button | Look around with the mouse; the wheel zooms. Let go and the view swings back. Keys still fly the jet |
+| Hold Alt, or Z | Look behind |
 | T | Track the enemy, then the runway, then nothing: keeps it in view, with an arrow when it is out of sight |
 | V | Chase / cockpit / fly-by view. Every jet has its own cockpit, with working screens and dials, and a stick that follows your controls |
 | Backspace | Start again |

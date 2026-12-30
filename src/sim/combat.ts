@@ -2,6 +2,7 @@ import { Ace, type Level, SKILLS } from './ace';
 import type { AircraftSpec } from './aircraft';
 import { ARENA, inBuilding, middleOf, placeInArena } from './airfield';
 import { Drone } from './drone';
+import { type Flare, Flares, type FlareSpec, foolChance } from './flares';
 import type { FlightInputs, FlightState, Spawn } from './flight';
 import { addScaled, copyVec, length, normalize, rotate, seeded, type Vec3, vec3 } from './math';
 import { createRack, type Missile, type MissileLock, type MissileSpec, type Rack, stationOf, stepMissile } from './missile';
@@ -55,7 +56,7 @@ export interface Round {
 }
 
 export interface CombatEvent {
-  kind: 'hit' | 'down' | 'ground' | 'blast';
+  kind: 'hit' | 'down' | 'ground' | 'blast' | 'flare';
   position: Vec3;
 }
 
@@ -91,6 +92,9 @@ export class Combat {
   /** The homing missiles of both sides, under the same rules. */
   readonly mine: Rack;
   readonly theirs: Rack;
+  /** The flares of both sides, the same for each. Null when there are none in this fight. */
+  readonly myFlares: Flares | null;
+  readonly theirFlares: Flares | null;
   readonly me: Fighter;
   readonly foe: Fighter;
   kills = 0;
@@ -104,10 +108,12 @@ export class Combat {
   /** Seconds the player has been up and away. */
   private aloft = 0;
 
-  constructor(player: Simulation, enemy: AircraftSpec, private level: Level = 'practice', private readonly missile: MissileSpec | null = null, seed = 1) {
+  constructor(player: Simulation, enemy: AircraftSpec, private level: Level = 'practice', private readonly missile: MissileSpec | null = null, seed = 1, private readonly flare: FlareSpec | null = null) {
     this.chance = seeded(seed);
     this.mine = createRack(missile?.count ?? 0);
     this.theirs = createRack(missile?.count ?? 0);
+    this.myFlares = flare && new Flares(flare);
+    this.theirFlares = flare && new Flares(flare);
     this.me = fighter(player);
     this.foe = fighter(new Simulation(enemy, this.somewhere(player), player.field));
     this.renew();
@@ -170,7 +176,7 @@ export class Combat {
   }
 
   /** Advance one fixed step, after the player's own. */
-  step(firing: boolean, launching = false, homing = false): void {
+  step(firing: boolean, launching = false, homing = false, flaring = false): void {
     const { me, foe } = this;
     const player = me.sim;
     if (player.spawnCount !== me.spawns) this.restart();
@@ -203,6 +209,8 @@ export class Combat {
     if (this.missile) {
       const { ace } = this;
       const hunting = ace !== null && this.mood !== 'practice' && !flight.crashed;
+      this.stepFlares(this.myFlares, me, this.theirs, flaring);
+      this.stepFlares(this.theirFlares, foe, this.mine, ace?.flaring ?? false);
       this.stepMissiles(this.missile, this.mine, me, foe, homing, true);
       this.stepMissiles(this.missile, this.theirs, foe, me, hunting && ace.launching, hunting && ace.seeking);
     }
@@ -235,6 +243,8 @@ export class Combat {
     for (const rocket of this.rockets) rocket.live = false;
     for (const missile of [...this.mine.missiles, ...this.theirs.missiles]) missile.live = false;
     this.mine.left = this.mine.missiles.length;
+    this.myFlares?.clear();
+    this.theirFlares?.clear();
     this.rocketsLeft = ROCKET.count;
     this.rocketWait = this.salvo = 0;
     this.sight.clear();
@@ -254,6 +264,7 @@ export class Combat {
     for (const missile of this.missiles) missile.homing = false;
     // What the last one sent is still on its way.
     this.theirs.left = this.theirs.missiles.length;
+    this.theirFlares?.refill();
     this.drone = new Drone(foe.sim.spawn.position.y);
     this.ace = level === 'practice' ? null : new Ace(level, foe.sim.spec, aimPoint, this.chance);
     foe.damage = level === 'practice' ? 0 : SKILLS[level].damage;
@@ -333,6 +344,7 @@ export class Combat {
       this.me.health = FULL_HEALTH;
       this.rocketsLeft = ROCKET.count;
       this.mine.left = this.mine.missiles.length;
+      this.myFlares?.refill();
     }
   }
 
@@ -378,6 +390,23 @@ export class Combat {
     }
   }
 
+  /** One side's flares. Each burst may fool each missile that is after this side, once. */
+  private stepFlares(flares: Flares | null, side: Fighter, coming: Rack, asked: boolean): void {
+    if (!flares || !this.flare) return;
+    const { flight } = side.sim;
+    const first = flares.step(flight, side.sim.spec.flarePort, asked, STEP);
+    if (!first) return;
+    this.tell('flare', flight.position);
+    for (const missile of coming.missiles) {
+      if (!missile.live || !missile.homing) continue;
+      const far = length(addScaled(copyVec(vec3(), missile.position), flight.position, -1));
+      const odds = foolChance(this.flare, far, flight.g, missile.seen);
+      if (odds <= 0) continue;
+      if (this.chance() < odds) Object.assign(missile, { homing: false, fooled: true, decoy: first });
+      else missile.seen++;
+    }
+  }
+
   /** One side's missiles. Its seeker looks only while it is `seeking`, and `launching` sends one if it can go. */
   private stepMissiles(spec: MissileSpec, rack: Rack, from: Fighter, to: Fighter, launching: boolean, seeking: boolean): void {
     const { flight, spec: jet } = from.sim;
@@ -395,7 +424,7 @@ export class Combat {
         addScaled(copyVec(missile.position, flight.position), rotate(vec3(), flight.orientation, vec3(...stationOf(jet.pylons, spec.count - rack.left))), 1);
         addScaled(missile.position, flight.velocity, -STEP);
         copyVec(missile.velocity, rotate(vec3(), flight.orientation, vec3(0, 0, -Math.max(1, length(flight.velocity)))));
-        Object.assign(missile, { live: true, homing: true, age: 0 });
+        Object.assign(missile, { live: true, homing: true, fooled: false, decoy: null, seen: 0, age: 0 });
         rack.left--;
       }
     }
@@ -405,12 +434,18 @@ export class Combat {
       // It leaves alone what is down, or safely back on the ground.
       if (target.flight.crashed || target.flight.onGround) missile.homing = false;
       const before = copyVec(vec3(), missile.position);
-      const alive = stepMissile(missile, target.flight, spec, STEP);
+      if (missile.decoy && !missile.decoy.live) missile.decoy = null;
+      const decoy: Flare | null = missile.decoy;
+      const alive = stepMissile(missile, decoy ?? target.flight, spec, STEP);
       const { x, y, z } = missile.position;
-      if (!target.flight.crashed && !target.flight.onGround && passes(before, missile.position, target.previousPosition, target.flight.position) < spec.blast) {
+      if (!missile.fooled && !target.flight.crashed && !target.flight.onGround && passes(before, missile.position, target.previousPosition, target.flight.position) < spec.blast) {
         missile.live = false;
         this.tell('blast', missile.position);
         this.hurt(to, to === this.me ? spec.playerDamage : FULL_HEALTH);
+      } else if (decoy && passes(before, missile.position, decoy.position, decoy.position) < spec.blast) {
+        // It bursts at the flare.
+        missile.live = false;
+        this.tell('blast', missile.position);
       } else if (y < 0 || inBuilding(target.field, x, y, z)) {
         missile.live = false;
         this.tell('blast', vec3(x, Math.max(0, y), z));

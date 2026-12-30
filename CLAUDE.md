@@ -4,7 +4,8 @@ Browser 3D jet dogfighting game. Three.js, TypeScript, Vite.
 
 ## Priorities
 Flight feel > combat > visuals. Target 60 FPS on a 6 GB GPU with low memory use.
-Feel is believable but forgiving, not a strict simulator.
+Feel is believable but forgiving, not a strict simulator. The user wants as much realism as possible (2026-12-30): where a choice is open, take the realistic one,
+and keep the easier rules they have chosen.
 
 ## Architecture rules
 - `src/sim` is a fixed-timestep simulation (120 Hz), separate from rendering and input. It must run on Node:
@@ -84,7 +85,7 @@ Permanent, by the user's order, for every session and every time a browser is op
    the main screen. It holds off until the player has been airborne for 6 s.
    **Sound: done, approved 2026-12-29:** `src/audio/mix.ts` says how loud what is, `src/audio/sound.ts` plays it with Web Audio:
    CC0 recordings in `public/sounds` (credited in `CREDITS.md`) for the engine, afterburner, cockpit and gun, noise and tones for the rest. By the user's
-   choice the gun is a fast, heavy "trrrr", one beat for each of its 75 rounds a second, not a smooth buzz; a woman's voice says "pull up" and "stall"; an enemy behind is a fast buzz.
+   choice the gun is a fast, heavy "trrrr", one beat for each of its 75 rounds a second, not a smooth buzz; a woman's voice says "pull up" and "stall"; an enemy that is only behind makes no sound (only the words BEHIND YOU), as in a real jet.
    The gun must have deep bass and be loud from outside: it has its own way past the limiter (`guns`), and the rest gives way to it.
    `gunPort` is the real opening on each model (F/A-18E on top of the nose, Su-30 beside the cockpit on the right, Rafale beside the right intake,
    Tejas under the right intake, where `tejas.ts` adds the gun); streaks grow out of it and never reach back into the jet. Each jet has its own engines in `src/audio/engines.ts`, deeper for bigger ones: Tejas, Rafale, F/A-18E, Su-30.
@@ -113,9 +114,12 @@ Permanent, by the user's order, for every session and every time a browser is op
    **The enemy fires missiles: done, approved 2026-12-30:** `mine` and `theirs` in `combat.ts` are the same `Rack` under the same rules. `ace.ts` picks gun or missile at random every 5 to 10 s
    (`missiles`, `patience`, `reload` in `SKILLS`), never the gun twice running while a missile is ready, hangs back at 900 m to lock, one in the air at a time. The user met one that sat on
    their six and only shot: judge changes with an enemy behind a player who turns gently, not only in hard dogfights. One takes 60 health (`playerDamage`). `Combat.warning` feeds everything: `WarningTune` in
-   `mix.ts` plays the parts of the user's `missilelock.mp3` (from Zedge, in git since 2026-12-30 by the user's order, as is `flare.mp3`; plain beeps without it). By the user's choice the slow part is quick, separate beeps
-   (`SLOW` in `sound.ts`) that go on while the enemy finds and loses the player, the page `warning` is the lamp in each cockpit, clear of radar and map, and from
-   outside `ENEMY LOCK` and `MISSILE` flash, because `MISSILE LOCK` is the player's own. "Pull up" and "stall" are heard over it. Next: flares on key 1.
+   `mix.ts` plays the parts of the user's `missilelock.mp3` (from Zedge, in git since 2026-12-30 by the user's order, as is `flare.mp3`; plain beeps without it). By the user's choice the slow part is the recording
+   itself, looped and never cut up (quick beeps cut from it were turned down), only while an enemy is locking on; the fast part runs from the lock until the missile is gone, never sped up (tried and turned down); a red arrow in `gunSight` shows its side. No voice for it, the page `warning` is the lamp in each cockpit, clear of radar and map; with a missile in the air MISSILE also blinks on the glass and the `flight` screen; and from
+   outside `ENEMY LOCK ON` and `INCOMING MISSILE` flash, because `MISSILE LOCK` is the player's own. "Pull up" and "stall" are heard over it.
+   **Flares: done, approved 2026-12-30:** `src/sim/flares.ts`, numbers in `src/data/weapons/flare.json`: key X, six bursts of twelve for both sides. They leave one by one from `flarePort` in a tight line, pushed out of the belly, and only physics (the jet's speed, tilt and turning, air drag, gravity) shapes it:
+   the user turned down a fan like a cargo plane's ("flower"). Never script a pattern. One roll of the seeded chance for each burst and missile (`foolChance`): best in a
+   hard turn, less each time. A fooled missile (`fooled`, `decoy`) goes for the flare and does no harm. `flares`, `flareAt` and `bursts` in `SKILLS` say how well an enemy uses them; Harmless never does. The user finds the difficulty good (2026-12-30): no balancing step.
    Still to come: more than one enemy.
 4. G effects: greyout, blackout, red-out (negative G) and G-LOC from G level, onset rate and time. Realistic: about 12 s unconscious then
    16 s confused. Casual: shorter. A strain key delays it. Reference: NASA TP-1538 simulated blackout after 300 s
@@ -132,9 +136,10 @@ left button is held: each press starts from centre and release centres it. Any s
 centres the mouse stick at once and holds it there; throttle keys do not. The speed brake is open only while B is held;
 B also works the wheel brakes on the ground.
 The missile is on the right mouse button, or C under the thumb, as in most jet games: the user found Z highly inconvenient. Fighting keys must be reachable without letting go of W, A, S, D or the
-mouse. Saved old defaults are moved on in `readBindings` (`moveOn`). Hold the middle button or Z to look around (the view returns on release), X looks behind, T tracks the enemy, then the runway, then nothing, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
+mouse. Saved old defaults are moved on in `readBindings` (`moveOn`). Hold Shift or the middle button to look around (the view returns on release), Alt or Z looks behind, X drops flares, all by the user's choice, T tracks the enemy, then the runway, then nothing, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
 `src/input/bindings.ts`. G is the gear (flaps follow), H shows or hides the controls list. Gamepad later. Space
-fires the gun. Avoid Ctrl (Ctrl+W closes the tab) and Shift (Windows sticky keys).
+fires the gun. Never Ctrl (Ctrl+W closes the tab, and a page cannot stop it). Five taps of Shift open Windows' sticky keys,
+which the user accepts; Alt's own menu is held back in `controller.ts`.
 
 ## Notes
 - The airbase is `src/data/airfields/home.json`, shared by the simulation and the scenery. The runway runs north-south.

@@ -114,6 +114,8 @@ export interface AircraftSpec {
   };
   /** Where the gun's rounds leave the jet. */
   gunPort: Point;
+  /** Where the flares leave, m. */
+  flarePort: Point;
   /** Where the middle of each homing missile hangs under the right wing, the first to leave first. The left wing is the same. */
   pylons: readonly Point[];
   /** Weapon ids. Unused: every jet has the same simple gun, see `combat.ts`. */
@@ -328,6 +330,7 @@ export function parseAircraft(raw: unknown): AircraftSpec {
       turnBoost: num(handling, 'handling.turnBoost', 1, 3),
     },
     gunPort: point(root['gunPort'], 'gunPort'),
+    flarePort: point(root['flarePort'], 'flarePort'),
     pylons,
     weapons: weapons as string[],
   };

@@ -48,11 +48,10 @@ describe('the sound mix', () => {
   });
 
   it('sounds the most urgent alarm only', () => {
-    expect(alarmOf({ ground: 'PULL UP', stalled: true, chased: true })).toBe('pull up');
-    expect(alarmOf({ ground: 'GEAR UP', stalled: true, chased: true })).toBe('stall');
-    expect(alarmOf({ ground: 'GEAR UP', stalled: false, chased: true })).toBe('gear');
-    expect(alarmOf({ ground: null, stalled: false, chased: true })).toBe('behind');
-    expect(alarmOf({ ground: null, stalled: false, chased: false })).toBeNull();
+    expect(alarmOf({ ground: 'PULL UP', stalled: true })).toBe('pull up');
+    expect(alarmOf({ ground: 'GEAR UP', stalled: true })).toBe('stall');
+    expect(alarmOf({ ground: 'GEAR UP', stalled: false })).toBe('gear');
+    expect(alarmOf({ ground: null, stalled: false })).toBeNull();
   });
 
   it('warns of the ground in a dive, not on a landing', () => {
@@ -104,17 +103,17 @@ describe('the missile warning', () => {
   };
   const names = (story: readonly (readonly [Warning, number])[]): string[] => play(story).map(([part]) => part);
 
-  it('begins, warns slowly, then fast, and says when it is over', () => {
-    expect(names([[null, 1], ['locking', 3], ['locked', 1], ['missile', 5], [null, 3]])).toEqual(['quiet', 'begin', 'slow', 'fast', 'over', 'quiet']);
-    expect(names([['locking', 0.3], ['locked', 1], [null, 5]])).toEqual(['begin', 'fast', 'slow', 'over', 'quiet']);
-    const over = play([['locked', 1], [null, 6]]).find(([part]) => part === 'over')!;
+  it('warns slowly while the enemy locks on, fast once locked on until the missile is gone, and then says it is over', () => {
+    expect(names([[null, 1], ['locking', 3], ['locked', 1], ['missile', 5], [null, 3]])).toEqual(['quiet', 'slow', 'fast', 'over', 'quiet']);
+    expect(names([['locked', 1], ['missile', 5], ['locking', 4]])).toEqual(['fast', 'slow']);
+    const over = play([['missile', 1], [null, 6]]).find(([part]) => part === 'over')!;
     expect(over[1]).toBeCloseTo(WARNING_ONCE.over, 1);
   });
 
   it('does not stutter when the enemy loses sight for a moment', () => {
-    expect(names([['locking', 3], [null, 0.3], ['locking', 1], ['locked', 1], ['locking', 0.3], ['locked', 1]])).toEqual(['begin', 'slow', 'fast']);
+    expect(names([['locking', 3], [null, 0.3], ['locking', 1], ['locked', 1], ['locking', 0.3], ['locked', 1]])).toEqual(['slow', 'fast']);
     // A hard turn, in which it finds and loses the player over and over: one steady alarm.
-    expect(names(Array.from({ length: 12 }, () => [['locking', 0.6], [null, 1.5]] as const).flat())).toEqual(['begin', 'slow']);
-    expect(names([['locking', 0.2], [null, 6]])).toEqual(['begin', 'slow', 'over', 'quiet']);
+    expect(names(Array.from({ length: 12 }, () => [['locking', 0.6], [null, 1.5]] as const).flat())).toEqual(['slow']);
+    expect(names([['locking', 0.2], [null, 6]])).toEqual(['slow', 'quiet']);
   });
 });

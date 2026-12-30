@@ -18,6 +18,8 @@ const SKY = '#2c7fc4';
 const EARTH = '#7d5630';
 const FONT = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
 const TAU = Math.PI * 2;
+/** Seconds from one blink of MISSILE to the next. */
+const BLINK = 0.5;
 const RAD = Math.PI / 180;
 
 export function drawPage(page: Page, pen: Pen, w: number, h: number, reading: Reading): void {
@@ -26,7 +28,12 @@ export function drawPage(page: Page, pen: Pen, w: number, h: number, reading: Re
   pen.fillRect(0, 0, w, h);
   pen.lineCap = 'butt';
   pen.textBaseline = 'middle';
-  PAGES[page](pen, w, h, reading);
+  // The biggest screen beside the radar calls out a missile, and shows its own page between the blinks.
+  if (page === 'flight' && reading.warning === 'missile' && reading.time % BLINK < BLINK * 0.6) {
+    pen.fillStyle = RED;
+    pen.fillRect(0, 0, w, h);
+    text(pen, 'MISSILE', w / 2, h / 2, Math.min(h * 0.4, w * 0.21), '#120604');
+  } else PAGES[page](pen, w, h, reading);
 }
 
 function text(pen: Pen, value: string, x: number, y: number, size: number, color = GREEN, align: CanvasTextAlign = 'center'): void {
@@ -309,7 +316,7 @@ const warning: Draw = (pen, w, h, { warning: state, time }) => {
     text(pen, label, x + wide / 2, h * 0.53, h * 0.44, color ? '#120604' : '#6b3a34');
   };
   lamp(0, w * 0.2, '!');
-  lamp(w * 0.2, w * 0.6, state === 'missile' ? 'MISSILE' : 'LOCK');
+  lamp(w * 0.2, w * 0.6, state === 'missile' ? 'MISSILE' : 'LOCK ON');
   lamp(w * 0.8, w * 0.2, '!');
 };
 

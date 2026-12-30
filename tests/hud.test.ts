@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { statusWords, wingWarning } from '../src/hud/hud';
+import { Quaternion, Vector3 } from 'three';
+import { bearingTo, statusWords, wingWarning } from '../src/hud/hud';
 import { readSettings } from '../src/input/settings';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { halfWidth, outlineOf } from '../src/hud/glass';
@@ -43,4 +44,16 @@ it('remembers the time of day, and starts with the evening', () => {
   expect(readSettings(null).time).toBe('evening');
   expect(readSettings('{"time":"morning"}').time).toBe('morning');
   expect(readSettings('{"time":"midnight"}').time).toBe('evening');
+});
+
+describe('the arrow to a missile', () => {
+  it('points to the side it comes from, however the jet is banked', () => {
+    // Heading east, rolled on its side.
+    const facing = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 1.4));
+    const from = (x: number, z: number): number => bearingTo(new Vector3(100, 0, 100), facing, { x: 100 + x, z: 100 + z });
+    expect(from(500, 0)).toBeCloseTo(0);
+    expect(from(0, 500)).toBeCloseTo(Math.PI / 2);
+    expect(from(0, -500)).toBeCloseTo(-Math.PI / 2);
+    expect(Math.abs(from(-500, 0))).toBeCloseTo(Math.PI);
+  });
 });

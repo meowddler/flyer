@@ -7,7 +7,11 @@ import type { MissileSpec } from '../sim/missile';
 import type { Vec3 } from '../sim/math';
 import { ROCKET } from '../sim/rockets';
 
-const PUFFS = 1400;
+const PUFFS = 10000;
+/** Smoke of burning jets and rockets, and the white smoke of flares. */
+const [SOOT, WHITE] = [new Color(0x55514d), new Color(0xd9d6d0)];
+/** Metres between the puffs a flare leaves. */
+const FLARE_PUFFS = 1.3;
 /** Glows at the guns: two for each of two jets. */
 const FLASHES = 4;
 /** How long a flash lasts after a round, s. */
@@ -19,7 +23,7 @@ const AHEAD = new Vector3(0, 0, -1);
 /** A gun, as it is drawn in this frame. */
 export interface Muzzle { position: Vector3; facing: Quaternion; sinceShot: number }
 
-interface Puff { age: number; life: number; size: number; glows: boolean; position: Vector3; velocity: Vector3 }
+interface Puff { age: number; life: number; size: number; glows: boolean; pale: boolean; position: Vector3; velocity: Vector3 }
 
 /** A round spot that fades out to its edge. */
 function softSpot(): CanvasTexture {
@@ -38,10 +42,11 @@ export class CombatEffects {
   private readonly streaks: InstancedMesh;
   private readonly smoke: InstancedMesh;
   private readonly fire: InstancedMesh;
-  private readonly puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ age: 1, life: 0, size: 0, glows: false, position: new Vector3(), velocity: new Vector3() }));
+  private readonly puffs: Puff[] = Array.from({ length: PUFFS }, () => ({ age: 1, life: 0, size: 0, glows: false, pale: false, position: new Vector3(), velocity: new Vector3() }));
   private next = 0;
   private trail = 0;
   private smokeTrail = 0;
+  private flareTrail = 0;
   private readonly matrix = new Matrix4();
   private readonly turn = new Quaternion();
   private readonly at = new Vector3();
@@ -52,12 +57,12 @@ export class CombatEffects {
   private readonly heat = new Color();
   private readonly theirs = new Color(1, 0.25, 0.12);
 
-  constructor(scene: Scene, rounds: number, private readonly missile: MissileSpec) {
+  constructor(scene: Scene, rounds: number, private readonly missile: MissileSpec, flares: number, private readonly flareLife: number) {
     const soft = softSpot();
     const glow = (color: Color, map: CanvasTexture | null = null): MeshBasicMaterial => new MeshBasicMaterial({ color, map, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
     this.streaks = new InstancedMesh(new BoxGeometry(0.09, 0.09, STREAK), glow(new Color(1, 1, 1)), rounds + missile.count * 2);
-    this.smoke = new InstancedMesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ color: 0x55514d, map: soft, transparent: true, opacity: 0.6, depthWrite: false }), PUFFS);
-    this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS + FLASHES);
+    this.smoke = new InstancedMesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ map: soft, transparent: true, opacity: 0.6, depthWrite: false }), PUFFS);
+    this.fire = new InstancedMesh(new PlaneGeometry(2.6, 2.6), glow(new Color(1, 1, 1), soft), PUFFS + FLASHES + flares * 3);
     for (const mesh of [this.streaks, this.smoke, this.fire]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       // They are all over the sky, so one box round them means nothing.
@@ -75,6 +80,7 @@ export class CombatEffects {
   /** `late` is how far this frame lags the latest step, s. `smoking` is where damaged jets trail smoke. */
   update(combat: Combat, events: readonly CombatEvent[], late: number, dt: number, smoking: readonly Vector3[], muzzles: readonly Muzzle[], camera: Quaternion): void {
     for (const { kind, position } of events) {
+      if (kind === 'flare') continue;
       if (kind === 'down') this.explode(position);
       else if (kind === 'blast') this.explode(position, 0.55);
       // The gun is so fast that one spark for each round is plenty.
@@ -118,8 +124,17 @@ export class CombatEffects {
       this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(3, 3, 0.13)));
       if (smokes && dt > 0) for (const back of [0, dt / 2]) this.puff(this.at.addScaledVector(this.way.copy(velocity), -back), 2.8, 2.5, false, 0.8, this.next);
     }
+    this.flareTrail += dt;
+    const flares = [combat.myFlares, combat.theirFlares].flatMap((side) => side?.flares.filter((f) => f.live) ?? []);
+    if (this.flareTrail > 0.015) {
+      // Evenly along the way since the last time, so that the trails have no gaps.
+      for (const { age, position, velocity } of flares) {
+        const gone = Math.min(this.flareTrail, age) * this.way.copy(velocity).length();
+        for (let back = 0; back < gone; back += FLARE_PUFFS) this.puff(this.at.copy(position).addScaledVector(this.way, -late - back / Math.max(1, this.way.length())), 1.7, 1.5, false, 0.8, this.next, true);
+      }
+      this.flareTrail = 0;
+    }
     this.streaks.count = count;
-    for (const { instanceColor } of [this.streaks, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
     let [dark, bright] = [0, 0];
     for (const puff of this.puffs) {
       if (puff.age >= puff.life) continue;
@@ -133,7 +148,10 @@ export class CombatEffects {
         // It cools from yellow to dark red as it fades.
         this.fire.setColorAt(bright, this.heat.setRGB(1 - t * t, 0.55 * (1 - t) ** 1.5, 0.18 * (1 - t) ** 3));
         this.fire.setMatrixAt(bright++, this.matrix);
-      } else this.smoke.setMatrixAt(dark++, this.matrix);
+      } else {
+        this.smoke.setColorAt(dark, puff.pale ? WHITE : SOOT);
+        this.smoke.setMatrixAt(dark++, this.matrix);
+      }
     }
     for (const { position, facing, sinceShot } of muzzles) {
       if (sinceShot > FLASH_TIME) continue;
@@ -145,6 +163,16 @@ export class CombatEffects {
         this.fire.setMatrixAt(bright++, this.matrix.compose(this.at, camera, this.size.setScalar(size * strength)));
       }
     }
+    for (const { age, position, velocity } of flares) {
+      this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);
+      // White hot in a wide warm glow, flickering, and gone out at the end.
+      const strength = Math.min(1, age * 12, (this.flareLife - age) * 2.5) * (0.85 + 0.15 * Math.sin(age * 90));
+      for (const [size, r, g, b] of [[5, 0.09, 0.035, 0.012], [1.7, 0.5, 0.23, 0.07], [0.6, 1, 0.92, 0.75]] as const) {
+        this.fire.setColorAt(bright, this.heat.setRGB(r * strength, g * strength, b * strength));
+        this.fire.setMatrixAt(bright++, this.matrix.compose(this.at, camera, this.size.setScalar(Math.max(1e-3, size * strength))));
+      }
+    }
+    for (const { instanceColor } of [this.streaks, this.smoke, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
     this.smoke.count = dark;
     this.fire.count = bright;
     for (const mesh of [this.streaks, this.smoke, this.fire]) mesh.instanceMatrix.needsUpdate = true;
@@ -156,13 +184,13 @@ export class CombatEffects {
   }
 
   /** `n` sets the direction: each lies a golden angle from the last, so they spread evenly. */
-  private puff(from: Vec3, life: number, size: number, glows: boolean, speed: number, n: number): void {
+  private puff(from: Vec3, life: number, size: number, glows: boolean, speed: number, n: number, pale = false): void {
     const puff = this.puffs[this.next]!;
     this.next = (this.next + 1) % PUFFS;
     const [up, round] = [1 - 2 * ((n * 0.618 + 0.3) % 1), n * 2.4];
     const wide = Math.sqrt(1 - up * up);
     puff.position.copy(from);
     puff.velocity.set(Math.cos(round) * wide, up, Math.sin(round) * wide).multiplyScalar(speed * (0.5 + 0.5 * ((n * 0.37) % 1)));
-    Object.assign(puff, { age: 0, life, size: size * (0.7 + 0.5 * ((n * 0.71) % 1)), glows });
+    Object.assign(puff, { age: 0, life, size: size * (0.7 + 0.5 * ((n * 0.71) % 1)), glows, pale });
   }
 }

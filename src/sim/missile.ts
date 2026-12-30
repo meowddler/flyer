@@ -1,5 +1,6 @@
 import type { Point } from './aircraft';
 import { airDensity, GRAVITY, SEA_LEVEL_DENSITY } from './atmosphere';
+import type { Flare } from './flares';
 import type { FlightState } from './flight';
 import { addScaled, clamp, copyVec, cross, DEG, dot, length, normalize, rotate, type Vec3, vec3 } from './math';
 
@@ -66,6 +67,11 @@ export interface Missile {
   live: boolean;
   /** Still after its target. */
   homing: boolean;
+  /** Fooled for good: it goes for this flare while that burns, then straight on, and does no harm. */
+  fooled: boolean;
+  decoy: Flare | null;
+  /** Bursts of flares it has seen through. */
+  seen: number;
   age: number;
   position: Vec3;
   velocity: Vec3;
@@ -73,7 +79,7 @@ export interface Missile {
   steer: Vec3;
 }
 
-export const createMissile = (): Missile => ({ live: false, homing: false, age: 0, position: vec3(), velocity: vec3(), steer: vec3() });
+export const createMissile = (): Missile => ({ live: false, homing: false, fooled: false, decoy: null, seen: 0, age: 0, position: vec3(), velocity: vec3(), steer: vec3() });
 
 /** One side's homing missiles: those in the air, how many still hang under its wings, and what they are locked on to. */
 export interface Rack {
@@ -106,14 +112,18 @@ export function homingPull({ position, velocity }: Moving, target: Moving, gain:
   return addScaled(vec3(), pull, gain / Math.max(1, dot(away, away)));
 }
 
-/** Advance one fixed step. Returns false once it is spent. */
+/** Advance one fixed step, after the target or the flare that took its place. Returns false once it is spent. */
 export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec, dt: number): boolean {
   const { position, velocity } = missile;
   const speed = length(velocity);
   const nose = normalize(copyVec(vec3(), velocity));
   const away = normalize(addScaled(copyVec(vec3(), target.position), position, -1));
-  if (dot(nose, away) < Math.cos(spec.maxOffNose * DEG)) missile.homing = false;
-  const pull = missile.homing ? homingPull(missile, target, spec.gain) : vec3();
+  if (dot(nose, away) < Math.cos(spec.maxOffNose * DEG)) {
+    missile.homing = false;
+    missile.decoy = null;
+  }
+  const chasing = missile.homing || missile.decoy !== null;
+  const pull = chasing ? homingPull(missile, target, spec.gain) : vec3();
   // Hold up its own weight, so that without a target it flies straight on.
   pull.y += GRAVITY;
   addScaled(pull, nose, -dot(pull, nose));
@@ -140,7 +150,7 @@ export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec,
   if (missile.age < spec.burn) return true;
   // Out of push and no longer gaining on the target, it will never get there.
   const closing = dot(away, velocity) - dot(away, target.velocity);
-  return speed > spec.minSpeed && !(missile.homing && closing <= 0);
+  return speed > spec.minSpeed && !(chasing && closing <= 0);
 }
 
 /** What a lock takes at a distance: how near the nose, degrees, and how long, s. Harder the farther away. */

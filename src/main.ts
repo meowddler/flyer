@@ -3,11 +3,11 @@ import { type Material, Mesh, type Object3D, Quaternion, Scene, Texture, Vector3
 import { AIRCRAFT } from './data/aircraft';
 import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
-import { MISSILE } from './data/weapons';
+import { FLARE, MISSILE } from './data/weapons';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
 import { Sound } from './audio/sound';
-import { groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
+import { bearingTo, groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
 import { KeySettings } from './hud/key-settings';
 import { element, Menu } from './hud/menu';
 import { onEscape } from './hud/pages';
@@ -108,7 +108,7 @@ function startGame(): void {
   let combat: Combat | null = null;
   let rival: Rival | null = null;
   const rivalPosition = new Vector3();
-  const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE);
+  const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
   const missiles = new Missiles(scene, MISSILE.count);
   void missiles.load();
   const seeker = new Seeker();
@@ -362,7 +362,7 @@ function startGame(): void {
     await readyRival();
     // The player has gone back to the main screen meanwhile, flies another jet or has changed the mode, or this was asked for twice.
     if (simulation !== own || !flown || !rival || combat || modeNow() === 'free') return;
-    combat = new Combat(simulation, rival.spec, settings.enemy, MISSILE, Math.random() * 2 ** 32);
+    combat = new Combat(simulation, rival.spec, settings.enemy, MISSILE, Math.random() * 2 ** 32, FLARE);
   };
   const modeNow = (): Mode => settings.mode;
   /** The player has picked a mode, on the main screen or in the middle of a flight. */
@@ -563,19 +563,25 @@ function startGame(): void {
   let lastSpawn = 0;
   let smoothedFrame = 1 / 60;
 
+  /** The nearest of the enemy's missiles that is after the player, or null. */
+  const nearestMissile = ({ missiles: flying }: Combat['theirs'], from: Vector3): { position: { x: number; y: number; z: number }; distance: number } | null =>
+    flying.filter((m) => m.live && m.homing).map(({ position }) => ({ position, distance: from.distanceTo(position as Vector3) })).sort((a, b) => a.distance - b.distance)[0] ?? null;
+
   /** What the display needs to know about the fight. */
-  const gunFrame = ({ enemy, me, foe, kills, chased, warning, theirs, lock, missilesLeft, sinceRefused }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
+  const gunFrame = ({ enemy, me, foe, kills, chased, warning, theirs, lock, missilesLeft, sinceRefused, myFlares }: Combat, from: Vector3, facing: Quaternion): HudFrame['gun'] => {
     const { crashed, crashReason } = enemy.flight;
     const distance = rivalPosition.distanceTo(from);
     const drawn = (point: { x: number; y: number; z: number }): { circle: Vector3; nose: Vector3 } => {
       const circle = new Vector3(point.x, point.y, point.z).sub(simulation.flight.position).add(from);
       return { circle, nose: new Vector3(0, 0, -circle.distanceTo(from)).applyQuaternion(facing).add(from) };
     };
+    const near = nearestMissile(theirs, from);
     const aim = !crashed && distance < GUN_REACH ? drawn(aimPoint(simulation.flight, enemy.flight).point) : null;
     return {
       ammo: me.ammo, sinceShot: me.sinceShot, sinceHit: foe.sinceHurt, sinceHurt: me.sinceHurt, health: me.health, chased, kills, aim, warning,
-      incoming: Math.min(...theirs.missiles.filter((m) => m.live && m.homing).map(({ position: { x, y, z } }) => Math.hypot(x - from.x, y - from.y, z - from.z))),
+      incoming: near?.distance ?? Infinity, from: near ? bearingTo(from, facing, near.position) : 0,
       missiles: { left: missilesLeft, locked: lock.locked, square: seeker.shown ? seeker.at : null, key: keyName(settings.keys.missile[0]!).toUpperCase(), sinceRefused },
+      flares: { left: myFlares?.left ?? 0, key: keyName(settings.keys.flares[0]!).toUpperCase(), sinceBurst: myFlares?.sinceBurst ?? Infinity, sinceRefused: myFlares?.sinceRefused ?? Infinity },
       down: crashed && crashReason === 'SHOT DOWN',
       enemy: crashed ? null : { name: enemy.spec.name, position: rivalPosition, distance, health: foe.health },
     };
@@ -597,7 +603,7 @@ function startGame(): void {
       controls = input.read(dt);
       for (let n = clock.advance(elapsed); n > 0; n--) {
         simulation.step(controls);
-        combat?.step(input.firing, false, input.homing);
+        combat?.step(input.firing, false, input.homing, input.flaring);
       }
       // The simulation has begun to raise it, so the handle goes up too: it must not come down again by itself.
       if (simulation.spawnCount === lastSpawn && input.gear && tooFastForGear(simulation.flight, spec)) {
@@ -701,7 +707,7 @@ function startGame(): void {
     if (!paused) {
       sound.update({
         jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
-        sinceHit: combat?.foe.sinceHurt ?? Infinity, chased: combat?.chased ?? false, warning: combat?.warning ?? null,
+        sinceHit: combat?.foe.sinceHurt ?? Infinity, warning: combat?.warning ?? null,
         missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
         enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear }),

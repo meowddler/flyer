@@ -36,6 +36,10 @@ export interface Skill {
   /** It waits this long after a lock before it fires, and this long from one missile to the next, s. */
   patience: number;
   reload: number;
+  /** How often it thinks of its flares against a missile, 0 to 1, how long before the hit it drops them, s, and how many bursts at most. In a hard turn they work best. */
+  flares: number;
+  flareAt: number;
+  bursts: number;
 }
 
 /** A missile that is after this jet. */
@@ -46,9 +50,9 @@ export interface Threat {
 }
 
 export const SKILLS: Record<FightingLevel, Skill> = {
-  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9, notice: 2.5, breakAt: 1, evade: 0.6, runs: false, missiles: 0.5, patience: 2, reload: 25 },
-  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6, notice: 2, breakAt: 1.5, evade: 0.7, runs: true, missiles: 0.6, patience: 1.2, reload: 18 },
-  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3, notice: 0.5, breakAt: 2.8, evade: 1, runs: true, missiles: 0.6, patience: 0.7, reload: 14 },
+  easy: { delay: 0.5, pull: 0.5, wander: 1.5 * DEG, burst: 0.5, pause: 2.2, reach: 600, damage: 1, press: 6, rest: 9, notice: 2.5, breakAt: 1, evade: 0.6, runs: false, missiles: 0.5, patience: 2, reload: 25, flares: 0.5, flareAt: 3, bursts: 1 },
+  normal: { delay: 0.3, pull: 0.75, wander: 0.8 * DEG, burst: 0.6, pause: 1.6, reach: 800, damage: 1.3, press: 10, rest: 6, notice: 2, breakAt: 1.5, evade: 0.7, runs: true, missiles: 0.6, patience: 1.2, reload: 18, flares: 0.8, flareAt: 1.2, bursts: 1 },
+  hard: { delay: 0.12, pull: 1, wander: 0.35 * DEG, burst: 0.9, pause: 0.8, reach: 1000, damage: 2, press: 20, rest: 3, notice: 0.5, breakAt: 2.8, evade: 1, runs: true, missiles: 0.6, patience: 0.7, reload: 14, flares: 1, flareAt: 2, bursts: 2 },
 };
 
 export type Mood = 'attack' | 'defend' | 'speed' | 'rest' | 'evade' | 'pull up';
@@ -81,6 +85,8 @@ export class Ace {
   /** It has taken a missile for this attack: its seeker looks for the other jet, and it sends one now. */
   seeking = false;
   launching = false;
+  /** It drops a burst of flares now. */
+  flaring = false;
   private readonly skill: Skill;
   /** What it has seen: the other's place and speed, oldest first. */
   private readonly seen: { position: Vec3; velocity: Vec3 }[] = [];
@@ -100,6 +106,10 @@ export class Ace {
   /** Seconds it has been locked on, and until the next missile. */
   private sure = 0;
   private wait = 0;
+  /** The missile it is dropping flares against, bursts still to go, and seconds since the last. */
+  private fleeing: Threat | null = null;
+  private toDrop = 0;
+  private sinceDrop = Infinity;
   /** In its last turn away from a missile. */
   private breaking = false;
 
@@ -207,6 +217,7 @@ export class Ace {
     if (this.mood !== 'pull up') want.y = clamp(want.y, -clamp((f.position.y - FLOOR) / 900, -0.2, 0.9), clamp((CEILING - f.position.y) / 1500, -0.2, 1));
     normalize(want);
     this.hunt(dt, distance, rack);
+    this.decoy(f, dt, missile);
     this.shoot(f, dt, nose, target, distance);
     const { pitch, roll } = this.steer(f, nose, want, dt, lead);
     return { pitch, roll, yaw: 0, throttle, speedBrake: brake, gear: false };
@@ -270,6 +281,19 @@ export class Ace {
     // Both pass on the right, as the rules of the air have it, unless one side is clearly freer.
     const right = normalize(vec3(-f.velocity.z, 0, f.velocity.x));
     return length(miss) < 25 ? addScaled(right, UP, 0.4) : normalize(addScaled(vec3(), miss, -1));
+  }
+
+  private decoy(f: FlightState, dt: number, missile: Threat | null): void {
+    const { skill } = this;
+    this.sinceDrop += dt;
+    if (missile !== this.fleeing) {
+      this.fleeing = missile;
+      this.toDrop = missile && this.chance() < skill.flares ? skill.bursts : 0;
+    }
+    this.flaring = missile !== null && this.toDrop > 0 && this.sinceDrop > 1.6 && missile.age > Math.min(skill.notice, 1.5) && timeLeft(f, missile) < skill.flareAt;
+    if (!this.flaring) return;
+    this.toDrop--;
+    this.sinceDrop = 0;
   }
 
   /** Gun or missile: the player cannot know. Never the gun twice running while a missile is ready, or one who stays behind the player would only shoot. */

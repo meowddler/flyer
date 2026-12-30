@@ -51,16 +51,16 @@ export const lateness = (distance: number): number => Math.min(0.9, distance / 3
 /** Seconds from one beep to the next while the sight locks on, `hold` going from 0 to 1. */
 export const beepGap = (hold: number): number => 0.3 - 0.21 * clamp(hold, 0, 1);
 
-export type Alarm = 'pull up' | 'gear' | 'stall' | 'behind' | null;
+export type Alarm = 'pull up' | 'gear' | 'stall' | null;
 
 /** One alarm at a time, the most urgent first. */
-export const alarmOf = (danger: { ground: 'PULL UP' | 'GEAR UP' | null; stalled: boolean; chased: boolean }): Alarm =>
-  danger.ground === 'PULL UP' ? 'pull up' : danger.stalled ? 'stall' : danger.ground ? 'gear' : danger.chased ? 'behind' : null;
+export const alarmOf = (danger: { ground: 'PULL UP' | 'GEAR UP' | null; stalled: boolean }): Alarm =>
+  danger.ground === 'PULL UP' ? 'pull up' : danger.stalled ? 'stall' : danger.ground ? 'gear' : null;
 
-/** The parts of the missile warning: two beeps when the enemy begins to lock on, then a slow alarm, a fast one while locked or with a missile on its way, and two low beeps when it is over. */
-export type WarningPart = 'begin' | 'slow' | 'fast' | 'over' | null;
-/** How long the parts last that play once, s. */
-export const WARNING_ONCE = { begin: 1.41, over: 1 } as const;
+/** The parts of the missile warning: a slow alarm while the enemy is locking on (not when it is only behind: a real warning system would not know), a fast one while locked or with a missile on its way, and two low beeps when that missile is gone. */
+export type WarningPart = 'slow' | 'fast' | 'over' | null;
+/** How long the part lasts that plays once, s. */
+export const WARNING_ONCE = { over: 1 } as const;
 /** The fast alarm goes on this long after the lock, and the slow one this long after the enemy last had the player in its sight, s: in a hard turn it finds and loses the player over and over. */
 const GONE = 0.5;
 const LOST = 2;
@@ -79,11 +79,9 @@ export class WarningTune {
     const { part } = this;
     const age = now - this.since;
     if (now - this.locked < GONE) this.turnTo('fast', now);
-    else if (now - this.locking < LOST) {
-      if (part === null || part === 'over') this.turnTo('begin', now);
-      else if (part === 'fast' || (part === 'begin' && age >= WARNING_ONCE.begin)) this.turnTo('slow', now);
-    } else if (part === 'fast' || part === 'slow') this.turnTo('over', now);
-    else if ((part === 'begin' && age >= WARNING_ONCE.begin) || (part === 'over' && age >= WARNING_ONCE.over)) this.turnTo(null, now);
+    else if (now - this.locking < LOST) this.turnTo('slow', now);
+    else if (part === 'fast') this.turnTo('over', now);
+    else if (part === 'slow' || age >= WARNING_ONCE.over) this.turnTo(null, now);
     return this.part;
   }
 

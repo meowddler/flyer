@@ -3,7 +3,7 @@
  * `Mouse0`, `Mouse1`, `Mouse2` for the left, middle and right buttons.
  */
 export type Action =
-  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'missile' | 'mouseSteer'
+  | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'missile' | 'flares' | 'mouseSteer'
   | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
 
 /** One or two codes for each action. */
@@ -21,10 +21,11 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'speedBrake', label: 'Speed and wheel brakes (hold)', keys: ['KeyB'] },
   { id: 'fire', label: 'Fire the gun (hold)', keys: ['Space'] },
   { id: 'missile', label: 'Launch a homing missile (needs MISSILE LOCK)', keys: ['Mouse2', 'KeyC'] },
+  { id: 'flares', label: 'Drop flares against a missile', keys: ['KeyX'] },
   { id: 'gear', label: 'Landing gear', keys: ['KeyG'] },
   { id: 'mouseSteer', label: 'Steer with the mouse (hold)', keys: ['Mouse0'] },
-  { id: 'look', label: 'Look around (hold)', keys: ['Mouse1', 'KeyZ'] },
-  { id: 'lookBehind', label: 'Look behind (hold)', keys: ['KeyX'] },
+  { id: 'look', label: 'Look around (hold)', keys: ['ShiftLeft', 'Mouse1'] },
+  { id: 'lookBehind', label: 'Look behind (hold)', keys: ['AltLeft', 'KeyZ'] },
   { id: 'track', label: 'Track a target', keys: ['KeyT'] },
   { id: 'camera', label: 'Next camera', keys: ['KeyV'] },
   { id: 'recentre', label: 'Recentre the mouse stick', keys: ['KeyY'] },
@@ -42,8 +43,7 @@ export const defaultBindings = (): Bindings =>
 /** Why a code cannot be used, or null when it can. */
 export function refusal(code: string): string | null {
   if (/^Control/.test(code)) return 'Ctrl can close the tab when pressed with other keys.';
-  if (/^Shift/.test(code)) return 'Shift opens a Windows prompt when held or tapped.';
-  if (/^(Alt|Meta|OS|ContextMenu|PrintScreen)/.test(code)) return 'Windows uses that key.';
+  if (/^(Meta|OS|ContextMenu|PrintScreen)/.test(code)) return 'Windows uses that key.';
   if (/^(Tab|CapsLock|NumLock|ScrollLock|F1|F5|F6|F7|F11|F12|Browser\w*)$/.test(code)) return 'The browser or Windows uses that key.';
   if (code === 'Escape') return 'Esc always pauses.';
   if (/^Mouse/.test(code) && !/^Mouse[012]$/.test(code)) return 'The browser uses that button to go back and forward.';
@@ -76,16 +76,20 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
 }
 
 /** Actions that came after players had saved their keys, and what they take when their usual key has another job. */
-const ADDED: readonly Action[] = ['fire', 'missile', 'sound'];
+const ADDED: readonly Action[] = ['fire', 'missile', 'flares', 'sound'];
 const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
 
-/** What these three were on until the missile moved to the right mouse button. */
-const MOVED: Partial<Record<Action, string>> = { missile: 'KeyZ', look: 'Mouse2', recentre: 'KeyC' };
+type Moved = Partial<Record<Action, string>>;
+/** What these were on until the missile moved to the right mouse button, and until looking moved to Shift and Alt. */
+const MOVES: readonly { sign: Action; moved: Moved }[] = [
+  { sign: 'missile', moved: { missile: 'KeyZ', look: 'Mouse2', recentre: 'KeyC' } },
+  { sign: 'lookBehind', moved: { look: 'KeyZ', lookBehind: 'KeyX', flares: 'Digit1' } },
+];
 
-/** Keys saved before that move: whoever kept the old defaults gets the new ones, and a key the player chose stays. */
-function moveOn(from: Record<string, unknown>): Record<string, unknown> {
-  const { missile } = from;
-  if (missile !== undefined && !(Array.isArray(missile) && missile.length === 1)) return from;
+/** Keys saved before a move: whoever kept the old defaults gets the new ones, and a key the player chose stays. The `sign` had one key before it, and has two since. */
+function moveOn(from: Record<string, unknown>, { sign, moved: MOVED }: (typeof MOVES)[number]): Record<string, unknown> {
+  const known = from[sign];
+  if (known !== undefined && !(Array.isArray(known) && known.length === 1)) return from;
   const next = { ...from };
   const own = (id: Action): unknown[] => (Array.isArray(from[id]) ? (from[id] as unknown[]).filter((code) => code !== MOVED[id]) : []);
   const moved = ACTIONS.filter(({ id }) => id in MOVED);
@@ -98,7 +102,8 @@ function moveOn(from: Record<string, unknown>): Record<string, unknown> {
       used.add(code);
       codes.push(code);
     }
-    next[id] = codes;
+    // The usual keys in their usual order.
+    next[id] = keys.every((key) => codes.includes(key)) ? [...keys] : codes;
   }
   return next;
 }
@@ -109,7 +114,9 @@ export function readBindings(saved: unknown): Bindings {
   const { rocket, ...old } = saved as Record<string, unknown>;
   // The missile has taken the place of the rockets, and their key.
   if (rocket !== undefined) old['missile'] = rocket;
-  const from = moveOn(old);
+  // For a day, looking behind was on Ctrl.
+  if (Array.isArray(old['lookBehind']) && !Object.values(old).flat().includes('AltLeft')) old['lookBehind'] = old['lookBehind'].map((code: unknown) => (code === 'ControlLeft' ? 'AltLeft' : code));
+  const from = MOVES.reduce(moveOn, old);
   const seen = new Set<string>();
   const taken = new Set(Object.values(from).flat());
   const result = defaultBindings() as Record<Action, readonly string[]>;
@@ -127,6 +134,7 @@ export function readBindings(saved: unknown): Bindings {
 }
 
 const NAMES: Record<string, string> = {
+  ShiftLeft: 'Shift', ShiftRight: 'Right Shift', AltLeft: 'Alt', AltRight: 'Right Alt',
   Mouse0: 'Left mouse', Mouse1: 'Middle mouse', Mouse2: 'Right mouse', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
   Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\',
   Comma: ',', Period: '.', Slash: '/', IntlBackslash: '\\ (left)',

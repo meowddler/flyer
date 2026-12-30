@@ -310,7 +310,7 @@ describe('the missiles under the wings', () => {
 
 describe('the missile key', () => {
   /** As saved before the missile moved to the right mouse button. */
-  const before = { ...defaultBindings(), missile: ['KeyZ'], look: ['Mouse2'], recentre: ['KeyC'] };
+  const before = { ...defaultBindings(), missile: ['KeyZ'], look: ['Mouse2'], recentre: ['KeyC'], lookBehind: ['KeyX'], flares: ['Digit1'] };
 
   it('is the right mouse button, or C, also for players who had saved the old keys', () => {
     expect(defaultBindings().missile).toEqual(['Mouse2', 'KeyC']);
@@ -319,15 +319,26 @@ describe('the missile key', () => {
     expect(readBindings(older)).toEqual(defaultBindings());
   });
 
+  it('moves looking to Shift and Alt and the flares to X, for players who had saved the keys before that', () => {
+    const last = { ...defaultBindings(), look: ['Mouse1', 'KeyZ'], lookBehind: ['KeyX'], flares: ['Digit1'] };
+    expect(readBindings(last)).toEqual(defaultBindings());
+    const { flares: _, ...older } = last;
+    expect(readBindings(older)).toEqual(defaultBindings());
+    expect(readBindings({ ...defaultBindings(), lookBehind: ['ControlLeft', 'KeyZ'] })).toEqual(defaultBindings());
+    const mine = readBindings({ ...last, lookBehind: ['KeyU'], gear: ['ShiftLeft'] });
+    expect(mine).toMatchObject({ lookBehind: ['KeyU', 'AltLeft'], gear: ['ShiftLeft'], flares: ['KeyX'] });
+    expect(readBindings(mine)).toEqual(mine);
+  });
+
   it('leaves alone what a player chose', () => {
     const mine = readBindings({ ...before, missile: ['KeyJ'], gear: ['KeyZ'], up: ['KeyI', 'ArrowDown'] });
     expect(mine.missile).toEqual(['KeyJ', 'Mouse2']);
     expect([mine.gear, mine.up]).toEqual([['KeyZ'], ['KeyI', 'ArrowDown']]);
-    expect(mine.look[0]).toBe('Mouse1');
+    expect(mine.look).toEqual(['ShiftLeft', 'Mouse1']);
     const codes = Object.values(mine).flat();
     expect(new Set(codes).size).toBe(codes.length);
     // The rockets' key, from longer ago.
-    expect(readBindings({ ...before, rocket: ['KeyJ'], missile: ['Digit1'] }).missile[0]).toBe('KeyJ');
+    expect(readBindings({ ...before, rocket: ['KeyJ'], missile: ['Digit4'] }).missile[0]).toBe('KeyJ');
     expect(readBindings(mine)).toEqual(mine);
   });
 });

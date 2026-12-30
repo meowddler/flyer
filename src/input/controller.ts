@@ -43,7 +43,11 @@ export class InputController {
       // It would otherwise press a focused button, even when the gun has another key.
       if (e.code === 'Space' && this.active) e.preventDefault();
     });
-    window.addEventListener('keyup', (e) => this.lift(e.code));
+    window.addEventListener('keyup', (e) => {
+      // Letting go of Alt would move the keyboard to the browser's menu.
+      if (this.active && /^Alt/.test(e.code)) e.preventDefault();
+      this.lift(e.code);
+    });
     window.addEventListener('blur', () => this.liftAll());
     document.addEventListener('mousemove', (e) => {
       if (!this.active) return;
@@ -54,8 +58,10 @@ export class InputController {
     surface.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (!this.active) return;
-      if (this.look.held) this.look.scroll(e.deltaY);
-      else this.setThrottle(this.throttle - Math.sign(e.deltaY) * WHEEL_STEP);
+      // With Shift down the browser turns the wheel sideways.
+      const turn = e.deltaY || e.deltaX;
+      if (this.look.held) this.look.scroll(turn);
+      else this.setThrottle(this.throttle - Math.sign(turn) * WHEEL_STEP);
     }, { passive: false });
     surface.addEventListener('mousedown', (e) => {
       if (!this.active) return;
@@ -91,6 +97,10 @@ export class InputController {
 
   get homing(): boolean {
     return this.on('missile');
+  }
+
+  get flaring(): boolean {
+    return this.on('flares');
   }
 
   get firing(): boolean {

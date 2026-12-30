@@ -1,0 +1,17 @@
+{
+  "bursts": 6,
+  "perBurst": 12,
+  "gap": 0.1,
+  "wait": 1.5,
+  "life": 3.5,
+  "eject": 20,
+  "spread": 12,
+  "back": 15,
+  "drag": 60,
+  "nearest": 120,
+  "farthest": 2000,
+  "steady": 0.35,
+  "turning": 0.4,
+  "turningG": 6,
+  "wiser": 0.5
+}
