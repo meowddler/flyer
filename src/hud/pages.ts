@@ -1,3 +1,6 @@
+/** The pages of the menu. */
+export type MenuPage = 'main' | 'plan' | 'log' | 'settings' | 'keys';
+
 /** Where the player is, as far as the menus go. */
 export interface Place {
   /** A start is under way. */
@@ -6,7 +9,7 @@ export interface Place {
   /** The map is open. */
   map?: boolean;
   /** The menu page in sight, or null while flying. */
-  page: 'main' | 'settings' | null;
+  page: MenuPage | null;
   /** There is a flight to go back to. */
   started: boolean;
 }
@@ -16,8 +19,8 @@ export function onEscape({ opening, choosing, map, page, started }: Place): 'non
   if (opening) return 'none';
   if (map) return 'leave-map';
   if (choosing) return 'leave-chooser';
-  if (page === 'settings') return 'main-page';
   if (page === null) return 'pause';
+  if (page !== 'main') return 'main-page';
   return started ? 'resume' : 'none';
 }
 

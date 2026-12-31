@@ -12,6 +12,8 @@ export interface Settings {
   /** 0 to 1. */
   volume: number;
   muted: boolean;
+  /** The airbase a flight begins at, or a fight begins over. */
+  base: BaseName;
   start: StartPlace;
   time: DayTime;
   /** With an enemy or without. */
@@ -27,6 +29,8 @@ export interface Settings {
 
 export const MODES = ['free', 'practice'] as const;
 export type Mode = (typeof MODES)[number];
+export const BASES = ['home', 'mountain'] as const;
+export type BaseName = (typeof BASES)[number];
 export const PLACES = ['runway', 'shelter', 'air', 'map'] as const;
 export type StartPlace = (typeof PLACES)[number];
 /** Where a flight begins. A fight always begins in the air, and so does one from the map. */
@@ -36,7 +40,7 @@ export type DayTime = (typeof DAY_TIMES)[number];
 
 export const SENSITIVITY_RANGE = { min: 0.2, max: 3 } as const;
 const KEY = 'flyer.settings';
-const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, gEffects: true, volume: 0.7, muted: false, start: 'runway', time: 'evening', mode: 'practice', enemy: 'easy', jet: '', showControls: true };
+const DEFAULTS: Omit<Settings, 'keys'> = { mouseStick: true, mouseSensitivity: 1, invertY: false, gEffects: true, volume: 0.7, muted: false, base: 'home', start: 'runway', time: 'evening', mode: 'practice', enemy: 'easy', jet: '', showControls: true };
 
 /** Merge saved JSON over the defaults, ignoring anything malformed. */
 export function readSettings(json: string | null): Settings {
@@ -58,6 +62,7 @@ export function readSettings(json: string | null): Settings {
     volume: typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1 ? saved.volume : DEFAULTS.volume,
     muted: saved.muted === true,
     jet: typeof saved.jet === 'string' ? saved.jet : DEFAULTS.jet,
+    base: BASES.find((b) => b === saved.base) ?? DEFAULTS.base,
     // The place on the map is not kept.
     start: saved.start === 'map' ? 'air' : PLACES.find((p) => p === saved.start) ?? DEFAULTS.start,
     time: DAY_TIMES.find((t) => t === saved.time) ?? DEFAULTS.time,

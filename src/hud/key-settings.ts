@@ -5,7 +5,6 @@ import { element } from './menu';
 /** The menu page that changes keys. */
 export class KeySettings {
   private readonly page = element('menu-keys');
-  private readonly main = element('menu-main');
   private readonly list = element('key-list');
   private readonly message = element('key-message');
   private readonly swap = element<HTMLButtonElement>('key-swap');
@@ -17,9 +16,10 @@ export class KeySettings {
   constructor(
     private readonly settings: Settings,
     private readonly onChange: () => void,
+    /** Back to the menu's first page. */
+    private readonly leave: () => void,
   ) {
-    element('open-keys').addEventListener('click', () => this.open());
-    element('close-keys').addEventListener('click', () => this.close());
+    element('close-keys').addEventListener('click', leave);
     element('reset-keys').addEventListener('click', () => {
       this.change(defaultBindings());
       this.say('All keys are back to their defaults.');
@@ -33,7 +33,7 @@ export class KeySettings {
       const choosing = this.waiting !== null && this.offered === null;
       if (e.code === 'Escape') {
         if (this.waiting) this.stop('Nothing changed.');
-        else this.close();
+        else this.leave();
       } else if (choosing) this.choose(e.code);
       // Tab and Enter must still work the page.
       else {
@@ -56,18 +56,13 @@ export class KeySettings {
     this.page.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /** The page has just been opened, or left. */
   open(): void {
-    this.main.hidden = true;
-    this.page.hidden = false;
     this.stop('Pick a key to change it.');
-    element('close-keys').focus();
   }
 
   close(): void {
     this.stop('');
-    this.page.hidden = true;
-    this.main.hidden = false;
-    if (!element('menu').hidden) element('open-keys').focus();
   }
 
   /** The press that chose the left button also ends in a click, which would start choosing again. */

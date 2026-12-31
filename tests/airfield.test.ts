@@ -283,7 +283,7 @@ describe('the squadrons', () => {
       return `${strip} ${heading === 0 ? 'south' : 'north'}`;
     });
     expect(new Set(ends).size).toBe(4);
-    for (const s of HOME_BASE.squadrons) expect(HOME_BASE.buildings.some((b) => b.kind === 'hangar' && b.x === s.hangar.x && b.z === s.hangar.z), s.name).toBe(true);
+    for (const s of HOME_BASE.squadrons) expect(HOME_BASE.buildings.some((b) => b.kind === 'hangar' && b.x === s.hangar!.x && b.z === s.hangar!.z), s.name).toBe(true);
     expect(startOf(HOME_BASE, 'unknown', 'shelter')).toBe(HOME_BASE.starts.runway);
   });
 

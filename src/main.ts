@@ -6,16 +6,19 @@ import { HOME_BASE } from './data/airfields';
 import { FLARE, MISSILE } from './data/weapons';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
+import { Clicks } from './audio/clicks';
 import { Sound } from './audio/sound';
 import { bearingTo, groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
 import { KeySettings } from './hud/key-settings';
 import { MapPage, type Mark } from './hud/map';
 import { MAP_SIZE } from './render/map-picture';
-import { element, Menu } from './hud/menu';
-import { onEscape } from './hud/pages';
+import { planOf } from './hud/base-plan';
+import { BASE_NAMES, element, Menu } from './hud/menu';
+import { type MenuPage, onEscape } from './hud/pages';
 import { keyName } from './input/bindings';
 import { type Command, InputController } from './input/controller';
-import { loadSettings, type Mode, placeOf, saveSettings } from './input/settings';
+import { Logbook } from './input/logbook';
+import { type BaseName, BASES, loadSettings, type Mode, placeOf, saveSettings } from './input/settings';
 import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
@@ -24,10 +27,11 @@ import { Sight } from './hud/sight';
 import { Seeker } from './hud/seeker';
 import { JetVapour } from './render/vapour';
 import { Missiles } from './render/missiles';
+import { Dive, DIVES } from './render/dive';
 import { Patrol } from './render/patrol';
-import { SWING_TIME, TitleView } from './render/title';
+import { SHOTS, SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
-import { middleOf, placeInArena, startOf, surfaceAt, timeToImpact } from './sim/airfield';
+import { middleOf, type Outpost, placeInArena, startAtBase, surfaceAt, timeToImpact } from './sim/airfield';
 import { indicatedAirspeed } from './sim/atmosphere';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
@@ -53,6 +57,13 @@ const PARKED: JetPose = {
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0,
 };
 
+/** The main screen looks at the jet from one side for this long, s, before it cuts to another. */
+const SHOT_TIME = 14;
+/** Somebody who wants no motion sees the dive at this moment, s. */
+const DIVE_STILL = 6;
+/** Well above the land round each base, m. */
+const HIGH_START: Record<BaseName, number> = { home: HOME_BASE.starts.air.position.y, mountain: 4000 };
+
 const shuffled = <T>(things: readonly T[]): T[] => things.map((thing) => ({ thing, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ thing }) => thing);
 
 interface Rival {
@@ -65,10 +76,15 @@ function startGame(): void {
   const jetBy = (id: string): AircraftSpec => AIRCRAFT.find((a) => a.id === id) ?? AIRCRAFT[0]!;
   /** The jet being flown, or about to be. */
   let spec = jetBy(settings.jet);
+  /** The chosen base when it is not the first one, and the middle of either. */
+  const outpost = (): Outpost | null => (settings.base === 'mountain' ? HOME_BASE.others?.[0] ?? null : null);
+  const baseMiddle = (): { x: number; z: number } => outpost() ?? middleOf(HOME_BASE.runways[0]);
   /** Where a flight in this jet begins: with its squadron, or in the air. */
   const spawnFor = (jet: AircraftSpec): Spawn => {
     const place = placeOf(settings);
-    return place === 'air' ? HOME_BASE.starts.air : startOf(HOME_BASE, jet.id, place);
+    if (place !== 'air') return startAtBase(HOME_BASE, outpost(), jet.id, place);
+    const { x, z } = baseMiddle();
+    return { ...HOME_BASE.starts.air, position: { x, y: HIGH_START[settings.base], z } };
   };
   let simulation = new Simulation(spec, spawnFor(spec), HOME_BASE);
   let standing = parkedHeight(spec);
@@ -105,11 +121,13 @@ function startGame(): void {
   showKeys();
   controlsList.show(settings.showControls);
   /** The track key goes from the enemy to the runway to nothing. */
-  const landmarks = HOME_BASE.runways.map((r) => new Vector3(middleOf(r).x, 0, middleOf(r).z));
+  const others = HOME_BASE.others ?? [];
+  const landmarks = [...HOME_BASE.runways.map((r) => new Vector3(middleOf(r).x, 0, middleOf(r).z)), ...others.map((o) => new Vector3(o.x, o.height, o.z))];
   /** The runway being tracked: whichever was nearest when the key was pressed. */
   let landmark = landmarks[0]!;
   /** What the cockpit's screens can show: the runways, and the enemy while there is one. */
-  const contacts: Contact[] = HOME_BASE.runways.map((r, i) => ({ kind: 'runway', position: landmarks[i]!, heading: 0, length: r.maxZ - r.minZ }));
+  const contacts: Contact[] = [...HOME_BASE.runways.map((runway) => ({ runway, turn: 0 })), ...others.map((o) => ({ runway: o.field.runways[0], turn: o.turn * DEG }))]
+    .map(({ runway, turn }, i) => ({ kind: 'runway', position: landmarks[i]!, heading: turn, length: runway.maxZ - runway.minZ }));
   const sound = new Sound();
   const setVolume = (): void => sound.setVolume(settings.muted ? 0 : settings.volume);
   setVolume();
@@ -136,19 +154,28 @@ function startGame(): void {
   let rolled = 0;
   /** The place chosen on the map, or null. */
   let drop: Spawn | null = null;
-  /** Where the next flight begins: on the map, with the squadron, or anywhere in the circle round it. */
-  const newSpawn = (): Spawn => settings.mode === 'free' && settings.start === 'map' && drop ? drop : placeOf(settings) !== 'air' ? spawnFor(spec)
-    : { ...HOME_BASE.starts.air, ...placeInArena(middleOf(HOME_BASE.runways[0]), Math.random, HOME_BASE) };
+  /** Where the next flight begins: on the map, with the squadron, or anywhere in the circle round the base. */
+  const newSpawn = (jet = spec): Spawn => settings.mode === 'free' && settings.start === 'map' && drop ? drop : placeOf(settings) !== 'air' ? spawnFor(jet)
+    : { ...HOME_BASE.starts.air, ...placeInArena(baseMiddle(), Math.random, HOME_BASE) };
+  /** The base the flight began at. */
+  let flownFrom = settings.base;
   const respawn = (): void => {
+    if (settings.base !== flownFrom) {
+      // To the other base, across half the map.
+      startAt(newSpawn());
+      return;
+    }
     simulation.spawn = newSpawn();
     simulation.respawn();
   };
+  const logbook = Logbook.load();
+  const clicks = new Clicks(() => (settings.muted ? 0 : settings.volume));
   let showStats = false;
   const pause = (): void => {
     if (paused) return;
     paused = true;
     input.setActive(false);
-    keySettings.close();
+    logbook.save();
     menu.show('pause');
   };
   const resume = (): void => {
@@ -211,26 +238,54 @@ function startGame(): void {
   };
   /**
    * The jet on the main screen stands exactly where a flight from the ground starts, so the camera can go straight on into it.
-   * For a start in the air it flies its patrol, and the flight starts wherever that has taken it.
+   * For a start in the air it circles the first base, or dives between the peaks round the other, and the flight starts wherever that has taken it.
    */
   const ramp = { position: new Vector3(0, 2, 0), orientation: new Quaternion(), heading: 0 };
-  /** The land round the airbase, worked out before the first picture. */
-  const landReady = environment.begin(new Vector3(0, 30, -1500));
   const patrol = new Patrol(landmarks[0]!, HOME_BASE.starts.air.position.y, HOME_BASE.starts.air.airspeed);
+  const dive = new Dive(spec);
   // Somewhere else on its circle each time.
   patrol.heading = Math.random() * 2 * Math.PI;
   patrol.step(0, 0);
-  let place = placeOf(settings);
-  let aloft = place === 'air';
+  let parked = placeOf(settings);
+  let base = settings.base;
+  let aloft = parked === 'air';
+  /** The jet on show is in a dive, and which one of them, or which comes next. */
+  let [diving, run] = [false, Math.floor(Math.random() * DIVES.length)];
+  const beginDive = (next: AircraftSpec): void => {
+    diving = true;
+    vapours.me.clear();
+    dive.begin(next, DIVES[run]!, stillness.matches ? DIVE_STILL : 0);
+  };
+  /** Which way the main screen looks at the jet, and for how long it has. */
+  let [shot, shotAge] = [0, 0];
+  /** The place the main screen shows, or is about to. */
+  const titleSpot = (): Vector3 => {
+    if (placeOf(settings) === 'air') {
+      if (settings.base === 'home') return patrol.position.clone();
+      const { x, y, z } = DIVES[run]!;
+      return new Vector3(x, y, z);
+    }
+    const { x, y, z } = spawnFor((shown ?? { spec }).spec).position;
+    return new Vector3(x, y + 3, z);
+  };
+  /** The land round the first airbase, where the jets are chosen, worked out before the first picture, and round the other if a flight begins there. */
+  const landReady = environment.begin(new Vector3(0, 30, -1500)).then(() => (settings.base === 'home' ? undefined : environment.prepare(titleSpot())));
   const setScene = (): void => {
-    place = placeOf(settings);
-    aloft = place === 'air';
+    parked = placeOf(settings);
+    if (base !== settings.base) shot = shotAge = 0;
+    base = settings.base;
+    aloft = parked === 'air';
+    if (!aloft || base === 'home') diving = false;
     if (!shown) return;
     apron.show(null);
+    const squadron = (outpost()?.field ?? HOME_BASE).squadrons.find((q) => q.jets.includes(shown!.spec.id))?.name;
+    menu.stand(`${squadron ? `${squadron}, ` : ''}${BASE_NAMES[base].toLowerCase()}`);
     const { flight, spawn } = new Simulation(shown.spec, spawnFor(shown.spec), HOME_BASE);
     if (aloft) {
       patrol.alpha = flight.alpha;
       patrol.step(0, 0);
+      // Asked again when the player flies: then the dive goes on.
+      if (base === 'mountain' && !diving) beginDive(shown.spec);
     } else {
       ramp.position.copy(flight.position);
       ramp.orientation.copy(flight.orientation);
@@ -241,22 +296,47 @@ function startGame(): void {
     shown.model.update({
       ...PARKED, throttle: spawn.throttle, gear: flight.gear, flaps: flight.flaps, compression: [nose!.compression, left!.compression, right!.compression],
     });
-    const { position: at, orientation: facing } = aloft ? patrol : ramp;
+    const { position: at, orientation: facing } = diving ? dive : aloft ? patrol : ramp;
     root.position.copy(at);
     root.quaternion.copy(facing);
     scene.add(root, title.shade);
   };
   /** From one starting place to another on the main screen: only the picture dims, and the menu stays in use. */
   const moveScene = (): void => {
-    if (flown || chooser.open || place === placeOf(settings)) return;
+    if (flown || chooser.open || (parked === placeOf(settings) && base === settings.base)) return;
+    dim(setScene);
+  };
+  /** Dim the main screen's picture, wait for the land where it goes next, change it, and come back. The last call wins. */
+  let dims = 0;
+  /** The picture is on its way to another place, and the player has asked to fly from there. */
+  let [dimmed, flyAfter] = [false, false];
+  const dim = (change: () => void): void => {
+    const turn = ++dims;
+    dimmed = true;
     view.classList.add('away');
-    setTimeout(() => {
-      if (!flown && !chooser.open) setScene();
+    setTimeout(async () => {
+      if (!flown) await environment.prepare(titleSpot());
+      if (turn !== dims) return;
+      if (!flown && !chooser.open && opening === null) change();
       view.classList.remove('away');
+      dimmed = false;
+      if (flyAfter && !chooser.open && !map.open) fly();
+      flyAfter = false;
     }, 200);
+  };
+  /** Look at the jet from another side. */
+  const cutTo = (next: number): void => {
+    shotAge = 0;
+    if (diving) run = (run + 1) % DIVES.length;
+    dim(() => {
+      shot = next;
+      if (diving && shown) beginDive(shown.spec);
+    });
   };
   const present = (next: Jet): void => {
     shown = next;
+    shot = shotAge = 0;
+    diving = false;
     next.model.update(PARKED);
     takeSeat(next.model.cockpit, false);
     if (chooser.open) apron.show(next.model.root, parkedHeight(next.spec));
@@ -398,7 +478,8 @@ function startGame(): void {
     } else if (shown) void readyRival();
   };
   /** Make the jet on show the one being flown. */
-  const launch = (next: Jet): void => {
+  const launch = (next: Jet, spawn = spawnFor(next.spec)): void => {
+    flownFrom = settings.base;
     apron.show(null);
     shown = wanted = null;
     chooser.hide();
@@ -412,7 +493,7 @@ function startGame(): void {
       flown = next;
       spec = next.spec;
       standing = parkedHeight(spec);
-      simulation = new Simulation(spec, spawnFor(spec), HOME_BASE);
+      simulation = new Simulation(spec, spawn, HOME_BASE);
       lastSpawn = 0;
       rolled = 0;
       settings.jet = spec.id;
@@ -430,6 +511,10 @@ function startGame(): void {
       loading(null);
       return;
     }
+    if (dimmed && !flown && !chooser.open) {
+      flyAfter = true;
+      return;
+    }
     const next = shown;
     if (next === flown) {
       launch(next);
@@ -443,19 +528,23 @@ function startGame(): void {
       opening = 0;
       document.body.classList.add('opening');
     } else {
+      const spawn = newSpawn(next.spec);
+      const { x, y, z } = spawn.position;
       fade(() => {
-        launch(next);
+        launch(next, spawn);
         resume();
-      });
+      }, () => environment.prepare(new Vector3(x, y, z)));
     }
   };
   /** Begin at a place on the map, once the land there is ready to be seen. */
   const startAt = (spawn: Spawn): void => {
     const { x, y, z } = spawn.position;
     fade(() => {
-      if (shown) launch(shown);
+      if (shown) launch(shown, spawn);
       menu.hide();
-      respawn();
+      flownFrom = settings.base;
+      simulation.spawn = spawn;
+      simulation.respawn();
       resume();
     }, () => environment.prepare(new Vector3(x, y, z)));
   };
@@ -467,9 +556,11 @@ function startGame(): void {
   };
   /** The map was opened from a flight, with its key, and not from the menu. */
   let fromFlight = false;
+  let mapFrom: MenuPage = 'main';
   const openMap = (): void => {
     drawMap();
     fromFlight = !paused;
+    mapFrom = menu.page ?? 'main';
     paused = true;
     input.setActive(false);
     menu.hide();
@@ -485,7 +576,7 @@ function startGame(): void {
     map.hide();
     if (settings.start === 'map' && !drop) settings.start = 'air';
     if (fromFlight) resume();
-    else menu.show(started ? 'pause' : 'title');
+    else menu.show(started ? 'pause' : 'title', mapFrom);
   };
   const map = new MapPage(HOME_BASE, {
     back: closeMap,
@@ -494,7 +585,6 @@ function startGame(): void {
       settings.start = 'map';
       map.hide();
       menu.show(started ? 'pause' : 'title');
-      moveScene();
       if (flown) startAt(spawn);
       else fly();
     },
@@ -510,8 +600,8 @@ function startGame(): void {
     opening = null;
     document.body.classList.remove('opening');
     if (aloft) {
-      const { x, y, z } = patrol.position;
-      simulation.spawn = { ...HOME_BASE.starts.air, position: { x, y, z }, heading: patrol.heading };
+      const { position: { x, y, z }, heading, airspeed } = diving ? dive : patrol;
+      simulation.spawn = { ...HOME_BASE.starts.air, position: { x, y, z }, heading, airspeed };
       simulation.respawn();
     }
     resume();
@@ -535,13 +625,17 @@ function startGame(): void {
       scene.add(flown.model.root);
     } else {
       flyWhenLoaded = false;
-      if (shown) present(shown);
+      const next = shown;
+      if (next) {
+        dim(() => present(next));
+      }
     }
     menu.show(started ? 'pause' : 'title');
   };
   /** Give up the flight for the main screen. */
   const leave = (): void => fade(() => {
     const jet = flown!;
+    logbook.save();
     flown = null;
     endCombat();
     started = false;
@@ -549,7 +643,7 @@ function startGame(): void {
     jet.model.cockpit.view.removeFromParent();
     menu.show('title');
     present(jet);
-  });
+  }, () => environment.prepare(titleSpot()));
   /** The gear's limit as the display would show it at this height: thin air lets it go faster. */
   const gearKnots = (): number => {
     const { airspeed, position } = simulation.flight;
@@ -604,8 +698,9 @@ function startGame(): void {
   const menu = new Menu(settings, {
     go: () => (started ? resume() : fly()),
     restart: () => {
+      const far = settings.base !== flownFrom;
       respawn();
-      resume();
+      if (!far) resume();
     },
     choose,
     map: openMap,
@@ -622,7 +717,20 @@ function startGame(): void {
       combat?.setLevel(settings.enemy);
       saveSettings(settings);
     },
+    turned: (page) => {
+      if (page === 'keys') keySettings.open();
+      else keySettings.close();
+      if (page === 'log') writeLog();
+    },
+    clearLog: () => {
+      logbook.clear();
+      menu.turnTo('log');
+    },
+    sound: (kind) => clicks.play(kind),
   });
+  const writeLog = (): void => menu.writeLog(logbook.log, CARDS.map(({ id }) => ({ id, name: jetBy(id).name })));
+  // The plan of each base on its card, from the base's own file.
+  [HOME_BASE, ...others.map((o) => o.field)].forEach((field, i) => element('bases').querySelector(`[value="${BASES[i]}"] + .face`)?.prepend(planOf(field)));
   const chooser = new Chooser(
     CARDS.map((card) => ({ card, spec: jetBy(card.id) })), {
       pick: (id) => void pick(id), fly, back, drag: (across, down) => apron.drag(across, down), scroll: (direction) => apron.scroll(direction),
@@ -631,8 +739,12 @@ function startGame(): void {
   const keySettings = new KeySettings(settings, () => {
     showKeys();
     saveSettings(settings);
+  }, () => {
+    clicks.play('back');
+    menu.turnTo('main');
   });
   window.addEventListener('blur', pause);
+  window.addEventListener('pagehide', () => logbook.save());
   menu.show('title');
   // The last choice starts loading behind the menu.
   void pick(spec.id);
@@ -653,8 +765,11 @@ function startGame(): void {
   let controls: FlightInputs = { pitch: 0, roll: 0, yaw: 0, throttle: simulation.spawn.throttle, speedBrake: false, gear: simulation.flight.gear > 0 };
   let lastTime = performance.now();
   let lastSpawn = 0;
+  let flights = 0;
   let [turning, lastCourse] = [0, 0];
   let smoothedFrame = 1 / 60;
+  /** Where the menu's panel ends, in pixels. */
+  let side = 480;
 
   /** The nearest of the enemy's missiles that is after the player, or null. */
   const nearestMissile = ({ missiles: flying }: Combat['theirs'], from: Vector3): { position: { x: number; y: number; z: number }; distance: number } | null =>
@@ -716,15 +831,15 @@ function startGame(): void {
       return;
     }
     if (opening !== null) {
-      opening += Math.min(elapsed, 0.1) / SWING_TIME;
-      if (aloft) patrol.step(Math.min(elapsed, 0.1), opening);
+      opening += Math.min(elapsed, 0.1) / SWING_TIME[diving ? 'dive' : parked === 'shelter' && base === 'mountain' ? 'shelter' : 'open'];
+      if (aloft) (diving ? dive : patrol).step(Math.min(elapsed, 0.1), opening);
       if (opening >= 1) endOpening();
     }
     if (!flown || opening !== null) {
       const swing = opening ?? 0;
       const still = stillness.matches ? 0 : Math.min(elapsed, 0.1);
-      if (aloft && opening === null) patrol.step(still, 0);
-      const { position: at, orientation: facing } = aloft ? patrol : ramp;
+      if (aloft && opening === null) (diving ? dive : patrol).step(still, 0);
+      const { position: at, orientation: facing } = diving ? dive : aloft ? patrol : ramp;
       const next = flown ?? shown;
       const root = next?.model.root;
       missiles.hang(root && settings.mode !== 'free' ? root : null, next?.spec ?? spec, MISSILE.count);
@@ -733,11 +848,24 @@ function startGame(): void {
       rig.snap(facing);
       rig.update({
         position: at, orientation: facing, velocity: { x: 0, y: 0, z: 0 }, buffet: 0,
-        ...(aloft ? { airspeed: patrol.airspeed, alpha: patrol.alpha, gear: 0 } : { airspeed: 0, alpha: 0, gear: 1 }),
+        ...(aloft ? { airspeed: (diving ? dive : patrol).airspeed, alpha: (diving ? dive : patrol).alpha, gear: 0 } : { airspeed: 0, alpha: 0, gear: 1 }),
       }, PLAIN_VIEW, 0);
-      const side = Math.min(width * 0.4, 560);
-      const stage = width < 800 ? { x: 0, y: 0, width, height: height * 0.4 } : { x: side, y: 0, width: width - side, height };
-      title.update(still, at, rig.camera, swing, stage, width, height, aloft ? patrol.heading : ramp.heading, aloft);
+      const shots = SHOTS[aloft ? 'air' : parked === 'shelter' ? 'shelter' : 'runway'];
+      shotAge += still;
+      // Not while the player is on another page, looking at what they have changed.
+      if (diving ? dive.done && !dimmed && opening === null : shotAge > SHOT_TIME && opening === null && menu.page === 'main' && shown) cutTo((shot + 1) % shots.length);
+      // The jet stands clear of the panel, and moves over when the panel grows. The panel leans, so its middle counts.
+      if (opening === null && menu.page) side = Math.min(menu.edge - 48, width * 0.6);
+      const stage = width < 800 ? { x: 0, y: 0, width, height: height * 0.36 } : { x: side, y: 0, width: width - side, height: height * 0.92 };
+      title.update(still, at, rig.camera, swing, stage, width, height, diving ? dive.heading : aloft ? patrol.heading : ramp.heading, {
+        shot: diving ? dive.shot : shots[shot % shots.length]!, ground: aloft ? 0 : surfaceAt(HOME_BASE, at.x, at.z), aloft, walled: parked === 'shelter' && base === 'mountain',
+      });
+      if (diving && next) {
+        const { g, effort, time, mach, airspeed, alpha } = dive;
+        next.model.update({ ...PARKED, throttle: 1, afterburner: effort, pitch: clamp((g - 1) / 9, 0, 1), gear: 0, compression: [0, 0, 0], time });
+        // Real cloud, as in the flight: from the G, the speed and the air of this dive.
+        vapours.me.update(next.spec, { g, mach, airspeed, alpha, time, crashed: false, position: at }, at, facing, scene, title.camera.position, Math.min(elapsed, 0.1));
+      }
       environment.update(title.camera.position);
       environment.airbase.jetShade.mesh.visible = false;
       renderer.info.reset();
@@ -758,8 +886,15 @@ function startGame(): void {
       input.reset(simulation.spawn.throttle, flight.gear > 0);
       gearNote.at = -Infinity;
       rig.snap(orientation);
-      // After being shot down, somewhere else.
-      simulation.spawn = newSpawn();
+      // After being shot down, somewhere else. Another base waits for a restart, which has its land ready.
+      if (settings.base === flownFrom) simulation.spawn = newSpawn();
+      flights++;
+    }
+    if (!paused) {
+      logbook.step(dt, {
+        jet: spec.id, flight: flights, onGround: flight.onGround, crashed: flight.crashed, shotDown: flight.crashReason === 'SHOT DOWN',
+        airspeed: flight.airspeed, mach: flight.mach, g: flight.g, height: flight.position.y, kills: combat?.kills ?? 0,
+      });
     }
 
     const events = combat?.events.splice(0) ?? [];
@@ -895,7 +1030,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, patrol, title, apron, sound, renderer, rig, environment, input, settings, scene, vapours },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sound, renderer, rig, environment, input, settings, scene, vapours },
     });
   }
 }

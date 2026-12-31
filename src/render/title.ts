@@ -1,18 +1,34 @@
 import { Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
 
-/** How long the camera takes to swing in behind the jet, s. */
-export const SWING_TIME = 1.5;
+/** How long the camera takes to swing in behind the jet, s: longer out of a shelter, where it walks in past the wing, and in a dive, where the jet has to level out. */
+export const SWING_TIME = { open: 1.9, shelter: 2.6, dive: 3.4 } as const;
 /** Half the size of the biggest jet, m. */
 const REACH = 11;
 const FOV = 32;
-/** Where the camera stands, seen from the jet: rad round from the nose towards the right wing. */
-const BEARING = -0.55;
-/** How far it drifts to each side of that, rad, and how fast, rad/s. */
-const DRIFT = 0.32;
+/**
+ * One way to look at the jet while the menu is open. `bearing` is where the camera stands, rad round from the nose towards the right wing, `drift` how
+ * far it swings to each side of that, `height` how far above the ground, or above the jet in the air, m, and `far` how far away, 1 for just the jet.
+ */
+export interface Shot {
+  bearing: number; drift: number; height: number; far: number;
+  /** The lens, degrees from top to bottom: a wide one stands nearer and shows more speed. How far the camera leans to the right and how hard it shakes, rad. */
+  lens?: number; tilt?: number; shake?: number;
+}
+export const SHOTS = {
+  // From the front, along the wing, and down the runway past the tail.
+  runway: [{ bearing: -0.55, drift: 0.32, height: 2.6, far: 1 }, { bearing: -2.45, drift: 0.2, height: 3.4, far: 1.05 }, { bearing: -1.35, drift: 0.22, height: 1.5, far: 1 }, { bearing: 0.7, drift: 0.2, height: 9, far: 1.5 }],
+  // From the front only: behind the jet are the walls.
+  shelter: [{ bearing: -0.5, drift: 0.16, height: 2.2, far: 1 }, { bearing: 0.42, drift: 0.16, height: 1.5, far: 1.08 }, { bearing: -0.3, drift: 0.1, height: 4.6, far: 1.15 }],
+  air: [{ bearing: -0.55, drift: 0.32, height: 2.2, far: 1 }, { bearing: -2.3, drift: 0.25, height: 4.5, far: 1.15 }, { bearing: -1.5, drift: 0.2, height: -2.5, far: 1 }, { bearing: 0.8, drift: 0.25, height: 7, far: 1.3 }],
+} as const satisfies Record<string, readonly Shot[]>;
 const DRIFT_RATE = 0.09;
-const HEIGHT = 2.6;
-/** In the air, how far above the jet. */
-const HEIGHT_ALOFT = 2.2;
+/** In a shelter the camera passes the jet this near, m: outside the widest wing, and clear of the walls. */
+const PASS = 10.5;
+/** The door is this far ahead of a jet in its shelter, and well outside it the camera may stand anywhere, m. */
+const [DOOR, OUTSIDE] = [16, 27];
+/** Where the main screen's jet is. `ground` is the height it stands on, m. */
+export interface Setting { shot: Shot; ground: number; aloft: boolean; /** It stands between walls. */ walled: boolean }
+const PLAIN: Setting = { shot: SHOTS.runway[0], ground: 0, aloft: false, walled: false };
 const UP = new Vector3(0, 1, 0);
 
 /** The free part of the window, in pixels. */
@@ -40,31 +56,41 @@ export class TitleView {
   readonly shade = groundShade(false);
   private time = 0;
   private readonly look = new Quaternion();
+  private readonly lean = new Quaternion();
   private readonly matrix = new Matrix4();
 
   /** `swing` runs from 0, on the title, to 1, exactly where `end` is. The jet is at `jet`, its nose towards `heading`, clockwise from -Z, rad. */
-  update(dt: number, jet: Vector3, end: PerspectiveCamera, swing: number, stage: Stage, width: number, height: number, heading = 0, aloft = false): void {
+  update(dt: number, jet: Vector3, end: PerspectiveCamera, swing: number, stage: Stage, width: number, height: number, heading = 0, { shot, ground, aloft, walled }: Setting = PLAIN): void {
     this.time += dt;
     const { camera, shade } = this;
     const k = ease(swing);
+    const { lens = FOV, tilt = 0, shake = 0 } = shot;
     shade.visible = !aloft;
-    shade.position.set(jet.x, 0.02, jet.z);
+    shade.position.set(jet.x, ground + 0.02, jet.z);
     shade.rotation.y = -heading;
     shade.material.uniforms['uDark']!.value = 0.85 * (1 - k);
     const across = (REACH * height) / Math.max(stage.width, 1);
     const up = (REACH * 0.42 * height) / Math.max(stage.height, 1);
-    const far = Math.max(across, up) / Math.tan((FOV * Math.PI) / 360);
-    const bearing = BEARING + DRIFT * Math.sin(this.time * DRIFT_RATE);
+    const far = Math.max(across, up) / Math.tan((lens * Math.PI) / 360) * shot.far;
+    const bearing = shot.bearing + shot.drift * Math.sin(this.time * DRIFT_RATE);
     // Round the jet rather than straight there, which would go through it.
     const gap = end.position.clone().sub(jet);
     const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
-    const behind = -Math.abs(Math.atan2(gap.x * cos + gap.z * sin, gap.x * sin - gap.z * cos));
-    const angle = heading + mix(bearing, behind, k);
+    const behind = (shot.bearing < 0 ? -1 : 1) * Math.abs(Math.atan2(gap.x * cos + gap.z * sin, gap.x * sin - gap.z * cos));
+    const angle = mix(bearing, behind, k);
     const radius = mix(far, Math.hypot(gap.x, gap.z), k);
-    camera.position.set(jet.x + Math.sin(angle) * radius, mix(aloft ? jet.y + HEIGHT_ALOFT : HEIGHT, end.position.y, k), jet.z - Math.cos(angle) * radius);
+    const ahead = Math.cos(angle) * radius;
+    let aside = Math.sin(angle) * radius;
+    if (walled) {
+      const room = mix(PASS, 60, ease((ahead - DOOR) / (OUTSIDE - DOOR)));
+      aside = room * Math.tanh(aside / room);
+    }
+    camera.position.set(jet.x + cos * aside + sin * ahead, mix((aloft ? jet.y : ground) + shot.height, end.position.y, k), jet.z + sin * aside - cos * ahead);
     this.look.setFromRotationMatrix(this.matrix.lookAt(camera.position, jet, UP));
+    const t = this.time;
+    this.look.multiply(this.lean.set(Math.sin(t * 53) * shake, Math.sin(t * 41 + 1) * shake, Math.sin((-tilt) / 2) + Math.sin(t * 47 + 2) * shake, 1).normalize());
     camera.quaternion.copy(this.look).slerp(end.quaternion, k * k);
-    camera.fov = mix(FOV, end.fov, k);
+    camera.fov = mix(lens, end.fov, k);
     camera.aspect = width / height;
     // Slide the picture so that the jet stands clear of the menu.
     const right = (stage.x + stage.width / 2 - width / 2) * (1 - k);

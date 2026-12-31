@@ -14,49 +14,89 @@
       <dl id="controls-list"></dl>
     </aside>
     <main id="menu">
-      <div id="menu-main">
+      <div id="slab"></div>
+      <div id="menu-main" class="page">
         <h1 id="menu-title">Flyer</h1>
-        <div id="menu-load">
-          <p id="menu-jet"></p>
-          <progress id="menu-bar" max="1" aria-label="Loading the jet" hidden></progress>
-          <p id="menu-status" role="status"></p>
-          <button id="menu-retry" type="button" class="quiet" hidden>Try again</button>
-        </div>
-        <div id="mode" class="choice" role="radiogroup" aria-label="Mode">
-          <label><input type="radio" name="mode" value="free" /><span>Free flight</span></label>
-          <label><input type="radio" name="mode" value="practice" /><span>Practice</span></label>
-        </div>
-        <button id="start" type="button" class="item">Fly</button>
-        <button id="restart" type="button" class="item" hidden>Restart</button>
-        <div id="start-from" class="choice" data-name="Start" role="radiogroup" aria-label="Start from">
-          <label><input type="radio" name="start-from" value="runway" /><span>Runway</span></label>
-          <label><input type="radio" name="start-from" value="shelter" /><span>Shelter</span></label>
-          <label><input type="radio" name="start-from" value="air" /><span>In the air</span></label>
-          <label><input type="radio" name="start-from" value="map" /><span>On the map</span></label>
-        </div>
-        <div id="day-time" class="choice" data-name="Time" role="radiogroup" aria-label="Time of day">
-          <label><input type="radio" name="day-time" value="morning" /><span>Morning</span></label>
-          <label><input type="radio" name="day-time" value="afternoon" /><span>Afternoon</span></label>
-          <label><input type="radio" name="day-time" value="evening" /><span>Evening</span></label>
-        </div>
-        <div id="enemy" class="choice" data-name="Enemy" role="radiogroup" aria-label="Enemy">
-          <label><input type="radio" name="enemy" value="practice" /><span>Harmless</span></label>
-          <label><input type="radio" name="enemy" value="easy" /><span>Easy</span></label>
-          <label><input type="radio" name="enemy" value="normal" /><span>Medium</span></label>
-          <label><input type="radio" name="enemy" value="hard" /><span>Hard</span></label>
-        </div>
-        <p id="no-enemy" class="choice" data-name="Enemy">None. The sky is yours.</p>
-        <button id="open-map" type="button" class="item">Map</button>
-        <button id="change-jet" type="button" class="item">Choose jet</button>
-        <button id="open-settings" type="button" class="item">Settings</button>
-        <button id="open-keys" type="button" class="item">Controls</button>
-        <button id="main-menu" type="button" class="item" hidden>Main menu</button>
+        <nav id="menu-items">
+          <button id="start" type="button" class="item">Fly</button>
+          <button id="restart" type="button" class="item" data-hint="Begin this flight again." hidden>Restart</button>
+          <button id="open-plan" type="button" class="item" data-hint="Airbase, start, enemy and time of day.">Flight plan</button>
+          <button id="change-jet" type="button" class="item" data-hint="Look round the four jets and pick one.">Choose jet</button>
+          <button id="open-map" type="button" class="item">Map</button>
+          <button id="open-log" type="button" class="item" data-hint="Your rank, kills, landings and records.">Logbook</button>
+          <button id="open-settings" type="button" class="item" data-hint="Mouse, sound and G effects.">Settings</button>
+          <button id="open-keys" type="button" class="item" data-hint="See and change every key.">Controls</button>
+          <button id="main-menu" type="button" class="item" data-hint="Give up this flight." hidden>Main menu</button>
+        </nav>
+        <p id="menu-hint"></p>
       </div>
-      <section id="menu-settings" class="panel" aria-labelledby="settings-title" hidden>
+      <section id="menu-plan" class="page" aria-labelledby="plan-title" hidden>
+        <h2 id="plan-title">Flight plan</h2>
+        <fieldset>
+          <legend>Mode</legend>
+          <div class="tiles">
+            <label><input type="radio" name="mode" value="free" /><span class="face"><b>Free flight</b><small>No enemy. The sky is yours.</small></span></label>
+            <label><input type="radio" name="mode" value="practice" /><span class="face"><b>Practice</b><small>One enemy after another.</small></span></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Airbase</legend>
+          <div id="bases" class="tiles">
+            <label><input type="radio" name="base" value="home" /><span class="face"><b>Main airbase</b><small>By the strait. Two runways.</small></span></label>
+            <label><input type="radio" name="base" value="mountain" /><span class="face"><b>Mountain base</b><small>In the snow. One runway.</small></span></label>
+          </div>
+        </fieldset>
+        <fieldset id="start-from">
+          <legend>Start</legend>
+          <div class="strip">
+            <label><input type="radio" name="start-from" value="runway" /><span>Runway</span></label>
+            <label><input type="radio" name="start-from" value="shelter" /><span>Shelter</span></label>
+            <label><input type="radio" name="start-from" value="air" /><span>In the air</span></label>
+            <label><input type="radio" name="start-from" value="map" /><span>On the map</span></label>
+          </div>
+        </fieldset>
+        <fieldset id="enemy">
+          <legend>Enemy</legend>
+          <div class="strip">
+            <label><input type="radio" name="enemy" value="practice" /><span>Harmless</span></label>
+            <label><input type="radio" name="enemy" value="easy" /><span>Easy</span></label>
+            <label><input type="radio" name="enemy" value="normal" /><span>Medium</span></label>
+            <label><input type="radio" name="enemy" value="hard" /><span>Hard</span></label>
+          </div>
+        </fieldset>
+        <fieldset id="day-time">
+          <legend>Time</legend>
+          <div class="strip">
+            <label><input type="radio" name="day-time" value="morning" /><span>Morning</span></label>
+            <label><input type="radio" name="day-time" value="afternoon" /><span>Afternoon</span></label>
+            <label><input type="radio" name="day-time" value="evening" /><span>Evening</span></label>
+          </div>
+        </fieldset>
+        <div class="row">
+          <button id="close-plan" type="button" class="quiet">Back</button>
+          <button id="plan-fly" type="button">Fly</button>
+        </div>
+      </section>
+      <section id="menu-log" class="page" aria-labelledby="log-title" hidden>
+        <h2 id="log-title">Logbook</h2>
+        <div id="log-rank">
+          <p id="log-name"></p>
+          <progress id="log-share" max="1" aria-label="Way to the next rank"></progress>
+          <p id="log-next"></p>
+        </div>
+        <dl id="log-figures"></dl>
+        <h3>Time in each jet</h3>
+        <dl id="log-jets"></dl>
+        <div class="row">
+          <button id="clear-log" type="button" class="quiet">Clear logbook</button>
+          <button id="close-log" type="button">Done</button>
+        </div>
+      </section>
+      <section id="menu-settings" class="page" aria-labelledby="settings-title" hidden>
         <h2 id="settings-title">Settings</h2>
-        <label><input id="mouse-stick" type="checkbox" /> Steer with the mouse while holding <span id="steer-key"></span></label>
-        <label><input id="invert-y" type="checkbox" /> Invert Y (push forward to climb)</label>
-        <label><input id="g-effects" type="checkbox" /> G effects (blackout and red-out)</label>
+        <label class="switch"><input id="mouse-stick" type="checkbox" /><span>Steer with the mouse while holding <span id="steer-key"></span></span></label>
+        <label class="switch"><input id="invert-y" type="checkbox" /><span>Invert Y (push forward to climb)</span></label>
+        <label class="switch"><input id="g-effects" type="checkbox" /><span>G effects (blackout and red-out)</span></label>
         <label class="range">
           <span>Sensitivity <output id="sensitivity-value"></output></span>
           <input id="sensitivity" type="range" step="0.1" />
@@ -67,7 +107,7 @@
         </label>
         <div class="row"><button id="close-settings" type="button">Done</button></div>
       </section>
-      <section id="menu-keys" class="panel" aria-label="Controls" hidden>
+      <section id="menu-keys" class="page" aria-label="Controls" hidden>
         <h2>Controls</h2>
         <div id="key-status">
           <p id="key-message" role="status"></p>
@@ -79,6 +119,13 @@
           <button id="close-keys" type="button">Done</button>
         </div>
       </section>
+      <div id="plate">
+        <p id="menu-jet"></p>
+        <p id="menu-place"></p>
+        <progress id="menu-bar" max="1" aria-label="Loading the jet" hidden></progress>
+        <p id="menu-status" role="status"></p>
+        <button id="menu-retry" type="button" class="quiet" hidden>Try again</button>
+      </div>
     </main>
     <form id="choose" aria-labelledby="choose-title" hidden>
       <header>
@@ -104,7 +151,7 @@
       <div id="map-side">
         <h1 id="map-title">Map</h1>
         <p id="map-note" role="status"></p>
-        <div id="map-choice" class="choice" role="radiogroup" aria-label="Height">
+        <div id="map-choice" class="strip" role="radiogroup" aria-label="Height">
           <label><input type="radio" name="drop-height" value="low" checked /><span>Low</span></label>
           <label><input type="radio" name="drop-height" value="medium" /><span>Medium</span></label>
           <label><input type="radio" name="drop-height" value="high" /><span>High</span></label>
@@ -113,6 +160,7 @@
         <button id="map-back" type="button" class="quiet">Back</button>
       </div>
     </section>
+    <div id="bars"></div>
     <div id="fade"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

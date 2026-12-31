@@ -5,7 +5,7 @@ import { HOME_BASE, MOUNTAIN_BASE } from '../src/data/airfields';
 import { build } from '../src/render/buildings';
 import { isPlain } from '../src/render/environment';
 import { plantTrees } from '../src/render/trees';
-import { floorOf, fromOutpost, inBuilding, inOutline, isPaved, runwayNames, surfaceAt, toOutpost } from '../src/sim/airfield';
+import { floorOf, fromOutpost, inBuilding, inOutline, isPaved, runwayNames, startAtBase, surfaceAt, toOutpost } from '../src/sim/airfield';
 import { CANYONS } from '../src/sim/canyons';
 import { vec3 } from '../src/sim/math';
 import { Simulation, STEP_RATE } from '../src/sim/simulation';
@@ -107,19 +107,27 @@ describe('the mountain base', () => {
   });
 
   it.each(AIRCRAFT.map((a) => [a.name, a] as const))('lets a %s roll out of a shelter, and take off both ways', (_, spec) => {
-    const [x, z] = fromOutpost(base, caverns[1]!.x, caverns[1]!.z);
-    const parked = new Simulation(spec, { position: vec3(x, base.height, z), heading: heading - Math.PI / 2, airspeed: 0, throttle: 0, onGround: true }, HOME_BASE);
+    // Its own, as a free flight from here begins.
+    const start = startAtBase(HOME_BASE, base, spec.id, 'shelter');
+    const own = caverns.find((c) => Math.hypot(...toOutpost(base, start.position.x, start.position.z).map((v, i) => v - [c.x, c.z][i]!)) < 15)!;
+    expect(own.x).toBe(caverns[1]!.x);
+    const parked = new Simulation(spec, start, HOME_BASE);
     for (let i = 0; i < 12 * STEP_RATE; i++) parked.step(idle({ throttle: i < 6 * STEP_RATE ? 0.4 : 0, speedBrake: i > 7 * STEP_RATE }));
     expect(parked.flight.crashReason).toBe('');
     expect(isPaved(HOME_BASE, parked.flight.position.x, parked.flight.position.z)).toBe(true);
     expect(toOutpost(base, parked.flight.position.x, parked.flight.position.z)[0]).toBeLessThan(caverns[1]!.x - 25);
     for (const way of [1, -1]) {
       const [sx, sz] = fromOutpost(base, 0, way * 1325);
+      if (way > 0) expect(startAtBase(HOME_BASE, base, spec.id, 'runway').position).toMatchObject({ x: sx, z: sz });
       const sim = new Simulation(spec, { position: vec3(sx, base.height, sz), heading: heading + (way > 0 ? 0 : Math.PI), airspeed: 0, throttle: 0, onGround: true }, HOME_BASE);
       for (let i = 0; i < 30 * STEP_RATE && !sim.flight.crashed && sim.flight.position.y < base.height + 60; i++) sim.step(idle({ throttle: 1 }));
       expect(sim.flight.crashReason).toBe('');
       expect(sim.flight.position.y).toBeGreaterThan(base.height + 40);
     }
+  });
+
+  it('gives every jet a shelter of its own', () => {
+    expect(new Set(AIRCRAFT.map((a) => startAtBase(HOME_BASE, base, a.id, 'shelter').position.z)).size).toBe(AIRCRAFT.length);
   });
 
   it('can be bombed, has no homes, and is drawn where it is solid', () => {

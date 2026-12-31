@@ -53,8 +53,8 @@ export interface Squadron {
   name: string;
   /** The ids of the jets that live here. */
   jets: readonly string[];
-  /** Which of the buildings is its hangar. */
-  hangar: { x: number; z: number };
+  /** Which of the buildings is its hangar, if it has one here. */
+  hangar?: { x: number; z: number };
   runway: Spawn;
   /** Before one of its shelters, nose out. */
   shelter: Spawn;
@@ -283,6 +283,14 @@ function junction(end: Spot, from: Spot, half: number, a: Spot, b: Spot, otherHa
 /** Where a jet's flight from the ground begins: with its own squadron, or on the main runway if it has none. */
 export function startOf(field: Airfield, jet: string, place: 'runway' | 'shelter'): Spawn {
   return field.squadrons.find((s) => s.jets.includes(jet))?.[place] ?? field.starts.runway;
+}
+
+/** The same, on the map, for a base that lies elsewhere on it (`at`), or for the first one. */
+export function startAtBase(field: Airfield, at: Outpost | null, jet: string, place: 'runway' | 'shelter'): Spawn {
+  if (!at) return startOf(field, jet, place);
+  const start = startOf(at.field, jet, place);
+  const [x, z] = fromOutpost(at, start.position.x, start.position.z);
+  return { ...start, position: vec3(x, start.position.y + at.height, z), heading: start.heading + (at.turn * Math.PI) / 180 };
 }
 
 /** The taxiways and aprons, as convex shapes that overlap. The scenery paints exactly these. */

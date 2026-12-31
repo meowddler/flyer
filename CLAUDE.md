@@ -28,10 +28,14 @@ and keep the easier rules they have chosen.
 - The user's animated Rafale and Tejas share one rig, `src/render/animated.ts`: a new one needs only a `JetSpec` like
   `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`. All models are credited in `CREDITS.md`,
   not in the menu, by the user's choice.
-- The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`). Behind them the chosen jet stands on
-  the runway or, for a start in the air, circles the airbase (`src/render/patrol.ts`): `src/render/title.ts` holds the drifting camera and its swing into
-  the flight, which starts exactly where the jet is by then. The enemies' jets load behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded. The modes stand above Fly: Free flight (no enemy, no gun) and Practice
-  (Harmless, Easy, Medium, Hard; `practice` and `normal` in the code), and can be changed in a paused flight. Add Missions and Multiplayer there only when they work.
+- The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`), redesigned on 2026-12-31 because there was too much on one page (**approved 2026-12-31**): a slanted panel over the
+  live picture, amber on night blue, pages for the flight plan, logbook, settings and keys. Fly goes straight off with the plan as it is. The jet moves over when the panel grows (`edge`). Animations stop with reduced motion.
+  The flight plan holds the modes, Free flight (no enemy, no gun) and Practice (Harmless, Easy, Medium, Hard; `practice` and `normal` in the code), the airbase (`base` in the settings), start and time. Add Missions and Multiplayer there only when they work.
+  Behind the menu the chosen jet stands where the flight starts, on the runway or at its shelter of either base, or, for a start in the air, circles the main airbase (`src/render/patrol.ts`; the user likes it as it is) or, over the mountain base, dives between the peaks in a hard, fast turn with cloud on its wings, by the user's order (`src/render/dive.ts`):
+  bank, angle of attack, G and cloud follow from the path as in a real turn, never faked. `DIVES` are places found by a search: from any moment of one, a flight can go straight on for 8 s (`tests/dive.test.ts`), so test any change to the land there. `src/render/title.ts` holds the camera: `SHOTS` for each kind of place, a cut every 14 s,
+  and the swing into the flight, which starts exactly where the jet is by then. In a rock shelter (`walled`) it walks in between wing and wall. Any jump first waits for the land there (`dim`, `fade` with `environment.prepare`).
+  Another airbase picked in a paused flight counts from the next restart (`flownFrom`). The enemies' jets load behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded.
+- The logbook is `src/input/logbook.ts`: kills, losses, landings, records and a rank, in the browser's storage. Menu sounds are `src/audio/clicks.ts`, plain tones. The little plans on the airbase cards (`src/hud/base-plan.ts`) are drawn from the bases' own files.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
   Ace Combat; short words appear only while something is out or changing. STALL flashes in the middle, above the jet; HIGH AOA is
@@ -179,7 +183,7 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   (four shelters in the rock, `cavern`), cargo, fuel, ammunition; missiles on shelves in the slopes (`LEDGES`). The cargo apron is empty until the user supplies a C-17 (planned with bombing missions, later). It is an `Outpost` in `HOME_BASE.others` with axes of its own, turned with
   the valley: go through `toOutpost` and `fromOutpost`. `BASIN` and `basin` in `terrain.ts`, in the same axes, shape the floor, the cliff and the shelves; `through_base` in `tools/canyons.py` keeps the valley dead straight for 7 km past
   each side of the middle, so nothing stands in the way of a take-off. `COLD` brings the snow down. `drifts` in `buildings.ts` are the ploughed banks, drawn only. Inside a cavern `surfaceAt` gives its floor and `land.ts` leaves a hole in the hillside (`isHollow`).
-  `tests/mountain.test.ts` holds all this and rolls every jet out of a shelter. Flights cannot start parked there yet: Free flight, Map, click beside it.
+  `tests/mountain.test.ts` holds all this and rolls every jet out of a shelter. Flights start on its runway or in a shelter, one for each squadron (`startAtBase`), or in the air over it; choose it under Flight plan.
 - Land kept for drawing (`KEPT` in `land.ts`): patches asked for a moment ago are never dropped (`IN_USE`), or a start from the map could wait for ever in the dark.
 - Pilots: `src/render/crew.ts`, our own, made from simple shapes, one `CrewSpec` for each jet and two people in the Su-30, as in life. Their hands follow the stick and throttle; hidden from the seat (`takeSeat`).
   **Done, approved 2026-12-30.** A new jet needs one (`tests/crew.test.ts`).

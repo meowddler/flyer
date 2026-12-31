@@ -12,8 +12,16 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, normally http://localhost:5173, and press **Fly**. Pick a jet with the mouse, or with the
-arrow keys and Enter. To change it later, press Escape and then **Change jet**: the new jet starts a new flight.
+Open the address it prints, normally http://localhost:5173, and press **Fly**. The menu works with the mouse, or with the arrow keys, Enter and Escape.
+
+| Menu | What it is for |
+| --- | --- |
+| **Fly** | Straight into the flight that is set up. The line under the list says which one |
+| **Flight plan** | Mode, airbase, start, enemy and time of day. The picture behind shows the place you pick |
+| **Choose jet** | Look round the jets and pick one. In a flight: **Change jet**, which starts a new flight |
+| **Map** | The whole land. In Free flight, click where you want to fly from |
+| **Logbook** | Your rank, kills, landings, records and time in each jet, kept in the browser |
+| **Settings**, **Controls** | Mouse, sound and G effects; every key |
 
 | Command | What it does |
 | --- | --- |
@@ -23,10 +31,12 @@ arrow keys and Enter. To change it later, press Escape and then **Change jet**: 
 
 ## Modes
 
-Chosen on the main screen, or in the pause menu during a flight:
+Chosen under **Flight plan**, on the main screen or during a paused flight:
 
 - **Free flight**: no enemy and no weapons, just flying.
 - **Practice**: one enemy, on the level you choose.
+
+Both work from either airbase: the main one by the strait, or the mountain base in the snow. From its runway or a shelter in the rock you fly out through the valley; in the air, the menu shows your jet diving between the peaks, and Fly takes over right there. A new airbase takes effect when you restart.
 
 ## The enemy
 
@@ -76,7 +86,7 @@ From outside, a jet near the speed of sound goes quiet for a camera ahead of it,
 | Backspace | Start again |
 | H | Show / hide the controls list |
 | N | Sound on / off. The volume is in Settings |
-| P or Esc | Pause and settings (start place, time of day, mouse sensitivity, invert Y, G effects, keys) |
+| P or Esc | Pause and settings (flight plan, jet, map, logbook, settings, keys) |
 | F3 | Frame rate |
 
 These are the defaults. To change a key, open the menu and press **Controls**. Your keys are saved in the browser.

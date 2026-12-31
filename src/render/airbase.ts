@@ -155,7 +155,7 @@ export class Airbase {
     this.root.add(...merge([...field.buildings.map((b) => build(b, field.snowy)), ...(field.snowy ? [drifts(field)] : [])], field.snowy));
     for (const b of field.buildings) if (b.name) this.root.add(sign(b.name, b));
     for (const { name, hangar } of field.squadrons) {
-      const home = field.buildings.find((b) => b.x === hangar.x && b.z === hangar.z);
+      const home = field.buildings.find((b) => b.x === hangar?.x && b.z === hangar.z);
       if (home) this.root.add(sign(name.toUpperCase(), home));
     }
   }

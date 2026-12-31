@@ -296,7 +296,7 @@ export class JetVapour {
   }
 
   /** `place` is where the jet itself is drawn: the world, or the pass from the seat. */
-  update(spec: AircraftSpec, flight: FlightState, position: Vector3, orientation: Quaternion, place: Object3D, eye: Vector3, dt: number): void {
+  update(spec: AircraftSpec, flight: Pick<FlightState, 'g' | 'mach' | 'airspeed' | 'alpha' | 'time' | 'crashed'> & { position: { y: number } }, position: Vector3, orientation: Quaternion, place: Object3D, eye: Vector3, dt: number): void {
     if (spec !== this.spec) {
       this.spec = spec;
       const { uShape, uCount } = this.body.material.uniforms as { uShape: { value: Vector4[] }; uCount: { value: number } };

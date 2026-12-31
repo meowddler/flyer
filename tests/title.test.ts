@@ -6,7 +6,7 @@ import { onEscape, type Place, stepTo } from '../src/hud/pages';
 import { Simulation } from '../src/sim/simulation';
 import { CameraRig, PLAIN_VIEW } from '../src/render/cameras';
 import { Patrol, PATROL_RADIUS } from '../src/render/patrol';
-import { TitleView } from '../src/render/title';
+import { SHOTS, TitleView } from '../src/render/title';
 
 const JET = new Vector3(0, 1.9, -60);
 const [WIDTH, HEIGHT] = [1440, 810];
@@ -64,6 +64,38 @@ describe('main screen camera', () => {
   });
 });
 
+describe('main screen shots', () => {
+  it.each([...SHOTS.runway.map((shot) => ['runway', shot, 0] as const), ...SHOTS.shelter.map((shot) => ['shelter', shot, 14] as const)])('%s %o keeps off the jet, the ground and the walls', (place, shot, ground) => {
+    const jet = new Vector3(100, ground + 1.9, -60);
+    const rig = new CameraRig();
+    rig.camera.aspect = WIDTH / HEIGHT;
+    rig.ground = () => ground;
+    const heading = -Math.PI / 2;
+    rig.snap(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -heading));
+    rig.update({ position: jet, orientation: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -heading), velocity: { x: 0, y: 0, z: 0 }, airspeed: 0, alpha: 0, gear: 1, buffet: 0 }, PLAIN_VIEW, 0);
+    const title = new TitleView();
+    for (const waited of [0, 17, 35]) {
+      title.update(waited, jet, rig.camera, 0, STAGE, WIDTH, HEIGHT, heading, { shot, ground, aloft: false, walled: place === 'shelter' });
+      const last = title.camera.position.clone();
+      for (let i = 0; i <= 200; i++) {
+        title.update(0, jet, rig.camera, i / 200, STAGE, WIDTH, HEIGHT, heading, { shot, ground, aloft: false, walled: place === 'shelter' });
+        const at = title.camera.position;
+        // The nose points west: ahead is -x, and to the side is z.
+        const [ahead, aside] = [jet.x - at.x, Math.abs(at.z - jet.z)];
+        expect(at.y - ground).toBeGreaterThan(1.4);
+        expect(at.distanceTo(last)).toBeLessThan(2.6);
+        // Past the wings (the widest is 14.7 m across), or over them.
+        if (Math.abs(ahead) < 10) expect(aside).toBeGreaterThan(8);
+        // The way in is 30 m wide, and the back wall 30 m behind the jet.
+        if (place === 'shelter' && ahead < 15) expect(aside).toBeLessThan(14);
+        if (place === 'shelter') expect(ahead).toBeGreaterThan(-28);
+        last.copy(at);
+      }
+      expect(title.camera.position.distanceTo(rig.camera.position)).toBeLessThan(1e-6);
+    }
+  });
+});
+
 describe('main screen in the air', () => {
   const middle = { x: 0, z: -1524 };
   const { air } = HOME_BASE.starts;
@@ -94,7 +126,7 @@ describe('main screen in the air', () => {
         for (let i = 0; i <= 100; i++) {
           if (i) patrol.step(0.015, i / 100);
           behind(patrol);
-          title.update(0, patrol.position, rig.camera, i / 100, STAGE, WIDTH, HEIGHT, patrol.heading, true);
+          title.update(0, patrol.position, rig.camera, i / 100, STAGE, WIDTH, HEIGHT, patrol.heading, { shot: SHOTS.air[0], ground: 0, aloft: true, walled: false });
           const from = title.camera.position.clone().sub(patrol.position);
           expect(from.length()).toBeGreaterThan(14);
           if (last) expect(from.distanceTo(last)).toBeLessThan(3);
@@ -122,6 +154,7 @@ describe('menu pages', () => {
     expect(onEscape(at({ choosing: true }))).toBe('leave-chooser');
     expect(onEscape(at({ page: 'main', started: false }))).toBe('none');
     expect(onEscape(at({ page: 'settings', started: false }))).toBe('main-page');
+    for (const page of ['plan', 'log', 'keys'] as const) expect(onEscape(at({ page }))).toBe('main-page');
     expect(onEscape(at({ opening: true }))).toBe('none');
   });
 

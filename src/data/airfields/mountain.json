@@ -107,7 +107,10 @@
     {"x": 418, "z": 110, "facing": 270, "number": 3}
   ],
   "squadrons": [
-
+    {"name": "Su-30 Squadron", "jets": ["su-30mki"], "runway": {"position": {"x": 0, "y": 0, "z": 1325}, "heading": 0, "airspeed": 0, "throttle": 0, "onGround": true}, "shelter": {"position": {"x": 474, "y": 0, "z": -165}, "heading": 4.712389, "airspeed": 0, "throttle": 0, "onGround": true}},
+    {"name": "Rafale Squadron", "jets": ["rafale"], "runway": {"position": {"x": 0, "y": 0, "z": 1325}, "heading": 0, "airspeed": 0, "throttle": 0, "onGround": true}, "shelter": {"position": {"x": 474, "y": 0, "z": -55}, "heading": 4.712389, "airspeed": 0, "throttle": 0, "onGround": true}},
+    {"name": "Tejas Squadron", "jets": ["tejas"], "runway": {"position": {"x": 0, "y": 0, "z": 1325}, "heading": 0, "airspeed": 0, "throttle": 0, "onGround": true}, "shelter": {"position": {"x": 474, "y": 0, "z": 55}, "heading": 4.712389, "airspeed": 0, "throttle": 0, "onGround": true}},
+    {"name": "F/A-18 Squadron", "jets": ["fa-18e"], "runway": {"position": {"x": 0, "y": 0, "z": 1325}, "heading": 0, "airspeed": 0, "throttle": 0, "onGround": true}, "shelter": {"position": {"x": 474, "y": 0, "z": 165}, "heading": 4.712389, "airspeed": 0, "throttle": 0, "onGround": true}}
   ],
   "buildings": [
     {"x": 483, "z": -165, "width": 36, "depth": 46, "height": 14, "facing": 270, "kind": "cavern", "name": "SHELTER 1", "open": true},

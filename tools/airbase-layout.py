@@ -393,6 +393,9 @@ for x,z,f in((WEST+7,-END+7,315),(WEST+7,-600,270),(WEST+7,600,270),(WEST+7,END-
 P=[(WEST,-END),(ROCK,-END),(ROCK,-1300),(468,-880),(468,940),(ROCK,1280),(ROCK,END),(WEST,END)]
 print("inside the boundary, square km",abs(sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(P,P[1:]+P[:1])))/2e6)
 start={"position":{"x":0,"y":0,"z":HALF-50},"heading":0,"airspeed":0,"throttle":0,"onGround":True}
-write({"name":"Mountain base","turn":TURN,"runways":R,"taxiways":taxi,"aprons":aprons,"roads":roads,"pads":pads,"boundary":[list(p) for p in P],"supply":[],"stands":stands,"squadrons":[],"buildings":B,
+# Every squadron has a shelter here too, and a jet stands in it, nose out.
+squads=[{"name":n,"jets":[j],"runway":start,"shelter":{**start,"position":{"x":FACE+14,"y":0,"z":z},"heading":round(math.radians(270),6)}}
+ for (j,n),z in zip((("su-30mki","Su-30 Squadron"),("rafale","Rafale Squadron"),("tejas","Tejas Squadron"),("fa-18e","F/A-18 Squadron")),CAVES)]
+write({"name":"Mountain base","turn":TURN,"runways":R,"taxiways":taxi,"aprons":aprons,"roads":roads,"pads":pads,"boundary":[list(p) for p in P],"supply":[],"stands":stands,"squadrons":squads,"buildings":B,
  "snowy":True,"starts":{"runway":start,"air":start}},'mountain.json')
 print(Counter(b["kind"] for b in B),len(taxi),len(roads))
