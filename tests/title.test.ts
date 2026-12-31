@@ -94,6 +94,26 @@ describe('main screen shots', () => {
       expect(title.camera.position.distanceTo(rig.camera.position)).toBeLessThan(1e-6);
     }
   });
+
+  it.each(Object.entries(SHOTS).flatMap(([place, shots]) => shots.map((shot, i) => [place, i, shot] as const)))('moves without a jerk or a shake from %s %i into the flight', (place, _, shot) => {
+    const [title, end, jet] = [new TitleView(), chase(), JET.clone()];
+    const setting = { shot, ground: place === 'air' ? 0 : JET.y - 1.9, aloft: place === 'air', walled: place === 'shelter' };
+    const spots: Vector3[] = [];
+    const turns: Quaternion[] = [];
+    for (let i = -100; i <= 400; i++) {
+      title.update(1 / 144, jet, end, Math.max(0, i / 400), STAGE, WIDTH, HEIGHT, 0, setting);
+      spots.push(title.camera.position.clone());
+      turns.push(title.camera.quaternion.clone());
+    }
+    let [far, turn] = [0, 0];
+    for (let i = 1; i < spots.length; i++) {
+      const [f, t] = [spots[i]!.distanceTo(spots[i - 1]!), turns[i]!.angleTo(turns[i - 1]!)];
+      // From one picture to the next its pace changes by a centimetre or two and a twentieth of a degree at most. The old way into a shelter: ten times that.
+      expect(Math.abs(f - far), `${i}`).toBeLessThan(0.02);
+      expect(Math.abs(t - turn), `${i}`).toBeLessThan(0.0012);
+      [far, turn] = [f, t];
+    }
+  });
 });
 
 describe('main screen in the air', () => {

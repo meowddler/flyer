@@ -11,7 +11,7 @@ body { margin: 0; overflow: hidden; }
 
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 
-#hud, #sight { pointer-events: none; }
+#hud, #sight { pointer-events: none; transition: opacity 400ms ease-out; }
 
 #sight { position: fixed; inset: 0; display: grid; place-items: center; }
 
@@ -22,7 +22,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 body:is(.opening, :has(:is(#menu, #choose, #map):not([hidden]))) #controls { visibility: hidden; }
 
 /* A paused flight keeps its display, behind the menu. */
-body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]))) :is(#hud, #sight) { visibility: hidden; }
+body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]))) :is(#hud, #sight) { visibility: hidden; opacity: 0; transition: none; }
 
 #controls {
   position: fixed;
@@ -69,6 +69,17 @@ body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]
 #slab::after { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--amber), #e2743a); clip-path: polygon(calc(100% - 5px) 0, 100% 0, calc(100% - 96px) 100%, calc(100% - 101px) 100%); }
 
 #menu:is([data-page="plan"], [data-page="log"], [data-page="keys"]) #slab { --width: clamp(560px, 52vw, 720px); }
+
+/* The panel slides in, and out again behind the camera's first move. */
+#menu { transition: opacity 260ms ease-in; }
+
+#slab { animation: arrive 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+#menu.leaving { opacity: 0; pointer-events: none; }
+
+#menu.leaving #slab { translate: -70% 0; transition: translate 320ms cubic-bezier(0.5, 0, 0.8, 0.4); }
+
+:is(#choose, #map) { animation: appear 260ms ease-out; }
 
 #menu[data-kind="pause"] { background: rgb(var(--night) / 34%); }
 
@@ -150,6 +161,8 @@ body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]
 
 .page:not(#menu-main) { animation: enter 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
+@keyframes arrive { from { translate: -45% 0; opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
 @keyframes enter { from { opacity: 0; transform: translateX(-36px); } }
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
@@ -247,7 +260,7 @@ h3 { margin: 0 0 2px; font-size: 16px; font-weight: 400; color: var(--amber); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #menu *, #menu *::before, #bars::before, #bars::after { animation: none !important; transition: none !important; }
+  #menu, #choose, #map, #menu *, #menu *::before, #bars::before, #bars::after { animation: none !important; transition: none !important; }
 }
 
 /* Black bars while the camera swings into the flight. */
@@ -256,10 +269,12 @@ h3 { margin: 0 0 2px; font-size: 16px; font-weight: 400; color: var(--amber); }
 #bars::after { inset: auto 0 0; transform: translateY(101%); }
 body.opening #bars::before, body.opening #bars::after { transform: none; }
 
-/* The main screen's picture changes place behind the menu. */
-#view { transition: opacity 180ms linear; }
+/* The picture as it was before a cut, a change of place or of light. It melts away over the new one. */
+#last { pointer-events: none; }
 
-#view.away { opacity: 0; }
+#last[hidden] { display: none; }
+
+#last.going { opacity: 0; transition: opacity 650ms ease-in-out; }
 
 /* Covers a jump from one place to another. */
 #fade { position: fixed; inset: 0; background: #05080d; opacity: 0; pointer-events: none; transition: opacity 220ms linear; }

@@ -44,7 +44,7 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 
 ### Changes
 
-The game changes the combined model when it loads it (`src/render/flanker.ts`): gear doors and wheels cut free so they move,
+The game changes the combined model when it loads it (`src/render/flanker.ts`): the nose gear door and the wheels cut free so they move, the two-piece main gear doors replaced by one door on each side,
 fixed pieces merged, the head-up display's plate and rough front stick removed, a new stick and throttle, working screens and dials added, the engine nozzles replaced, and afterburner flames added.
 From the pilot's seat, the front arch of the canopy is raised clear of the head-up display.
 

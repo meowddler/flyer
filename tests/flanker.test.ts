@@ -75,6 +75,59 @@ describe('the Su-30 model', () => {
     expect(box(all('nose-strut')[0]!).min.y - y).toBeGreaterThan(-0.62);
   });
 
+  it('has one door for each main wheel, which closes the whole bay with the wheel inside and lets it through when open', () => {
+    const [, left, right] = all('gear-door') as [Object3D, Object3D, Object3D];
+    expect(all('gear-door')).toHaveLength(3);
+    const { x, y, z } = jet.root.children[0]!.position;
+    const ray = new Raycaster();
+    const hits = (from: Vector3, to: Vector3, things: Object3D[]): boolean => {
+      ray.set(from, to.clone().sub(from).normalize());
+      ray.far = from.distanceTo(to);
+      const hit = ray.intersectObjects(things).length > 0;
+      ray.far = Infinity;
+      return hit;
+    };
+    const tyre = (leg: Object3D): Vector3[] => {
+      const spots: Vector3[] = [];
+      leg.traverse((o) => {
+        if (!(o as Mesh).isMesh) return;
+        const p = (o as Mesh).geometry.getAttribute('position');
+        for (let i = 0; i < p.count; i += 97) spots.push(new Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld));
+      });
+      return spots;
+    };
+    jet.update(pose({ gear: 0.001 }));
+    jet.root.updateMatrixWorld(true);
+    const solid: Object3D[] = [];
+    jet.root.traverse((o) => { if ((o as Mesh).isMesh) solid.push(o); });
+    for (const side of [-1, 1]) {
+      const door = side < 0 ? left : right;
+      // From below nothing but a smooth skin: no gap and no step.
+      for (let back = 0.6; back < 4.4; back += 0.2) {
+        let before = NaN;
+        for (let out = 1.8; out < 2.1; out += 0.1) {
+          ray.set(new Vector3(x + side * out, y - 3, z + back), new Vector3(0, 1, 0));
+          const skin = ray.intersectObjects(solid)[0]!.point.y - y;
+          if (back > 1) expect(skin, `${side} ${out} ${back}`).toBeLessThan(-0.3);
+          if (back > 1) expect(Math.abs(skin - before) > 0.12, `${side} ${out} ${back}`).toBe(false);
+          before = skin;
+        }
+      }
+      const leg = all('landing-gear')[side < 0 ? 1 : 2]!;
+      // Its wheel is in, and on its way it never touches the open door.
+      for (const gear of [0.001, 0.3, 0.45, 0.6, 0.8, 1]) {
+        jet.update(pose({ gear }));
+        jet.root.updateMatrixWorld(true);
+        const heart = (spot: Vector3): Vector3 => new Vector3(x + side * 1.75, Math.max(spot.y, y - 0.1), spot.z);
+        // One thin arm of the leg reaches farther out than the bay for the moment before the door shuts and hides it.
+        const arm = (spot: Vector3): boolean => gear < 0.4 && side * (spot.x - x) > 2.4;
+        for (const spot of tyre(leg).filter((s) => !arm(s))) expect(hits(heart(spot), spot, [door]), `gear ${gear} ${spot.toArray().map((n) => n.toFixed(2)).join()}`).toBe(false);
+      }
+      jet.update(pose({ gear: 0.001 }));
+      jet.root.updateMatrixWorld(true);
+    }
+  });
+
   it('moves its surfaces the right way', () => {
     const back = (name: string): Box3 => box(all(name)[0]!);
     jet.update(pose({ gear: 0 }));

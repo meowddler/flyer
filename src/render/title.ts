@@ -1,7 +1,7 @@
-import { Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import { CatmullRomCurve3, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
 
 /** How long the camera takes to swing in behind the jet, s: longer out of a shelter, where it walks in past the wing, and in a dive, where the jet has to level out. */
-export const SWING_TIME = { open: 1.9, shelter: 2.6, dive: 3.4 } as const;
+export const SWING_TIME = { open: 1.9, shelter: 3.2, dive: 3.8 } as const;
 /** Half the size of the biggest jet, m. */
 const REACH = 11;
 const FOV = 32;
@@ -11,8 +11,8 @@ const FOV = 32;
  */
 export interface Shot {
   bearing: number; drift: number; height: number; far: number;
-  /** The lens, degrees from top to bottom: a wide one stands nearer and shows more speed. How far the camera leans to the right and how hard it shakes, rad. */
-  lens?: number; tilt?: number; shake?: number;
+  /** The lens, degrees from top to bottom: a wide one stands nearer and shows more speed. How far the camera leans to the right, rad. It never shakes, by the user's order. */
+  lens?: number; tilt?: number;
 }
 export const SHOTS = {
   // From the front, along the wing, and down the runway past the tail.
@@ -23,9 +23,9 @@ export const SHOTS = {
 } as const satisfies Record<string, readonly Shot[]>;
 const DRIFT_RATE = 0.09;
 /** In a shelter the camera passes the jet this near, m: outside the widest wing, and clear of the walls. */
-const PASS = 10.5;
-/** The door is this far ahead of a jet in its shelter, and well outside it the camera may stand anywhere, m. */
-const [DOOR, OUTSIDE] = [16, 27];
+const PASS = 10.1;
+/** The door is this far ahead of a jet in its shelter, m. The camera goes through it, along the wall, and turns in behind the jet from here on. */
+const [DOOR, TURN_IN] = [16.5, -7];
 /** Where the main screen's jet is. `ground` is the height it stands on, m. */
 export interface Setting { shot: Shot; ground: number; aloft: boolean; /** It stands between walls. */ walled: boolean }
 const PLAIN: Setting = { shot: SHOTS.runway[0], ground: 0, aloft: false, walled: false };
@@ -38,6 +38,12 @@ export interface Stage { x: number; y: number; width: number; height: number }
 export const ease = (t: number): number => {
   const k = Math.max(0, Math.min(1, t));
   return k * k * (3 - 2 * k);
+};
+
+/** The same, but its bend starts and ends at nothing too: for a jet, whose G follows from it. */
+export const smoother = (t: number): number => {
+  const k = Math.max(0, Math.min(1, t));
+  return k * k * k * (k * (6 * k - 15) + 10);
 };
 
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
@@ -64,7 +70,7 @@ export class TitleView {
     this.time += dt;
     const { camera, shade } = this;
     const k = ease(swing);
-    const { lens = FOV, tilt = 0, shake = 0 } = shot;
+    const { lens = FOV, tilt = 0 } = shot;
     shade.visible = !aloft;
     shade.position.set(jet.x, ground + 0.02, jet.z);
     shade.rotation.y = -heading;
@@ -79,16 +85,19 @@ export class TitleView {
     const behind = (shot.bearing < 0 ? -1 : 1) * Math.abs(Math.atan2(gap.x * cos + gap.z * sin, gap.x * sin - gap.z * cos));
     const angle = mix(bearing, behind, k);
     const radius = mix(far, Math.hypot(gap.x, gap.z), k);
-    const ahead = Math.cos(angle) * radius;
+    let ahead = Math.cos(angle) * radius;
     let aside = Math.sin(angle) * radius;
-    if (walled) {
-      const room = mix(PASS, 60, ease((ahead - DOOR) / (OUTSIDE - DOOR)));
-      aside = room * Math.tanh(aside / room);
+    if (walled && k > 0) {
+      // One flowing line at an even pace: a bend here is a jerk in the picture.
+      const wall = Math.sign(shot.bearing) * PASS;
+      const way = new CatmullRomCurve3([
+        [Math.sin(bearing) * far, Math.cos(bearing) * far], [wall, DOOR], [wall, (DOOR + TURN_IN) / 2], [wall, TURN_IN], [gap.x * cos + gap.z * sin, gap.x * sin - gap.z * cos],
+      ].map(([x, z]) => new Vector3(x, 0, z)));
+      ({ x: aside, z: ahead } = way.getPointAt(k));
     }
     camera.position.set(jet.x + cos * aside + sin * ahead, mix((aloft ? jet.y : ground) + shot.height, end.position.y, k), jet.z + sin * aside - cos * ahead);
     this.look.setFromRotationMatrix(this.matrix.lookAt(camera.position, jet, UP));
-    const t = this.time;
-    this.look.multiply(this.lean.set(Math.sin(t * 53) * shake, Math.sin(t * 41 + 1) * shake, Math.sin((-tilt) / 2) + Math.sin(t * 47 + 2) * shake, 1).normalize());
+    this.look.multiply(this.lean.set(0, 0, Math.sin(-tilt / 2), Math.cos(tilt / 2)));
     camera.quaternion.copy(this.look).slerp(end.quaternion, k * k);
     camera.fov = mix(lens, end.fov, k);
     camera.aspect = width / height;

@@ -3,7 +3,7 @@ import type { AircraftSpec } from '../sim/aircraft';
 import { airDensity, GRAVITY, speedOfSound } from '../sim/atmosphere';
 import { alphaForLift } from '../sim/flight';
 import { DEG } from '../sim/math';
-import { ease, type Shot } from './title';
+import { ease, type Shot, smoother } from './title';
 
 /** How long one dive lasts before the main screen cuts to the next, s. */
 export const DIVE_TIME = 11;
@@ -84,7 +84,7 @@ export class Dive {
   step(dt: number, swing: number): void {
     const steps = Math.max(1, Math.ceil(dt / STEP));
     // The swing moves on within the frame too, or the path would bend in jerks.
-    for (let i = 1; i <= steps; i++) this.move(dt / steps, 1 - ease(this.swung + ((swing - this.swung) * i) / steps));
+    for (let i = 1; i <= steps; i++) this.move(dt / steps, 1 - smoother(this.swung + ((swing - this.swung) * i) / steps));
     this.swung = swing;
   }
 
@@ -93,7 +93,7 @@ export class Dive {
     const { from, to } = LOOKS[this.run.look]!;
     const k = ease(this.time / DIVE_TIME) * 0.6 + Math.min(1, this.time / DIVE_TIME) * 0.4;
     const between = (key: keyof View): number => from[key] + (to[key] - from[key]) * k;
-    return { bearing: this.run.side * between('bearing'), drift: 0, height: between('height'), far: between('far'), lens: LENS, tilt: this.run.side * 0.16 * this.effort, shake: 0.0011 * Math.max(0, this.g - 2) };
+    return { bearing: this.run.side * between('bearing'), drift: 0, height: between('height'), far: between('far'), lens: LENS, tilt: this.run.side * 0.16 * this.effort };
   }
 
   /** How steeply it goes down at a moment, rad. Left alone too long it levels out by itself. */

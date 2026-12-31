@@ -18,7 +18,7 @@ import { type MenuPage, onEscape } from './hud/pages';
 import { keyName } from './input/bindings';
 import { type Command, InputController } from './input/controller';
 import { Logbook } from './input/logbook';
-import { type BaseName, BASES, loadSettings, type Mode, placeOf, saveSettings } from './input/settings';
+import { type BaseName, BASES, type DayTime, loadSettings, type Mode, placeOf, saveSettings } from './input/settings';
 import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
@@ -57,6 +57,8 @@ const PARKED: JetPose = {
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0,
 };
 
+/** The longest step the main screen takes from one picture to the next, s. */
+const SMOOTH_STEP = 1 / 30;
 /** The main screen looks at the jet from one side for this long, s, before it cuts to another. */
 const SHOT_TIME = 14;
 /** Somebody who wants no motion sees the dive at this moment, s. */
@@ -103,7 +105,9 @@ function startGame(): void {
   /** From the seat, the jet is drawn over the world in a pass of its own, so that things near the eye are not cut off. */
   const seatScene = new Scene();
   const lightSeat = addDaylight(seatScene, true);
+  let lit: DayTime | null = null;
   const setTime = (): void => {
+    lit = settings.time;
     environment.setTime(settings.time);
     lightSeat(settings.time);
   };
@@ -301,28 +305,59 @@ function startGame(): void {
     root.quaternion.copy(facing);
     scene.add(root, title.shade);
   };
-  /** From one starting place to another on the main screen: only the picture dims, and the menu stays in use. */
+  /** From one starting place to another on the main screen: only the picture changes, and the menu stays in use. */
   const moveScene = (): void => {
     if (flown || chooser.open || (parked === placeOf(settings) && base === settings.base)) return;
     dim(setScene);
   };
-  /** Dim the main screen's picture, wait for the land where it goes next, change it, and come back. The last call wins. */
+  /** What to change as soon as the picture as it is has been kept. The kept one lies over the new one and melts away. */
+  let changes: (() => void)[] = [];
+  /** The kept picture stays whole until this is false: the next one is not ready. */
+  let holding = false;
+  const last = element<HTMLCanvasElement>('last');
+  let melting = 0;
+  const melt = (): void => {
+    holding = false;
+    last.classList.add('going');
+    clearTimeout(melting);
+    melting = window.setTimeout(() => { last.hidden = true; }, 700);
+  };
+  const dissolve = (change: () => void): void => { changes.push(change); };
+  /** After each picture. Only then can it be copied. */
+  const drawn = (): void => {
+    if (!changes.length) return;
+    const now = changes;
+    changes = [];
+    clearTimeout(melting);
+    [last.width, last.height] = [view.width, view.height];
+    last.getContext('2d')!.drawImage(view, 0, 0);
+    last.classList.remove('going');
+    last.hidden = holding = false;
+    for (const change of now) change();
+    // The first new picture is under it before it goes.
+    if (!holding) requestAnimationFrame(() => requestAnimationFrame(() => { if (!holding) melt(); }));
+  };
+  /** Wait for the land where the main screen's picture goes next, and let it melt into the new one. The old one goes on until then. The last call wins. */
   let dims = 0;
   /** The picture is on its way to another place, and the player has asked to fly from there. */
   let [dimmed, flyAfter] = [false, false];
   const dim = (change: () => void): void => {
     const turn = ++dims;
     dimmed = true;
-    view.classList.add('away');
-    setTimeout(async () => {
+    void (async () => {
       if (!flown) await environment.prepare(titleSpot());
       if (turn !== dims) return;
-      if (!flown && !chooser.open && opening === null) change();
-      view.classList.remove('away');
-      dimmed = false;
-      if (flyAfter && !chooser.open && !map.open) fly();
-      flyAfter = false;
-    }, 200);
+      const go = (): void => {
+        if (turn !== dims) return;
+        if (!flown && !chooser.open && opening === null) change();
+        dimmed = false;
+        if (flyAfter && !chooser.open && !map.open) fly();
+        flyAfter = false;
+      };
+      if (!holding) return dissolve(go);
+      go();
+      requestAnimationFrame(() => requestAnimationFrame(melt));
+    })();
   };
   /** Look at the jet from another side. */
   const cutTo = (next: number): void => {
@@ -332,6 +367,22 @@ function startGame(): void {
       shot = next;
       if (diving && shown) beginDive(shown.spec);
     });
+  };
+  let warmed = false;
+  /** Do behind the loading bar what would stop the picture for a moment later: open the sound device, and build the shaders of everything out of view. */
+  const warm = async (): Promise<void> => {
+    if (warmed) return;
+    warmed = true;
+    const shades = [title.shade, apron.shade];
+    scene.add(...shades);
+    await renderer.compileAsync(scene, rig.camera);
+    for (const shade of shades) shade.removeFromParent();
+    for (const program of renderer.info.programs ?? []) {
+      // The browser finishes each only when it is first asked about it.
+      program.getUniforms();
+      await new Promise((done) => { setTimeout(done, 0); });
+    }
+    clicks.prepare();
   };
   const present = (next: Jet): void => {
     shown = next;
@@ -376,6 +427,7 @@ function startGame(): void {
       if (choice === choices) await renderer.compileAsync(model.root, apron.camera, scene);
       if (choice === choices) await prepare(model.cockpit);
       await landReady;
+      await warm();
       drawMap();
     } catch (error) {
       console.warn(`Could not load the model of the ${next.name}.`, error);
@@ -392,11 +444,13 @@ function startGame(): void {
   };
   const choose = (): void => {
     menu.hide();
-    title.shade.removeFromParent();
-    flown?.model.root.removeFromParent();
-    chooser.show((wanted ?? spec).id);
-    if (!wanted) void pick(spec.id);
-    else if (shown) present(shown);
+    dissolve(() => {
+      title.shade.removeFromParent();
+      flown?.model.root.removeFromParent();
+      chooser.show((wanted ?? spec).id);
+      if (!wanted) void pick(spec.id);
+      else if (shown) present(shown);
+    });
   };
   /** Go dark, change place, and come back. */
   const fade = (change: () => void, before?: () => Promise<void>): void => {
@@ -615,7 +669,7 @@ function startGame(): void {
   window.addEventListener('keydown', skip, true);
   window.addEventListener('mousedown', skip, true);
   /** Leave the choosing page. A flight stays as it was; on the main screen, the picked jet is the one to fly. */
-  const back = (): void => {
+  const back = (): void => dissolve(() => {
     chooser.hide();
     if (flown) {
       choices++;
@@ -627,11 +681,13 @@ function startGame(): void {
       flyWhenLoaded = false;
       const next = shown;
       if (next) {
+        // The hangars stay in the picture until the land at the start is there.
+        holding = true;
         dim(() => present(next));
       }
     }
     menu.show(started ? 'pause' : 'title');
-  };
+  });
   /** Give up the flight for the main screen. */
   const leave = (): void => fade(() => {
     const jet = flown!;
@@ -711,7 +767,7 @@ function startGame(): void {
       if (settings.start !== 'map') drop = null;
       else if (!drop && !map.open) openMap();
       moveScene();
-      setTime();
+      if (settings.time !== lit) dissolve(setTime);
       setVolume();
       setMode();
       combat?.setLevel(settings.enemy);
@@ -828,16 +884,19 @@ function startGame(): void {
       environment.airbase.jetShade.mesh.visible = false;
       renderer.info.reset();
       renderer.render(scene, apron.camera);
+      drawn();
       return;
     }
+    // A late picture moves the main screen's jet and camera on by no more than a short step: better a little slower than a jerk.
+    const step = Math.min(elapsed, SMOOTH_STEP);
     if (opening !== null) {
-      opening += Math.min(elapsed, 0.1) / SWING_TIME[diving ? 'dive' : parked === 'shelter' && base === 'mountain' ? 'shelter' : 'open'];
-      if (aloft) (diving ? dive : patrol).step(Math.min(elapsed, 0.1), opening);
+      opening += step / SWING_TIME[diving ? 'dive' : parked === 'shelter' && base === 'mountain' ? 'shelter' : 'open'];
+      if (aloft) (diving ? dive : patrol).step(step, opening);
       if (opening >= 1) endOpening();
     }
     if (!flown || opening !== null) {
       const swing = opening ?? 0;
-      const still = stillness.matches ? 0 : Math.min(elapsed, 0.1);
+      const still = stillness.matches ? 0 : step;
       if (aloft && opening === null) (diving ? dive : patrol).step(still, 0);
       const { position: at, orientation: facing } = diving ? dive : aloft ? patrol : ramp;
       const next = flown ?? shown;
@@ -864,12 +923,13 @@ function startGame(): void {
         const { g, effort, time, mach, airspeed, alpha } = dive;
         next.model.update({ ...PARKED, throttle: 1, afterburner: effort, pitch: clamp((g - 1) / 9, 0, 1), gear: 0, compression: [0, 0, 0], time });
         // Real cloud, as in the flight: from the G, the speed and the air of this dive.
-        vapours.me.update(next.spec, { g, mach, airspeed, alpha, time, crashed: false, position: at }, at, facing, scene, title.camera.position, Math.min(elapsed, 0.1));
+        vapours.me.update(next.spec, { g, mach, airspeed, alpha, time, crashed: false, position: at }, at, facing, scene, title.camera.position, step);
       }
       environment.update(title.camera.position);
       environment.airbase.jetShade.mesh.visible = false;
       renderer.info.reset();
       renderer.render(scene, title.camera);
+      drawn();
       return;
     }
     title.shade.removeFromParent();
@@ -991,6 +1051,7 @@ function startGame(): void {
       camera.near = near;
       camera.updateProjectionMatrix();
     }
+    drawn();
 
     const { onGround, crashed: lost } = flight;
     seeker.update(position, orientation, foe && !foe.crashed ? rivalPosition : null, {
@@ -1030,7 +1091,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sound, renderer, rig, environment, input, settings, scene, vapours },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, jetRoot: () => (flown ?? shown)?.model.root, poseGear: (gear: number) => shown?.model.update({ ...PARKED, gear }), get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sound, renderer, rig, environment, input, settings, scene, vapours },
     });
   }
 }

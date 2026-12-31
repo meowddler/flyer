@@ -8,13 +8,14 @@ import { FLANKER_CREW, seatCrew } from './crew';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import { FLANKER_PANEL } from './panels';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addPieces, looseParts, type Piece, plain, split } from './parts';
 
 /*
  * Su-30 for the Su-30MKI, combined by the user from models by Immersive3D and HappyMexicano7, both CC BY 4.0. See CREDITS.md.
  *
  * The file is already in metres with the nose along -Z, and its moving parts have their origins on their hinges.
- * The gear doors are cut free here, and the engine nozzles are replaced.
+ * The nose gear's door is cut free here, the main gear's are made new, and the engine nozzles are replaced.
  */
 export const FLANKER_FILE = 'models/su30_animated.glb';
 
@@ -50,16 +51,31 @@ const STRAYS: Record<string, [Point, Point]> = {
 };
 
 /**
- * Gear doors, cut from the body by the box they hang in. `hinge` is the front and back of the hinge line. Only what reaches down past
- * `below` is door: the nose door's top edge lies against the body.
+ * The nose gear's door, cut from the body by the box it hangs in. `hinge` is the front and back of the hinge line. Only what reaches down past
+ * `below` is door: its top edge lies against the body.
  */
-const DOORS: readonly { box: Box3; below?: number; hinge: [Point, Point]; shut: number }[] = [
-  { box: box([0.2, -1.2, -5.25], [0.47, -0.36, -2.4]), below: -0.56, hinge: [[0.298, -0.546, -5.202], [0.372, -0.37, -2.535]], shut: -1.55 },
-  ...[-1, 1].flatMap((side) => [
-    { box: sided(side, [2.15, -1, 0.42], [2.76, 0, 1.92]), hinge: [[side * 2.2, -0.05, 0.44], [side * 2.2, -0.05, 1.89]] as [Point, Point], shut: side * -1.1 },
-    { box: sided(side, [2, -0.8, 1.86], [2.5, -0.06, 4.46]), hinge: [[side * 2.06, -0.1, 1.9], [side * 2.2, -0.25, 4.4]] as [Point, Point], shut: side * -1.1 },
-  ]),
+const NOSE_DOOR = { box: box([0.2, -1.2, -5.25], [0.47, -0.36, -2.4]), below: -0.56, hinge: [[0.298, -0.546, -5.202], [0.372, -0.37, -2.535]] as [Point, Point], shut: -1.55 };
+
+/** The file hangs two shells of different sizes, one behind the other, over each main wheel's bay. Shut, they left it half open. They go, down to the wing's skin. */
+const OLD_DOORS: readonly [Point, Point][] = [[[2.15, -1, 0.42], [2.76, 0, 1.92]], [[1.98, -0.9, 1.86], [2.6, 0, 4.5]]];
+const WING_SKIN = -0.15;
+/**
+ * One door for each main wheel instead, our own: a smooth shell from the engine's side, under the wheel, up to the wing. Its outline shut, from front to back:
+ * z, where it meets the engine (`inner`) and the wing (`outer`), how low it hangs, and how square its corner is. The front runs into the body's own
+ * swelling there, and the back into the block behind the bay. The rounded front, up to `DOOR.from`, is fixed; from there on it is door.
+ */
+const BAY: readonly { z: number; inner: number; outer: number; low: number; square: number }[] = [
+  { z: 0.44, inner: 1.47, outer: 1.93, low: -0.38, square: 2 },
+  { z: 0.75, inner: 1.46, outer: 2.1, low: -0.43, square: 2.3 },
+  { z: 1.05, inner: 1.46, outer: 2.24, low: -0.47, square: 2.7 },
+  { z: 1.4, inner: 1.47, outer: 2.36, low: -0.49, square: 3 },
+  { z: 1.8, inner: 1.48, outer: 2.4, low: -0.5, square: 3.2 },
+  { z: 2.6, inner: 1.53, outer: 2.34, low: -0.5, square: 3.6 },
+  { z: 3.5, inner: 1.61, outer: 2.25, low: -0.49, square: 4.5 },
+  { z: 4.45, inner: 1.67, outer: 2.18, low: -0.48, square: 6 },
 ];
+/** Its edge at the wing, just inside the skin, its thickness, and how far it swings down, rad. */
+const DOOR = { from: 0.98, top: -0.035, thick: 0.03, open: 1.35, hinge: [[2.415, -0.035, 1.8], [2.18, -0.035, 4.45]] as [Point, Point] } as const;
 
 /**
  * The ram that pushes the speed brake up, which the file does not have. Modelled after photographs of the real one: a sleeve that leans
@@ -146,17 +162,23 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   strut.add(tube, rod, body.material);
   frame.add(strut.root);
   addPieces(legs[0]!.pivot, [{ geometry: arms, material: body.material }], legs[0]!.pivot.position);
-  const doors = DOORS.map(({ box: bounds, below = Infinity, hinge, shut }) => {
-    const [door, rest] = split(body.geometry, (triangle) => bounds.containsBox(triangle) && triangle.min.y < below);
-    body.geometry = rest;
+  const [noseDoor, others] = split(body.geometry, (triangle) => NOSE_DOOR.box.containsBox(triangle) && triangle.min.y < NOSE_DOOR.below);
+  [, body.geometry] = split(others, (triangle) => triangle.min.y < WING_SKIN && [-1, 1].some((side) => OLD_DOORS.some((old) => sided(side, ...old).containsBox(triangle))));
+  /** `shut` is how far it turns from the way its shape is given to closed, `open` to open. */
+  const hang = (door: BufferGeometry, hinge: readonly Point[], shut: number, open: number) => {
     const [front, back] = hinge.map((p) => new Vector3(...p)) as [Vector3, Vector3];
     const pivot = new Group();
     pivot.name = 'gear-door';
     pivot.position.copy(front);
     addPieces(pivot, [{ geometry: door, material: body.material }], front);
     frame.add(pivot);
-    return { pivot, axis: back.clone().sub(front).normalize(), shut };
-  });
+    return { pivot, axis: back.clone().sub(front).normalize(), shut, open };
+  };
+  for (const side of [-1, 1]) fixed.push({ geometry: bayCover(side, body.geometry, BAY[0]!.z, DOOR.from), material: body.material });
+  const doors = [
+    hang(noseDoor, NOSE_DOOR.hinge, NOSE_DOOR.shut, 0),
+    ...[-1, 1].map((side) => hang(bayCover(side, body.geometry, DOOR.from + 0.012, BAY[BAY.length - 1]!.z), DOOR.hinge.map(([x, y, z]): Point => [side * x, y, z]), 0, side * DOOR.open)),
+  ];
   const surfaces = SURFACES.flatMap(({ parts, axis, move }) => parts.map(({ name, side }) => {
     const piece = take(name);
     const kind = name.slice(0, -2);
@@ -242,13 +264,103 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
       // The doors wait until the wheels are in.
       const closed = 1 - Math.min(1, gear / DOOR_TIME);
       strut.update(closed);
-      for (const { pivot, axis, shut } of doors) pivot.quaternion.setFromAxisAngle(axis, shut * closed);
+      for (const { pivot, axis, shut, open } of doors) pivot.quaternion.setFromAxisAngle(axis, open + (shut - open) * closed);
       hot.emissiveIntensity = 0.08 + afterburner * 1.6;
       for (const { nozzle, flame } of engines) {
         nozzle.morphTargetInfluences![0] = afterburner;
         flame.update(afterburner, time);
       }
     },
+  };
+}
+
+/** The shell over one main wheel's bay between two places along the jet, shut. It wears the paint of the engine's side next to it. */
+function bayCover(side: number, body: BufferGeometry, first: number, last: number): BufferGeometry {
+  const [LONG, ROUND] = [40, 20];
+  const paint = paintBeside(side, body);
+  const outline = (z: number): (typeof BAY)[number] => {
+    const next = BAY.findIndex((b) => b.z > z);
+    const i = next < 0 ? BAY.length - 2 : Math.max(0, next - 1);
+    const [a, b, c, d] = [BAY[Math.max(0, i - 1)]!, BAY[i]!, BAY[i + 1]!, BAY[Math.min(BAY.length - 1, i + 2)]!];
+    const t = (z - b.z) / (c.z - b.z);
+    // A smooth curve through all of them, with their own spacing.
+    const between = (key: 'inner' | 'outer' | 'low' | 'square'): number => {
+      const slope = (p: typeof a, q: typeof a): number => (p === q ? 0 : (q[key] - p[key]) / (q.z - p.z));
+      const [from, to] = [a === b ? slope(b, c) : (slope(a, b) + slope(b, c)) / 2, c === d ? slope(b, c) : (slope(b, c) + slope(c, d)) / 2].map((s) => s * (c.z - b.z)) as [number, number];
+      return (2 * t ** 3 - 3 * t ** 2 + 1) * b[key] + (t ** 3 - 2 * t ** 2 + t) * from + (3 * t ** 2 - 2 * t ** 3) * c[key] + (t ** 3 - t ** 2) * to;
+    };
+    return { z, inner: between('inner'), outer: between('outer'), low: between('low'), square: between('square') };
+  };
+  const sheet = (thick: number): { place: number[]; uv: number[] } => {
+    const [place, uv]: [number[], number[]] = [[], []];
+    for (let i = 0; i <= LONG; i++) {
+      const { z, inner, outer, low, square } = outline(first + ((last - first) * i) / LONG);
+      let way = 0;
+      let before: [number, number] | null = null;
+      for (let k = 0; k <= ROUND; k++) {
+        const angle = (k / ROUND) * (Math.PI / 2);
+        const x = inner + (outer - thick - inner) * Math.sin(angle) ** (2 / square);
+        const y = DOOR.top + (low + thick - DOOR.top) * Math.cos(angle) ** (2 / square);
+        if (before) way += Math.hypot(x - before[0], y - before[1]);
+        before = [x, y];
+        place.push(side * x, y, z);
+        uv.push(...paint(z, way));
+      }
+    }
+    return { place, uv };
+  };
+  const [outside, inside] = [sheet(0), sheet(DOOR.thick)];
+  const row = ROUND + 1;
+  const count = (LONG + 1) * row;
+  const face = (a: number, b: number, c: number, d: number): number[] => (side > 0 ? [a, b, c, b, d, c] : [a, c, b, b, c, d]);
+  const skins: number[] = [];
+  for (let i = 0; i < LONG; i++) for (let k = 0; k < ROUND; k++) {
+    const a = i * row + k;
+    skins.push(...face(a, a + row, a + 1, a + row + 1).reverse(), ...face(a, a + row, a + 1, a + row + 1).map((n) => n + count));
+  }
+  const shell = new BufferGeometry();
+  shell.setAttribute('position', new Float32BufferAttribute([...outside.place, ...inside.place], 3));
+  shell.setAttribute('uv', new Float32BufferAttribute([...outside.uv, ...inside.uv], 2));
+  shell.setIndex(skins);
+  shell.computeVertexNormals();
+  // The rim has corners of its own, so that its edge is sharp.
+  const round = [
+    ...Array.from({ length: LONG }, (_, i) => i * row), ...Array.from({ length: ROUND }, (_, k) => LONG * row + k),
+    ...Array.from({ length: LONG }, (_, i) => (LONG - i) * row + ROUND), ...Array.from({ length: ROUND }, (_, k) => ROUND - k),
+  ];
+  const [place, uv] = [shell.getAttribute('position'), shell.getAttribute('uv')];
+  const rim = round.flatMap((a, i) => {
+    const b = round[(i + 1) % round.length]!;
+    return side > 0 ? [a, b, a + count, b, b + count, a + count] : [a, a + count, b, b, a + count, b + count];
+  });
+  const edge = new BufferGeometry();
+  edge.setAttribute('position', new Float32BufferAttribute(rim.flatMap((i) => [place.getX(i), place.getY(i), place.getZ(i)]), 3));
+  edge.setAttribute('uv', new Float32BufferAttribute(rim.flatMap((i) => [uv.getX(i), uv.getY(i)]), 2));
+  edge.computeVertexNormals();
+  return mergeGeometries([plain(shell), plain(edge)]);
+}
+
+/** Where the paint of the engine's side is in the body's picture, for a place along the jet and a way round from the door's edge at the engine, m. */
+function paintBeside(side: number, body: BufferGeometry): (z: number, way: number) => [number, number] {
+  const [position, uv, index] = [body.getAttribute('position'), body.getAttribute('uv'), body.getIndex()!];
+  // The large upright triangles there share one flat piece of the picture: the largest says how it lies.
+  let best = 0;
+  let found: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const at = [0, 1, 2].map((c) => index.getX(i + c));
+    if (!at.every((n) => side * position.getX(n) > 1.3 && side * position.getX(n) < 1.8 && position.getY(n) < -0.4 && position.getY(n) > -1.25 && position.getZ(n) > 0 && position.getZ(n) < 5)) continue;
+    const [a, b, c] = at as [number, number, number];
+    const size = Math.abs((position.getZ(b) - position.getZ(a)) * (position.getY(c) - position.getY(a)) - (position.getZ(c) - position.getZ(a)) * (position.getY(b) - position.getY(a)));
+    if (size > best) [best, found] = [size, at];
+  }
+  if (!found.length) throw new Error('The Su-30 file has no engine side by the gear');
+  const [a, b, c] = found as [number, number, number];
+  const [z1, y1, z2, y2] = [position.getZ(b) - position.getZ(a), position.getY(b) - position.getY(a), position.getZ(c) - position.getZ(a), position.getY(c) - position.getY(a)];
+  const all = z1 * y2 - z2 * y1;
+  return (z, way) => {
+    const [dz, dy] = [z - position.getZ(a), -0.5 - 0.45 * way - position.getY(a)];
+    const [s, t] = [(dz * y2 - z2 * dy) / all, (z1 * dy - dz * y1) / all];
+    return [uv.getX(a) + s * (uv.getX(b) - uv.getX(a)) + t * (uv.getX(c) - uv.getX(a)), uv.getY(a) + s * (uv.getY(b) - uv.getY(a)) + t * (uv.getY(c) - uv.getY(a))];
   };
 }
 

@@ -7,10 +7,15 @@ export class Clicks {
   constructor(private readonly volume: () => number) {
     // Browsers allow sound only after a click or a key.
     const wake = (): void => {
-      this.ctx ??= new AudioContext();
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      this.prepare();
+      if (this.ctx!.state === 'suspended') void this.ctx!.resume();
     };
     for (const event of ['pointerdown', 'keydown'] as const) window.addEventListener(event, wake, true);
+  }
+
+  /** Open the sound device, silent for now. It takes a fifth of a second, which froze the picture when it waited for the first click. */
+  prepare(): void {
+    this.ctx ??= new AudioContext();
   }
 
   play(kind: 'move' | 'pick' | 'back' | 'go'): void {

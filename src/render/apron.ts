@@ -20,7 +20,7 @@ const STEEPEST = 1.45;
 /** The view of the jet being chosen, on the airbase. The player drags to look round it; nothing moves by itself. */
 export class Apron {
   readonly camera = new PerspectiveCamera(LENS, 1, 0.3, 300_000);
-  private readonly shade = groundShade(true);
+  readonly shade = groundShade(true);
   private jet: Object3D | null = null;
   /** Height of the jet's middle, m. */
   private height = 2.4;

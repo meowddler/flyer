@@ -54,6 +54,8 @@ export class Menu {
   private readonly invert = element<HTMLInputElement>('invert-y');
   private readonly gEffects = element<HTMLInputElement>('g-effects');
   private at: MenuPage = 'main';
+  /** Set while the panel slides away: the menu is closed already, and only its picture is still there. */
+  private leaving = 0;
 
   constructor(private readonly settings: Settings, private readonly on: MenuActions) {
     this.sensitivity.min = String(SENSITIVITY_RANGE.min);
@@ -123,7 +125,7 @@ export class Menu {
 
   /** The page in sight, or null when the menu is away. */
   get page(): MenuPage | null {
-    return this.root.hidden ? null : this.at;
+    return this.root.hidden || this.leaving ? null : this.at;
   }
 
   /** How much of the window the panel covers from the left, in pixels. It moves as the pages change. */
@@ -140,15 +142,30 @@ export class Menu {
     this.planFly.textContent = paused ? 'Restart with this plan' : 'Fly';
     this.jetButton.textContent = paused ? 'Change jet' : 'Choose jet';
     this.restart.hidden = this.leave.hidden = !paused;
+    this.stay();
     this.root.hidden = false;
     this.refresh();
     this.turnTo(page);
     if (page === 'main') this.go.focus();
   }
 
+  /** The panel slides off. It takes no more clicks or keys from now on. */
   hide(): void {
-    this.root.hidden = true;
     (document.activeElement as HTMLElement | null)?.blur();
+    if (this.root.hidden || this.leaving) return;
+    this.root.inert = true;
+    this.root.classList.add('leaving');
+    this.leaving = window.setTimeout(() => {
+      this.stay();
+      this.root.hidden = true;
+    }, 340);
+  }
+
+  private stay(): void {
+    clearTimeout(this.leaving);
+    this.leaving = 0;
+    this.root.inert = false;
+    this.root.classList.remove('leaving');
   }
 
   turnTo(page: MenuPage): void {
