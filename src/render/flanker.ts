@@ -266,7 +266,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), shown], crew, inside, panel: FLANKER_PANEL },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), shown], crew, moveCrew, inside, panel: FLANKER_PANEL },
     update(pose) {
       moveHands(pose);
       moveCrew(pose);

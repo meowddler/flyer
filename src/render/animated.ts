@@ -262,7 +262,7 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root).filter((pane) => pane.name !== 'glass-light'), hidden], crew, inside, panel: spec.cockpit.panel },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root).filter((pane) => pane.name !== 'glass-light'), hidden], crew, moveCrew, inside, panel: spec.cockpit.panel },
     update(pose) {
       moveLevers(pose);
       moveHands?.(pose);

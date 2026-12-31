@@ -19,6 +19,8 @@ export interface Cockpit {
   glass: Object3D[];
   /** The people in the jet, seen from outside only. */
   crew?: Object3D;
+  /** Moves only them, for a jet that stands or flies by itself. */
+  moveCrew?: (pose: JetPose) => void;
   /** A cockpit shown only from the seat, about the eye. */
   inside?: Object3D;
   /** The working screens, in place when the game loads the jet. */

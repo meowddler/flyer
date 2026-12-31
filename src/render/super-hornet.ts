@@ -177,7 +177,7 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
 
   return {
     root,
-    cockpit: { eye, view: root, glass: [...glassOf(root), shown], crew, inside, panel: HORNET_PANEL },
+    cockpit: { eye, view: root, glass: [...glassOf(root), shown], crew, moveCrew, inside, panel: HORNET_PANEL },
     update(pose) {
       moveLevers(pose);
       moveCrew(pose);

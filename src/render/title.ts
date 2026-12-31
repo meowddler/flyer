@@ -1,4 +1,4 @@
-import { CatmullRomCurve3, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import { CatmullRomCurve3, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 
 /** How long the camera takes to swing in behind the jet, s: longer out of a shelter, where it walks in past the wing, and in a dive, where the jet has to level out. */
 export const SWING_TIME = { open: 1.9, shelter: 3.2, dive: 3.8 } as const;
@@ -48,18 +48,9 @@ export const smoother = (t: number): number => {
 
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 
-/** Soft shade for the ground under a jet, with its nose towards -Z. `behind` lets things standing on the ground hide it. */
-export const groundShade = (behind: boolean) => new Mesh(new PlaneGeometry(13, 21).rotateX(-Math.PI / 2), new ShaderMaterial({
-  transparent: true, depthTest: behind, depthWrite: false, uniforms: { uDark: { value: 0 } },
-  vertexShader: 'varying vec2 vAt; void main() { vAt = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform float uDark; varying vec2 vAt; void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uDark * (1.0 - smoothstep(0.1, 1.0, length(vAt)))); }',
-}));
-
 /** The first screen's view of the jet, parked or flying, and the move from there to the flight's own camera. */
 export class TitleView {
   readonly camera = new PerspectiveCamera(FOV, 1, 0.3, 300_000);
-  /** Soft shade on the ground under the jet. */
-  readonly shade = groundShade(false);
   private time = 0;
   private readonly look = new Quaternion();
   private readonly lean = new Quaternion();
@@ -68,13 +59,9 @@ export class TitleView {
   /** `swing` runs from 0, on the title, to 1, exactly where `end` is. The jet is at `jet`, its nose towards `heading`, clockwise from -Z, rad. */
   update(dt: number, jet: Vector3, end: PerspectiveCamera, swing: number, stage: Stage, width: number, height: number, heading = 0, { shot, ground, aloft, walled }: Setting = PLAIN): void {
     this.time += dt;
-    const { camera, shade } = this;
+    const { camera } = this;
     const k = ease(swing);
     const { lens = FOV, tilt = 0 } = shot;
-    shade.visible = !aloft;
-    shade.position.set(jet.x, ground + 0.02, jet.z);
-    shade.rotation.y = -heading;
-    shade.material.uniforms['uDark']!.value = 0.85 * (1 - k);
     const across = (REACH * height) / Math.max(stage.width, 1);
     const up = (REACH * 0.42 * height) / Math.max(stage.height, 1);
     const far = Math.max(across, up) / Math.tan((lens * Math.PI) / 360) * shot.far;

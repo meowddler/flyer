@@ -1,14 +1,12 @@
 import {
-  AddEquation, BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, type Quaternion, RepeatWrapping, ShaderMaterial, SRGBColorSpace,
+  AddEquation, BufferGeometry, CustomBlending, Float32BufferAttribute, Mesh, OneFactor, OneMinusSrcAlphaFactor, RepeatWrapping, ShaderMaterial, SRGBColorSpace,
   SrcAlphaFactor, type Texture, TextureLoader, Vector2, Vector3, ZeroFactor,
 } from 'three';
 import { ARCH_BOARD, type Airfield, type Building, floorOf, middleOf, pavementOf, roadsOf, SHOULDER, type Spot } from '../sim/airfield';
 import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
+import { JET_SHADE_GLSL, shadeUniforms } from './sunshade';
 import { markingsOf } from './markings';
 import { weld } from './parts';
-
-/** Above this a jet throws no shade that anyone would see, m. */
-const SHADE_HEIGHT = 120;
 
 /** How far, and which way, the shade of something one metre tall falls. A sun on the horizon would throw it for miles. */
 function awayFrom(sun: Vector3): Vector2 {
@@ -106,68 +104,6 @@ class Ground {
   }
 }
 
-/** The shade under a low jet: a body and swept wings, thrown on the ground by the sun, softer and fainter with height. */
-export class JetShade {
-  readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
-  private readonly away = new Vector2();
-  private readonly ground = { value: 0 };
-  private readonly soft = { value: 0 };
-  private readonly dark = { value: 0 };
-
-  constructor() {
-    this.mesh = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new ShaderMaterial({
-      depthWrite: false, side: DoubleSide,
-      blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
-      uniforms: { uAway: { value: this.away }, uGround: this.ground, uSoft: this.soft, uDark: this.dark },
-      vertexShader: /* glsl */ `
-        uniform vec2 uAway;
-        uniform float uGround;
-        varying vec2 vOn;
-        void main() {
-          vOn = position.xz;
-          vec4 at = modelMatrix * vec4(position, 1.0);
-          at.xz += uAway * (at.y - uGround);
-          at.y = uGround;
-          gl_Position = projectionMatrix * viewMatrix * at;
-          ${LIFT_GLSL}
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float uSoft;
-        uniform float uDark;
-        varying vec2 vOn;
-        void main() {
-          // In wing spans, the nose at -0.75.
-          float x = abs(vOn.x);
-          float z = vOn.y;
-          float body = max(x - 0.075 * smoothstep(-0.78, -0.35, z), abs(z) - 0.72);
-          float wing = max(max(x - 0.5, z - 0.3), (x * 0.95 - z - 0.22) * 0.72);
-          float tail = max(max(x - 0.24, z - 0.68), (x * 0.8 - z + 0.42) * 0.78);
-          gl_FragColor = vec4(0.004, 0.006, 0.012, uDark * (1.0 - smoothstep(-uSoft, uSoft, min(body, min(wing, tail)))));
-          #include <colorspace_fragment>
-        }`,
-    }));
-    this.mesh.renderOrder = -0.3;
-    this.mesh.frustumCulled = false;
-  }
-
-  setSun(sun: Vector3): void {
-    this.away.copy(awayFrom(sun));
-  }
-
-  /** `ground` is the height of the level ground below. */
-  update(at: { x: number; y: number; z: number }, facing: Quaternion, span: number, ground = 0): void {
-    const { mesh } = this;
-    const up = at.y - ground;
-    this.ground.value = ground;
-    mesh.visible = up < SHADE_HEIGHT;
-    mesh.position.set(at.x, at.y, at.z);
-    mesh.quaternion.copy(facing);
-    mesh.scale.setScalar(span);
-    this.soft.value = 0.02 + up * 0.0025;
-    this.dark.value = 0.62 * Math.max(0, 1 - up / SHADE_HEIGHT);
-  }
-}
-
 /** Asphalt, concrete, paint, worn edges and shadows, all lying on the ground and drawn before anything that stands on it, so that none of it flickers. */
 export class Tarmac {
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
@@ -186,7 +122,7 @@ export class Tarmac {
       // Blended without being "transparent", which would put it after the jets.
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
       uniforms: {
-        ...palette, uFogDensity: { value: FOG_DENSITY }, uAsphalt: { value: groundTexture('asphalt') }, uConcrete: { value: groundTexture('concrete') },
+        ...palette, ...shadeUniforms, uFogDensity: { value: FOG_DENSITY }, uAsphalt: { value: groundTexture('asphalt') }, uConcrete: { value: groundTexture('concrete') },
         uStrips: { value: [strip(0), strip(1)] }, uSnow: { value: field.snowy ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
@@ -213,6 +149,7 @@ export class Tarmac {
         uniform float uNight;
         uniform float uSnow;
         ${HORIZON_GLSL}
+        ${JET_SHADE_GLSL}
         ${NOISE_GLSL}
         varying vec2 vAt;
         varying vec2 vStuff;
@@ -261,6 +198,7 @@ export class Tarmac {
           float broad = kind < 3 ? noise(vAt / 95.0) * 0.6 + noise(vAt / 27.0) * 0.4 : 0.0;
           // Shade and lamplight, over most of the base, need none of it.
           float fine = kind < 6 ? noise(vAt / 6.0) : 0.0;
+          float jet = jetGround(vTo, vec3(0.0, 1.0, 0.0), uSun);
           vec3 color = vec3(0.0);
           float alpha = 1.0;
           if (kind == 0) {
@@ -295,7 +233,8 @@ export class Tarmac {
             alpha = 0.85 * smoothstep(0.25, 0.95, much + (noise(vAt / 1.7) - 0.5) * 0.7 + (fine - 0.5) * 0.4) * step(0.001, much);
           } else if (kind == 6) {
             color = vec3(0.004, 0.006, 0.012);
-            alpha = much * much;
+            // Where a jet's shade falls into it, it gets no darker.
+            alpha = max(0.0, 1.0 - (1.0 - much * much) / jet);
           } else {
             color = vec3(1.0, 0.72, 0.36);
             alpha = uNight * 0.5 * much * much;
@@ -308,7 +247,7 @@ export class Tarmac {
           }
           if (kind == 1 || kind == 3) color = mix(color, vec3(0.012), rubber());
           float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-          vec3 lit = kind == 7 ? color : color * uTint * 1.12;
+          vec3 lit = kind == 7 ? color : color * uTint * 1.12 * jet;
           gl_FragColor = vec4(mix(lit, horizon(vTo), fog), alpha * (kind >= 6 ? 1.0 - fog : 1.0));
           #include <colorspace_fragment>
         }`,

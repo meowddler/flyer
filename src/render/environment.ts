@@ -1,6 +1,6 @@
 import {
   BackSide, BoxGeometry, BufferGeometry, Color, DirectionalLight, DynamicDrawUsage, FogExp2, Group, HemisphereLight,
-  InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, type Scene, ShaderMaterial,
+  InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, type Object3D, Quaternion, type Scene, ShaderMaterial,
   Vector3, type WebGLRenderer,
 } from 'three';
 
@@ -42,7 +42,7 @@ const NIGHT: Record<DayTime, number> = { morning: 0, afternoon: 0, evening: 1 };
 const GROUND_SNAP = 10_000;
 
 /**
- * Add the sun, the sky's light and the haze. Returns a way to set them for a time of day. Nothing casts shadows, so `inside` a cockpit
+ * Add the sun, the sky's light and the haze. Returns a way to set them for a time of day. Nothing casts shadows into a cockpit, so `inside` one
  * a low sun, which the seat and the walls would block, is held back.
  */
 export function addDaylight(scene: Scene, inside = false): (time: DayTime) => void {
@@ -203,6 +203,11 @@ export class Environment {
     this.bases = [this.airbase, ...(field.others ?? []).map((o) => new Airbase(o.field, this.palette, o))];
     this.light = addDaylight(scene);
     scene.add(this.land.root, this.sky, this.markers.root, ...this.bases.map((b) => b.root));
+  }
+
+  /** What the shade of a jet can fall on. */
+  get scenery(): Object3D[] {
+    return [this.land.root, this.markers.root, ...this.bases.map((b) => b.root)];
   }
 
   setTime(time: DayTime): void {

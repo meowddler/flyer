@@ -6,10 +6,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Point } from '../sim/aircraft';
 import { EYE } from './cameras';
 import { type Cockpit, fitInstruments } from './cockpits';
+import type { CrewMotion } from './crew';
 import { FLANKER_FILE, rigFlanker } from './flanker';
 import { createFlame } from './flames';
 import { RAFALE_FILE, rigRafale } from './rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from './super-hornet';
+import { giveShade } from './sunshade';
 import { rigTejas, TEJAS_FILE } from './tejas';
 
 const WHEEL_RADIUS = 0.35;
@@ -34,6 +36,8 @@ export interface JetPose {
   /** How far the wheels have rolled, m. */
   rolled: number;
   time: number;
+  /** What the crew look at and feel. Without it they hold still. */
+  crew?: CrewMotion;
 }
 
 export interface JetModel {
@@ -62,6 +66,7 @@ export async function loadJetModel(
   });
   const jet = model.rig(scene, wheels);
   fitInstruments(jet.cockpit, hudGlass);
+  giveShade(jet.root, jet.cockpit.inside);
   return jet;
 }
 
@@ -204,6 +209,7 @@ export function buildDelta(wheels: readonly Point[]): JetModel {
   const flame = createFlame(0.46, 5);
   flame.root.position.z = 7.3;
   root.add(flame.root);
+  giveShade(root);
 
   return {
     root,

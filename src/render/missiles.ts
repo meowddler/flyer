@@ -7,6 +7,7 @@ import type { AircraftSpec } from '../sim/aircraft';
 import type { Combat } from '../sim/combat';
 import { stationOf } from '../sim/missile';
 import { plain, sendUsed } from './parts';
+import { giveShade, takeShade } from './sunshade';
 
 /** PL-15 by xFORTUNAx, CC BY 4.0. See CREDITS.md. Four metres long in the file; these jets' wings suit a shorter one. */
 export const MISSILE_FILE = 'models/missile_animated.glb';
@@ -84,6 +85,8 @@ export class Missiles {
     }
     for (const mesh of [this.bodies, this.fins, this.hung]) mesh.frustumCulled = false;
     this.rack.add(this.hung, this.pylons);
+    giveShade(this.rack);
+    takeShade(material);
     // A jet that is thrown away must not take these with it.
     this.rack.traverse((o) => { o.userData['shared'] = true; });
   }
@@ -96,7 +99,7 @@ export class Missiles {
       const { body, fin, material } = this.shape;
       this.hung.geometry.dispose();
       [this.bodies.geometry, this.fins.geometry, this.hung.geometry] = [body, fin, this.whole()];
-      for (const mesh of [this.bodies, this.fins, this.hung]) mesh.material = material;
+      for (const mesh of [this.bodies, this.fins, this.hung]) mesh.material = takeShade(material);
       for (const thing of [old.body, old.fin, old.material]) thing.dispose();
     } catch (error) {
       console.warn('Could not load the missile. A simple shape takes its place.', error);

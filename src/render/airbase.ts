@@ -4,7 +4,7 @@ import { build, drifts, merge, night, sign } from './buildings';
 import type { Palette } from './haze';
 import { AIM_DISTANCE } from './markings';
 import { standStill } from './parts';
-import { JetShade, Tarmac } from './tarmac';
+import { Tarmac } from './tarmac';
 import { plantTrees, Trees } from './trees';
 
 const PAPI_ANGLES = [2.5, 2.83, 3.17, 3.5];
@@ -74,7 +74,6 @@ const SEEN = 15_000;
 /** Runways, taxiways, lights, trees and buildings, built from the airfield file. One that lies elsewhere on the map (`at`) is turned and set down there. */
 export class Airbase {
   readonly root = new Group();
-  readonly jetShade = new JetShade();
   private readonly tarmac: Tarmac;
   private readonly trees: Trees;
   private readonly papi: Points<BufferGeometry, ShaderMaterial>;
@@ -87,11 +86,10 @@ export class Airbase {
     this.trees = new Trees(trees);
     this.tarmac = new Tarmac(field, palette, trees);
     this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.trees.root, wire(field));
-    // There is one jet to throw shade, and the first base has it.
     if (at) {
       this.root.position.set(at.x, at.height, at.z);
       this.root.rotation.y = (-at.turn * Math.PI) / 180;
-    } else this.root.add(this.jetShade.mesh);
+    }
 
     const lamps: Lamp[] = [];
     const floods: Lamp[] = [];
@@ -160,13 +158,11 @@ export class Airbase {
       if (home) this.root.add(sign(name.toUpperCase(), home));
     }
     standStill(this.root);
-    this.jetShade.mesh.matrixAutoUpdate = true;
   }
 
   /** For a sun in this direction. `dark` is 0 by day and 1 in the evening. */
   setLight(sun: Vector3, dark: number): void {
     this.tarmac.shade(this.at ? sun.clone().applyAxisAngle(UP, (this.at.turn * Math.PI) / 180) : sun);
-    this.jetShade.setSun(sun);
     night.value = dark;
     this.lamps.value = 0.55 + 0.45 * dark;
   }

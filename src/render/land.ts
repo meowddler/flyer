@@ -7,6 +7,7 @@ import { CHANCE_GLSL, chanceTable } from './chance';
 import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
 import { FINEST, isSunk, type Patch, patchCorners, patchIndex, SQUARES, STEEPEST } from './patch';
 import { standStill } from './parts';
+import { JET_SHADE_GLSL, shadeUniforms } from './sunshade';
 import { groundTexture } from './tarmac';
 
 /** The largest patch covers the whole map: this many times twice as wide as the smallest. */
@@ -125,6 +126,7 @@ export class Land {
     const base = baseMask(field);
     const hollows = this.hollows = hollowsOf(field);
     const uniforms = {
+      ...shadeUniforms,
       uHollows: { value: hollows.map((h) => h.at) }, uHollowSizes: { value: hollows.map((h) => h.size) },
       ...palette, uOffset: { value: this.offset }, uEye: { value: this.eye }, uTime: this.time, uFogDensity: { value: FOG_DENSITY },
       uGrass: { value: groundTexture('grass') }, uChance: { value: chanceTable(renderer) }, uBase: { value: base.map }, uBox: { value: base.box },
@@ -305,6 +307,7 @@ function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): Shad
       ${hollows ? `uniform vec4 uHollows[${hollows}];
       uniform vec3 uHollowSizes[${hollows}];` : ''}
       ${HORIZON_GLSL}
+      ${JET_SHADE_GLSL}
       uniform float uFogDensity;
       varying vec2 vPlane;
       varying float vDepth;
@@ -443,7 +446,7 @@ function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): Shad
           if (vDepth < 420.0) color *= mix(vec3(1.0), textureGrad(uGrass, vPlane / 2.5, dx / 2.5, dy / 2.5).rgb / mean, 0.75 * grown * exp(-vDepth / 60.0));
         }
         float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-        gl_FragColor = vec4(mix(color * uTint * lightOn(n), horizon(vTo), fog), edge);
+        gl_FragColor = vec4(mix(color * uTint * lightOn(n) * jetGround(vTo, n, uSun), horizon(vTo), fog), edge);
         #include <colorspace_fragment>
       }`,
   });
@@ -477,6 +480,7 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
       uniform vec3 uZenith;
       uniform vec3 uTint;
       ${HORIZON_GLSL}
+      ${JET_SHADE_GLSL}
       ${NOISE_GLSL}
       varying vec2 vPlane;
       varying float vDepth;
@@ -516,6 +520,8 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
         vec3 color = mix(deep, sky, min(mirror, 0.75));
         float glint = pow(max(dot(back, uSun), 0.0), 180.0);
         color += uGlow * glint * 1.6;
+        // Water takes a shade only as far as the light comes back out of it.
+        color *= 0.55 + 0.45 * jetSun(vTo);
         float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
         gl_FragColor = vec4(mix(color, horizon(vTo), fog), 1.0);
         #include <colorspace_fragment>

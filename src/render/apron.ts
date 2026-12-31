@@ -1,5 +1,5 @@
 import { type Object3D, PerspectiveCamera, Quaternion, type Scene, Vector3 } from 'three';
-import { groundShade, type Stage } from './title';
+import { type Stage } from './title';
 
 /** Where a jet stands to be chosen, m: on the concrete, with the hangars behind it. */
 export const STAND = { x: 262, z: -1370 } as const;
@@ -20,7 +20,6 @@ const STEEPEST = 1.45;
 /** The view of the jet being chosen, on the airbase. The player drags to look round it; nothing moves by itself. */
 export class Apron {
   readonly camera = new PerspectiveCamera(LENS, 1, 0.3, 300_000);
-  readonly shade = groundShade(true);
   private jet: Object3D | null = null;
   /** Height of the jet's middle, m. */
   private height = 2.4;
@@ -29,23 +28,18 @@ export class Apron {
   private up = 0.13;
   private zoom = 1;
 
-  constructor(private readonly scene: Scene) {
-    this.shade.material.uniforms['uDark']!.value = 0.8;
-    this.shade.position.set(STAND.x, 0.03, STAND.z);
-    this.shade.quaternion.copy(FACING);
-  }
+  constructor(private readonly scene: Scene) {}
 
   /** Stand a jet there, or none. `height` is its middle above the ground with the wheels down. */
   show(jet: Object3D | null, height = 0): void {
     if (this.jet) this.scene.remove(this.jet);
-    this.shade.removeFromParent();
     this.jet = jet;
     if (!jet) return;
     this.height = height;
     jet.visible = true;
     jet.position.set(STAND.x, height, STAND.z);
     jet.quaternion.copy(FACING);
-    this.scene.add(jet, this.shade);
+    this.scene.add(jet);
   }
 
   /** Look round by a drag in pixels. The jet turns with the hand. */
