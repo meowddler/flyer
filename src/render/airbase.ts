@@ -3,6 +3,7 @@ import { type Airfield, isPaved, type Outpost, SHOULDER, toOutpost } from '../si
 import { build, drifts, merge, night, sign } from './buildings';
 import type { Palette } from './haze';
 import { AIM_DISTANCE } from './markings';
+import { standStill } from './parts';
 import { JetShade, Tarmac } from './tarmac';
 import { plantTrees, Trees } from './trees';
 
@@ -158,6 +159,8 @@ export class Airbase {
       const home = field.buildings.find((b) => b.x === hangar?.x && b.z === hangar.z);
       if (home) this.root.add(sign(name.toUpperCase(), home));
     }
+    standStill(this.root);
+    this.jetShade.mesh.matrixAutoUpdate = true;
   }
 
   /** For a sun in this direction. `dark` is 0 by day and 1 in the evening. */

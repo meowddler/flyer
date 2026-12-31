@@ -75,6 +75,11 @@ body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]
 
 #slab { animation: arrive 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 
+/* Behind the loading screen nothing moves yet, and its title stands in for this one until it has arrived. */
+.booting :is(#slab, #menu-title) { animation: none; }
+
+html:not(.booted) #menu-title { visibility: hidden; }
+
 #menu.leaving { opacity: 0; pointer-events: none; }
 
 #menu.leaving #slab { translate: -70% 0; transition: translate 320ms cubic-bezier(0.5, 0, 0.8, 0.4); }

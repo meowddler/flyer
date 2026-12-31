@@ -6,6 +6,7 @@ import { type Combat, type CombatEvent, GUN } from '../sim/combat';
 import type { MissileSpec } from '../sim/missile';
 import type { Vec3 } from '../sim/math';
 import { ROCKET } from '../sim/rockets';
+import { sendUsed } from './parts';
 
 const PUFFS = 10000;
 /** Smoke of burning jets and rockets, and the white smoke of flares. */
@@ -67,6 +68,9 @@ export class CombatEffects {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       // They are all over the sky, so one box round them means nothing.
       mesh.frustumCulled = false;
+      // Colours from the start: with the first shot a new shader would have to be made, in the middle of the fight.
+      mesh.setColorAt(0, SOOT);
+      mesh.instanceColor!.setUsage(DynamicDrawUsage);
       mesh.count = 0;
       scene.add(mesh);
     }
@@ -172,10 +176,9 @@ export class CombatEffects {
         this.fire.setMatrixAt(bright++, this.matrix.compose(this.at, camera, this.size.setScalar(Math.max(1e-3, size * strength))));
       }
     }
-    for (const { instanceColor } of [this.streaks, this.smoke, this.fire]) if (instanceColor) instanceColor.needsUpdate = true;
     this.smoke.count = dark;
     this.fire.count = bright;
-    for (const mesh of [this.streaks, this.smoke, this.fire]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.streaks, this.smoke, this.fire]) sendUsed(mesh);
   }
 
   private explode(position: Vec3, size = 1): void {

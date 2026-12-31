@@ -1,12 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="booting">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#070d16" />
     <title>Flyer</title>
+    <!-- The loading screen's own look. It must stay in this file: the game's styles come with its script, and until then the window would be white. -->
+    <style>
+      html, body { margin: 0; overflow: hidden; background: #070d16; }
+      /* The title stands about where the menu will have it: over seven lines and a hint, all of it centred. */
+      #boot { --title: clamp(64px, min(10vw, 19vh), 160px); position: fixed; inset: 0; z-index: 10; display: grid; align-content: start; padding-top: max(20px, calc(50vh - 0.43 * var(--title) - 19.1vh - 58px)); background: linear-gradient(100deg, #070d16 38%, #0f1d2b); }
+      #boot b { justify-self: start; margin-left: calc(clamp(24px, 4.5vw, 88px) + 6px); font: 700 var(--title)/0.86 Bahnschrift, 'DIN Alternate', 'Roboto Condensed', system-ui, sans-serif; font-stretch: 75%; letter-spacing: -0.02em; white-space: nowrap; color: #fff; }
+      #boot b span { display: block; transform: skewX(-9deg); transform-origin: 0 100%; }
+      #boot i { width: clamp(200px, 24vw, 360px); height: 3px; margin: 26px 0 0 calc(clamp(24px, 4.5vw, 88px) + 8px); overflow: hidden; background: rgb(255 255 255 / 12%); transform: skewX(-9deg); }
+      #boot i::after { content: ''; display: block; height: 100%; background: linear-gradient(90deg, #e2743a, #ffc861); transform: scaleX(var(--done, 0.04)); transform-origin: 0 0; transition: transform 500ms ease-out; }
+      #boot.going { background: none; pointer-events: none; }
+      #boot::before { content: ''; position: absolute; inset: 0; z-index: -1; background: inherit; }
+      #boot.going::before { background: linear-gradient(100deg, #070d16 38%, #0f1d2b); opacity: 0; transition: opacity 480ms ease-in-out; }
+      #boot.going i { opacity: 0; transition: opacity 160ms; }
+      @media (prefers-reduced-motion: reduce) { #boot *, #boot *::after { transition: none !important; } }
+    </style>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%232f6cae' d='M16 1l3 12 11 9v3l-11-3-1 6 3 2v1H11v-1l3-2-1-6-11 3v-3l11-9z'/></svg>" />
   </head>
   <body>
+    <div id="boot" role="status" aria-label="Loading Flyer"><b><span>FLYER</span></b><i></i></div>
     <canvas id="view"></canvas>
     <canvas id="last" aria-hidden="true" hidden></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>

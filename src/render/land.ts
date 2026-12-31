@@ -1,10 +1,12 @@
 import {
-  BufferAttribute, BufferGeometry, CustomBlending, DataTexture, Group, LinearFilter, Mesh, PlaneGeometry, ShaderMaterial, Sphere, Vector2, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, CustomBlending, DataTexture, Group, LinearFilter, Mesh, PlaneGeometry, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, type WebGLRenderer,
 } from 'three';
 import { type Airfield, DOORWAY, fromOutpost, HOLE_EDGE, inOutline } from '../sim/airfield';
 import { COLD, DRY, MAP, SEA } from '../sim/terrain';
+import { CHANCE_GLSL, chanceTable } from './chance';
 import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
-import { FINEST, isSunk, type Patch, patchIndex } from './patch';
+import { FINEST, isSunk, type Patch, patchCorners, patchIndex, SQUARES, STEEPEST } from './patch';
+import { standStill } from './parts';
 import { groundTexture } from './tarmac';
 
 /** The largest patch covers the whole map: this many times twice as wide as the smallest. */
@@ -16,7 +18,7 @@ export const REACH = 3.6;
 export const MELT = 0.9;
 const WHOLE = FINEST * 2 ** (LEVELS - 1);
 const CORNER = { x: Math.round((MAP.x - WHOLE / 2) / FINEST) * FINEST, z: Math.round((MAP.z - WHOLE / 2) / FINEST) * FINEST };
-/** Patches kept, about 130 KB each, and more only while they are in use. */
+/** Patches kept, about 70 KB each, and more only while they are in use. */
 const KEPT = 520;
 /** One asked for this short a time ago is in use, ms: while a far place is got ready the old one is still being drawn, and neither may push the other out. */
 const IN_USE = 4000;
@@ -104,8 +106,11 @@ export class Land {
   private readonly offset = new Vector2();
   private readonly eye = new Vector3();
   private readonly time = { value: 0 };
-  private readonly materials: ShaderMaterial[];
+  /** For each level: for most of the land, and for patches with a coast or the hollow of a shelter in them, which cost more. */
+  private readonly materials: { plain: ShaderMaterial; edged: ShaderMaterial }[];
+  private readonly hollows: { at: Vector4; size: Vector3 }[];
   private readonly index = new BufferAttribute(patchIndex(), 1);
+  private readonly corners = new BufferAttribute(patchCorners(), 2);
   /** What has been worked out: a mesh, or null for the bottom of the sea. In the order they were last used. */
   private readonly patches = new Map<string, Mesh | null>();
   private readonly asked = new Map<string, number>();
@@ -116,15 +121,15 @@ export class Land {
   private readonly strips: ((from: number, pixels: Uint8ClampedArray<ArrayBuffer>) => void)[] = [];
 
   /** `ground` tells how high the land is. */
-  constructor(field: Airfield, palette: Palette, private readonly ground: (x: number, z: number) => number) {
+  constructor(renderer: WebGLRenderer, field: Airfield, palette: Palette, private readonly ground: (x: number, z: number) => number) {
     const base = baseMask(field);
-    const hollows = hollowsOf(field);
+    const hollows = this.hollows = hollowsOf(field);
     const uniforms = {
       uHollows: { value: hollows.map((h) => h.at) }, uHollowSizes: { value: hollows.map((h) => h.size) },
       ...palette, uOffset: { value: this.offset }, uEye: { value: this.eye }, uTime: this.time, uFogDensity: { value: FOG_DENSITY },
-      uGrass: { value: groundTexture('grass') }, uBase: { value: base.map }, uBox: { value: base.box },
+      uGrass: { value: groundTexture('grass') }, uChance: { value: chanceTable(renderer) }, uBase: { value: base.map }, uBox: { value: base.box },
     };
-    this.materials = Array.from({ length: LEVELS }, (_, level) => landMaterial(uniforms, level, hollows.length));
+    this.materials = Array.from({ length: LEVELS }, (_, level) => landMaterials(uniforms, level, hollows.length));
     this.sea = createSea(uniforms);
     this.root.add(this.sea, this.land);
     for (let i = 0; i < WORKERS; i++) {
@@ -147,14 +152,17 @@ export class Land {
     const { x, z, size } = squareAt(level, i, j);
     const geometry = new BufferGeometry();
     geometry.setIndex(this.index);
-    geometry.setAttribute('position', new BufferAttribute(patch.position, 3));
-    geometry.setAttribute('coarse', new BufferAttribute(patch.coarse, 1));
-    geometry.setAttribute('slope', new BufferAttribute(patch.slope, 4));
+    geometry.setAttribute('corner', this.corners);
+    geometry.setAttribute('heights', new BufferAttribute(patch.heights, 2));
+    geometry.setAttribute('slope', new BufferAttribute(patch.slope, 4, true));
     const middle = (patch.lowest + patch.highest) / 2;
     geometry.boundingSphere = new Sphere(new Vector3(size / 2, middle, size / 2), Math.hypot(size * Math.SQRT1_2, patch.highest - middle) + 50);
-    const mesh = new Mesh(geometry, this.materials[level]!);
+    const edged = patch.lowest < SEA + SHORE || this.hollows.some(({ at, size: { x: wide, y: deep } }) =>
+      distanceTo({ x, z, size }, { x: at.x, z: at.y }, 0) < wide + deep);
+    const mesh = new Mesh(geometry, this.materials[level]![edged ? 'edged' : 'plain']);
     mesh.position.set(x, 0, z);
-    mesh.renderOrder = -0.9;
+    standStill(mesh);
+    mesh.renderOrder = edged ? ORDER.edged : ORDER.plain;
     return mesh;
   }
 
@@ -223,7 +231,8 @@ export class Land {
     for (const [key, mesh] of this.patches) {
       if (this.patches.size <= KEPT * 0.9) return;
       if (used.has(key) || this.pinned.has(key) || Number(key[0]) >= LEVELS - 3 || clock - (this.asked.get(key) ?? 0) < IN_USE) continue;
-      mesh?.geometry.deleteAttribute('position').deleteAttribute('coarse').deleteAttribute('slope').setIndex(null);
+      // Those that all patches share stay.
+      mesh?.geometry.deleteAttribute('corner').setIndex(null);
       mesh?.geometry.dispose();
       this.patches.delete(key);
       this.asked.delete(key);
@@ -231,17 +240,40 @@ export class Land {
   }
 }
 
+/** Land this far above the sea has no pixel in which the two meet, m. */
+const SHORE = 4;
+/**
+ * What is drawn first hides what comes later, which then costs nothing: most of the land, then the sky and the sea only where they are still seen,
+ * then the land that is mixed with the sea at its edge.
+ */
+export const ORDER = { plain: -0.9, sky: -0.87, sea: -0.85, edged: -0.8 } as const;
+/** For what lies behind everything else, however far away it is. */
+export const FARTHEST_GLSL = /* glsl */ `
+        #ifdef USE_REVERSED_DEPTH_BUFFER
+          gl_Position.z = 0.0;
+        #else
+          gl_Position.z = gl_Position.w;
+        #endif`;
+
 type Uniforms = Record<string, { value: unknown }>;
 
-function landMaterial(uniforms: Uniforms, level: number, hollows: number): ShaderMaterial {
+function landMaterials(uniforms: Uniforms, level: number, hollows: number): { plain: ShaderMaterial; edged: ShaderMaterial } {
   const reach = level === LEVELS - 1 ? 1e9 : FINEST * 2 ** level * REACH;
+  const own = { ...uniforms, uMelt: { value: new Vector2(reach * MELT, reach) }, uSquare: { value: (FINEST * 2 ** level) / SQUARES } };
+  return { plain: landMaterial(own, 0, false), edged: landMaterial(own, hollows, true) };
+}
+
+/** `edged` has the water's edge and the hollows in it. */
+function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): ShaderMaterial {
   return new ShaderMaterial({
     // Drawn with everything solid, but the last pixel at the water's edge is mixed with the sea behind it.
-    blending: CustomBlending,
-    uniforms: { ...uniforms, uMelt: { value: new Vector2(reach * MELT, reach) } },
+    ...(edged ? { blending: CustomBlending } : {}),
+    uniforms,
     vertexShader: /* glsl */ `
-      attribute float coarse;
+      attribute vec2 corner;
+      attribute vec2 heights;
       attribute vec4 slope;
+      uniform float uSquare;
       uniform vec2 uOffset;
       uniform vec3 uEye;
       uniform vec2 uMelt;
@@ -251,13 +283,14 @@ function landMaterial(uniforms: Uniforms, level: number, hollows: number): Shade
       varying vec2 vSlope;
       varying vec3 vTo;
       void main() {
-        vec2 corner = modelMatrix[3].xz;
-        float away = length(vec3(position.x + corner.x - uEye.x, uEye.y, position.z + corner.y - uEye.z));
+        vec2 from = modelMatrix[3].xz;
+        vec2 on = corner * uSquare;
+        float away = length(vec3(on.x + from.x - uEye.x, uEye.y, on.y + from.y - uEye.z));
         float melt = clamp((away - uMelt.x) / (uMelt.y - uMelt.x), 0.0, 1.0);
-        vec3 at = vec3(position.x, mix(position.y, coarse, melt), position.z);
-        vSlope = mix(slope.xy, slope.zw, melt);
+        vec3 at = vec3(on.x, mix(heights.x, heights.y, melt), on.y);
+        vSlope = mix(slope.xy, slope.zw, melt) * ${STEEPEST.toFixed(1)};
         vHeight = at.y;
-        vPlane = position.xz + (corner - uOffset);
+        vPlane = on + (from - uOffset);
         vTo = (modelMatrix * vec4(at, 1.0)).xyz - cameraPosition;
         vec4 view = modelViewMatrix * vec4(at, 1.0);
         vDepth = -view.z;
@@ -280,18 +313,23 @@ function landMaterial(uniforms: Uniforms, level: number, hollows: number): Shade
       varying vec3 vTo;
 
       ${NOISE_GLSL}
+      ${CHANCE_GLSL}
       ${LIGHT_GLSL}
 
-      // Cells of random brightness with edges of the given softness, blurred
-      // to at least a pixel and faded to the mean once smaller than that.
-      float cells(float size, float softness) {
-        vec2 p = vPlane / size;
+      // Random brightness, a number for each square of this size and even steps between them, faded to the mean once a square is smaller than a pixel.
+      vec2 spread;
+      float widest;
+      float cells(float size) {
+        float gone = smoothstep(0.35, 1.0, widest / size);
+        return gone < 1.0 ? mix(chanceAt((vPlane + uOffset) / size), 0.5, gone) : 0.5;
+      }
+      // The same with sharp edges, no thinner than a pixel.
+      float fields(float size) {
+        float gone = smoothstep(0.35, 1.0, widest / size);
+        if (gone >= 1.0) return 0.5;
+        vec2 p = (vPlane + uOffset) / size;
         vec2 c = floor(p);
-        vec2 width = fwidth(p);
-        vec2 f = clamp((p - c - 0.5) / max(vec2(softness), width) + 0.5, 0.0, 1.0);
-        c += uOffset / size;
-        float v = mix(mix(hash(c), hash(c + vec2(1, 0)), f.x), mix(hash(c + vec2(0, 1)), hash(c + 1.0), f.x), f.y);
-        return mix(v, 0.5, smoothstep(0.35, 1.0, max(width.x, width.y)));
+        return mix(chanceAt(c + clamp((p - c - 0.5) / max(vec2(0.02), spread / size) + 0.5, 0.0, 1.0)), 0.5, gone);
       }
 
       // How dry the country is: 1 in the two canyon lands.
@@ -308,80 +346,102 @@ function landMaterial(uniforms: Uniforms, level: number, hollows: number): Shade
         return (0.5 + grit) * (0.55 + 0.6 * crack);
       }
 
+      // Most of the land needs only a small part of all this. What would count for nothing in a pixel is not worked out there.
       void main() {
-        // The sea is already painted, and lies below everything else.
-        float edge = clamp((vHeight - (${SEA.toFixed(1)})) / max(fwidth(vHeight), 1e-4) + 0.5, 0.0, 1.0);
-        if (edge <= 0.0) discard;
+        // All that compares neighbouring pixels, before the ways part.
+        vec2 dx = dFdx(vPlane);
+        vec2 dy = dFdy(vPlane);
+        spread = abs(dx) + abs(dy);
+        widest = max(spread.x, spread.y);
+        float climb = fwidth(vHeight);
         vec2 at = vPlane + uOffset;
+        ${edged ? `// The sea is already painted, and lies below everything else.
+        float edge = clamp((vHeight - (${SEA.toFixed(1)})) / max(climb, 1e-4) + 0.5, 0.0, 1.0);
+        if (edge <= 0.0) { discard; return; }` : 'const float edge = 1.0;'}
         ${hollows ? `if (vDepth < 6000.0) for (int i = 0; i < ${hollows}; i++) {
           vec2 off = at - uHollows[i].xy;
           vec2 way = uHollows[i].zw;
-          if (vHeight < uHollowSizes[i].z && abs(dot(off, vec2(-way.y, way.x))) < uHollowSizes[i].x && abs(dot(off, way)) < uHollowSizes[i].y) discard;
+          if (vHeight < uHollowSizes[i].z && abs(dot(off, vec2(-way.y, way.x))) < uHollowSizes[i].x && abs(dot(off, way)) < uHollowSizes[i].y) { discard; return; }
         }` : ''}
         vec2 seen = (at - uBox.xy) / uBox.zw;
-        vec2 own = all(lessThan(abs(seen - 0.5), vec2(0.5))) ? texture2D(uBase, seen).rg : vec2(0.0);
+        vec2 own = all(lessThan(abs(seen - 0.5), vec2(0.5))) ? textureLod(uBase, seen, 0.0).rg : vec2(0.0);
         float inside = smoothstep(0.35, 0.65, own.r);
         vec3 n = normalize(vec3(-vSlope.x, 1.0, -vSlope.y));
-        float steep = 1.0 - n.y;
-        float broad = cells(2000.0, 1.0);
-        float rough = cells(400.0, 1.0) * 0.4 + cells(100.0, 1.0) * 0.35 + cells(20.0, 1.0) * 0.25;
-        float arid = clamp(dryness(at) + (rough - 0.5) * 0.4, 0.0, 1.0);
+        float broad = cells(2000.0);
 
-        float cold = 1.0 - smoothstep(${COLD.near.toFixed(1)}, ${COLD.far.toFixed(1)}, length(at - vec2(${COLD.x.toFixed(1)}, ${COLD.z.toFixed(1)})) + (rough - 0.5) * 1500.0);
-        float field = cells(250.0, 0.02);
-        vec3 farm = mix(vec3(0.075, 0.13, 0.045), vec3(0.2, 0.2, 0.085), field);
-        farm *= 0.82 + 0.36 * cells(20.0, 1.0);
-        // Nobody ploughs a hillside.
-        float wild = max(smoothstep(0.0012, 0.006, steep + (rough - 0.5) * 0.003), max(smoothstep(90.0, 170.0, vHeight), cold));
-        vec3 meadow = mix(vec3(0.045, 0.09, 0.03), vec3(0.135, 0.15, 0.06), smoothstep(0.3, 0.7, rough));
-        meadow = mix(meadow, vec3(0.17, 0.165, 0.09), smoothstep(700.0, 1700.0, vHeight + (rough - 0.5) * 500.0));
-        vec3 scrub = mix(vec3(0.27, 0.19, 0.105), vec3(0.2, 0.175, 0.085), smoothstep(0.35, 0.7, rough));
-        vec3 open = mix(mix(farm, meadow, wild), scrub, arid * max(wild, 0.55));
+        vec3 open = vec3(0.0);
+        // Rock, snow and stones, where no grass grows.
+        float barren = 0.0;
+        if (inside < 1.0) {
+          float steep = 1.0 - n.y;
+          float small = cells(20.0);
+          float rough = cells(400.0) * 0.4 + cells(100.0) * 0.35 + small * 0.25;
+          float arid = clamp(dryness(at) + (rough - 0.5) * 0.4, 0.0, 1.0);
+          float cold = 1.0 - smoothstep(${COLD.near.toFixed(1)}, ${COLD.far.toFixed(1)}, length(at - vec2(${COLD.x.toFixed(1)}, ${COLD.z.toFixed(1)})) + (rough - 0.5) * 1500.0);
+          float bare = smoothstep(0.1, 0.24, steep + (rough - 0.5) * 0.1);
+          float snow = smoothstep(1750.0, 2250.0, vHeight + (rough - 0.5) * 700.0 - 1500.0 * max(steep - 0.25, 0.0));
 
-        // Too cold for grass: stones and frozen earth between the drifts.
-        open = mix(open, mix(vec3(0.17, 0.155, 0.135), vec3(0.3, 0.285, 0.265), rough), cold);
+          // Nobody ploughs a hillside.
+          float wild = max(smoothstep(0.0012, 0.006, steep + (rough - 0.5) * 0.003), max(smoothstep(90.0, 170.0, vHeight), cold));
+          if (wild < 1.0) open = mix(vec3(0.075, 0.13, 0.045), vec3(0.2, 0.2, 0.085), fields(250.0)) * (0.82 + 0.36 * small);
+          vec3 meadow = mix(vec3(0.045, 0.09, 0.03), vec3(0.135, 0.15, 0.06), smoothstep(0.3, 0.7, rough));
+          meadow = mix(meadow, vec3(0.17, 0.165, 0.09), smoothstep(700.0, 1700.0, vHeight + (rough - 0.5) * 500.0));
+          vec3 scrub = mix(vec3(0.27, 0.19, 0.105), vec3(0.2, 0.175, 0.085), smoothstep(0.35, 0.7, rough));
+          open = mix(mix(open, meadow, wild), scrub, arid * max(wild, 0.55));
 
-        // Bare rock where nothing holds on, in layers.
-        float layer = noise(vec2(vHeight / 17.0 + rough * 1.6, broad * 3.0)) * 0.6 + noise(vec2(vHeight / 5.0, rough * 4.0)) * 0.4;
-        layer = mix(layer, 0.5, smoothstep(0.3, 1.2, fwidth(vHeight / 17.0)));
-        vec3 rock = mix(vec3(0.15, 0.142, 0.13), vec3(0.27, 0.255, 0.23), layer);
-        rock = mix(rock, mix(vec3(0.23, 0.115, 0.06), vec3(0.42, 0.27, 0.16), layer), arid);
-        if (cold > 0.0 && vDepth < 2500.0) {
-          // Gullies and ledges to be seen from close by, where jets roll up to the rock.
-          float seen = 1.0 - smoothstep(0.4, 1.4, max(max(fwidth(at.x), fwidth(at.y)), fwidth(vHeight)));
-          float turn = smoothstep(0.35, 0.65, abs(n.z) / (abs(n.x) + abs(n.z) + 1e-4));
-          rock *= mix(1.0, mix(rockFace(vec2(at.y, vHeight)), rockFace(vec2(at.x, vHeight)), turn), cold * seen);
+          // Too cold for grass: stones and frozen earth between the drifts.
+          open = mix(open, mix(vec3(0.17, 0.155, 0.135), vec3(0.3, 0.285, 0.265), rough), cold);
+
+          // Bare rock where nothing holds on, in layers.
+          if (bare > 0.0) {
+            float far = smoothstep(0.3, 1.2, climb / 17.0);
+            float layer = 0.5;
+            if (far < 1.0) layer = mix(softNoise(vec2(vHeight / 17.0 + rough * 1.6, broad * 3.0)) * 0.6 + softNoise(vec2(vHeight / 5.0, rough * 4.0)) * 0.4, 0.5, far);
+            vec3 rock = mix(vec3(0.15, 0.142, 0.13), vec3(0.27, 0.255, 0.23), layer);
+            rock = mix(rock, mix(vec3(0.23, 0.115, 0.06), vec3(0.42, 0.27, 0.16), layer), arid);
+            // Gullies and ledges to be seen from close by, where jets roll up to the rock.
+            float close = 1.0 - smoothstep(0.4, 1.4, max(widest, climb));
+            if (cold * close > 0.0 && vDepth < 2500.0) {
+              float turn = smoothstep(0.35, 0.65, abs(n.z) / (abs(n.x) + abs(n.z) + 1e-4));
+              rock *= mix(1.0, mix(rockFace(vec2(at.y, vHeight)), rockFace(vec2(at.x, vHeight)), turn), cold * close);
+            }
+            open = mix(open, rock * (0.75 + 0.5 * rough), bare);
+          }
+          // Snow, not on the steepest faces.
+          if (cold > 0.0) {
+            // Round the mountain base it lies all the way down, thinner on the valley floor, with grass and stones showing.
+            vec2 askew = vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8);
+            float lost = smoothstep(0.3, 1.0, (abs(dx.x * 0.8 - dx.y * 0.6) + abs(dy.x * 0.8 - dy.y * 0.6)) / 1.3);
+            float fine = lost < 1.0 ? mix(noise(askew / 1.3), 0.5, lost) : 0.5;
+            float drift = softNoise(at / 61.0) * 0.4 + softNoise(askew / 19.0) * 0.28 + noise(at / 5.7) * 0.18 + fine * 0.14;
+            snow = max(snow, cold * smoothstep(0.24, 0.56, drift + 0.16 * smoothstep(10.0, 500.0, vHeight) - 0.55 * max(steep - 0.2, 0.0)));
+          }
+          open = mix(open, vec3(0.72, 0.76, 0.82), snow * (1.0 - smoothstep(0.42, 0.62, steep)));
+          // A beach, wet where the sea reaches it.
+          float shore = vHeight - (${SEA.toFixed(1)}) + (rough - 0.5) * 2.5;
+          open = mix(open, vec3(0.42, 0.36, 0.24) * (0.6 + 0.4 * smoothstep(0.2, 1.4, shore)), (1.0 - smoothstep(2.5, 4.5, shore)) * (1.0 - smoothstep(0.1, 0.25, steep)));
+          barren = max(max(bare, snow), 0.6 * cold) * (1.0 - inside);
         }
-        float bare = smoothstep(0.1, 0.24, steep + (rough - 0.5) * 0.1);
-        open = mix(open, rock * (0.75 + 0.5 * rough), bare);
-        // Snow, not on the steepest faces.
-        float snow = smoothstep(1750.0, 2250.0, vHeight + (rough - 0.5) * 700.0 - 1500.0 * max(steep - 0.25, 0.0));
-        // Round the mountain base it lies all the way down, thinner on the valley floor, with grass and stones showing.
-        vec2 askew = vec2(at.x * 0.8 - at.y * 0.6, at.x * 0.6 + at.y * 0.8);
-        float fine = mix(noise(askew / 1.3), 0.5, smoothstep(0.3, 1.0, fwidth(askew.x) / 1.3));
-        float drift = noise(at / 61.0) * 0.4 + noise(askew / 19.0) * 0.28 + noise(at / 5.7) * 0.18 + fine * 0.14;
-        snow = max(snow, cold * smoothstep(0.24, 0.56, drift + 0.16 * smoothstep(10.0, 500.0, vHeight) - 0.55 * max(steep - 0.2, 0.0)));
-        open = mix(open, vec3(0.72, 0.76, 0.82), snow * (1.0 - smoothstep(0.42, 0.62, steep)));
-        // A beach, wet where the sea reaches it.
-        float shore = vHeight - (${SEA.toFixed(1)}) + (rough - 0.5) * 2.5;
-        open = mix(open, vec3(0.42, 0.36, 0.24) * (0.6 + 0.4 * smoothstep(0.2, 1.4, shore)), (1.0 - smoothstep(2.5, 4.5, shore)) * (1.0 - smoothstep(0.1, 0.25, steep)));
 
         // Airfield grass: dry and green in turn, mown in stripes, greener where people water it.
-        float dry = cells(140.0, 1.0) * 0.5 + cells(38.0, 1.0) * 0.35 + cells(9.0, 1.0) * 0.15;
-        vec3 lawn = mix(vec3(0.085, 0.13, 0.04), vec3(0.205, 0.19, 0.085), smoothstep(0.25, 0.75, dry));
-        lawn = mix(lawn, vec3(0.08, 0.145, 0.042) * (0.75 + 0.5 * dry), 0.6 * own.g);
-        float stripe = vPlane.x / 18.0;
-        lawn *= 1.0 + 0.07 * (step(0.5, fract(stripe)) - 0.5) * (1.0 - smoothstep(0.05, 0.4, fwidth(stripe))) * (1.0 - own.g);
+        vec3 lawn = vec3(0.0);
+        if (inside > 0.0) {
+          float dry = cells(140.0) * 0.5 + cells(38.0) * 0.35 + cells(9.0) * 0.15;
+          lawn = mix(vec3(0.085, 0.13, 0.04), vec3(0.205, 0.19, 0.085), smoothstep(0.25, 0.75, dry));
+          lawn = mix(lawn, vec3(0.08, 0.145, 0.042) * (0.75 + 0.5 * dry), 0.6 * own.g);
+          lawn *= 1.0 + 0.07 * (step(0.5, fract(vPlane.x / 18.0)) - 0.5) * (1.0 - smoothstep(0.05, 0.4, spread.x / 18.0)) * (1.0 - own.g);
+        }
 
         vec3 color = mix(open, lawn, inside) * (0.75 + 0.5 * broad);
-        // Blades close by, tufts further off.
-        vec3 mean = textureLod(uGrass, vec2(0.5), 12.0).rgb;
-        vec2 turned = vec2(vPlane.x * 0.8 - vPlane.y * 0.6, vPlane.x * 0.6 + vPlane.y * 0.8);
-        vec3 blades = texture2D(uGrass, vPlane / 2.5).rgb / mean;
-        vec3 tufts = texture2D(uGrass, turned / 12.5).rgb / mean;
-        // No grass on rock.
-        float grown = 1.0 - max(max(bare, snow), 0.6 * cold) * (1.0 - inside);
-        color *= mix(vec3(1.0), blades, 0.75 * grown * exp(-vDepth / 60.0)) * mix(vec3(1.0), tufts, 0.7 * grown * exp(-vDepth / 450.0));
+        // Tufts, and blades close by. Beyond these distances they would change no pixel by as much as one step of its colour.
+        float grown = 1.0 - barren;
+        if (vDepth < 3000.0 && grown > 0.0) {
+          vec3 mean = textureLod(uGrass, vec2(0.5), 12.0).rgb;
+          mat2 turned = mat2(0.8, 0.6, -0.6, 0.8);
+          vec3 tufts = textureGrad(uGrass, turned * vPlane / 12.5, turned * dx / 12.5, turned * dy / 12.5).rgb / mean;
+          color *= mix(vec3(1.0), tufts, 0.7 * grown * exp(-vDepth / 450.0));
+          if (vDepth < 420.0) color *= mix(vec3(1.0), textureGrad(uGrass, vPlane / 2.5, dx / 2.5, dy / 2.5).rgb / mean, 0.75 * grown * exp(-vDepth / 60.0));
+        }
         float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
         gl_FragColor = vec4(mix(color * uTint * lightOn(n), horizon(vTo), fog), edge);
         #include <colorspace_fragment>
@@ -391,14 +451,14 @@ function landMaterial(uniforms: Uniforms, level: number, hollows: number): Shade
 
 const SEA_RADIUS = 200_000;
 
-/** Painted before everything else but the sky: nothing on the map is lower, so it needs no depth and never flickers on a beach. */
+/** Painted wherever no land has been yet, as if it were behind everything: nothing on the map is lower, so it never flickers on a beach. */
 function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
   // Corners bunch up near the middle, which keeps the numbers precise there.
   const geometry = new PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2);
   const p = geometry.attributes['position']!;
   for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) ** 3 * SEA_RADIUS, 0, p.getZ(i) ** 3 * SEA_RADIUS);
   const mesh = new Mesh<BufferGeometry, ShaderMaterial>(geometry, new ShaderMaterial({
-    depthTest: false, depthWrite: false, uniforms,
+    depthWrite: false, uniforms,
     vertexShader: /* glsl */ `
       varying vec2 vPlane;
       varying float vDepth;
@@ -409,6 +469,7 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
         vec4 view = modelViewMatrix * vec4(position, 1.0);
         vDepth = -view.z;
         gl_Position = projectionMatrix * view;
+        ${FARTHEST_GLSL}
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
@@ -421,13 +482,27 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
       varying float vDepth;
       varying vec3 vTo;
       // Waves running with the wind, fading where they are smaller than a pixel.
+      vec2 spread;
       vec2 waves(float size, vec2 way, float speed) {
+        float seen = 1.0 - smoothstep(0.25, 0.9, max(spread.x, spread.y) / size);
+        if (seen <= 0.0) return vec2(0.0);
         vec2 p = (vPlane + way * uTime * speed) / size;
-        float seen = 1.0 - smoothstep(0.25, 0.9, max(fwidth(p.x), fwidth(p.y)));
-        float h = noise(p);
-        return vec2(noise(p + vec2(0.15, 0.0)) - h, noise(p + vec2(0.0, 0.15)) - h) / 0.15 * seen;
+        // The height here, a little to the east and a little to the south: three times noise(), mostly from the same four corners.
+        vec2 c = floor(p);
+        vec2 f = p - c;
+        vec4 four = vec4(hash(c), hash(c + vec2(1, 0)), hash(c + vec2(0, 1)), hash(c + 1.0));
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        vec2 g = f + 0.15;
+        vec4 east = four;
+        vec4 south = four;
+        if (g.x >= 1.0) { g.x -= 1.0; east = vec4(four.y, hash(c + vec2(2, 0)), four.w, hash(c + vec2(2, 1))); }
+        if (g.y >= 1.0) { g.y -= 1.0; south = vec4(four.zw, hash(c + vec2(0, 2)), hash(c + vec2(1, 2))); }
+        g *= g * (3.0 - 2.0 * g);
+        float h = mix(mix(four.x, four.y, u.x), mix(four.z, four.w, u.x), u.y);
+        return vec2(mix(mix(east.x, east.y, g.x), mix(east.z, east.w, g.x), u.y) - h, mix(mix(south.x, south.y, u.x), mix(south.z, south.w, u.x), g.y) - h) / 0.15 * seen;
       }
       void main() {
+        spread = fwidth(vPlane);
         vec2 slope = waves(4.0, vec2(0.8, 0.6), 2.2) * 0.08 + waves(17.0, vec2(0.6, 0.8), 4.0) * 0.09 + waves(90.0, vec2(1.0, 0.1), 8.0) * 0.06;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         vec3 way = normalize(vTo);
@@ -447,6 +522,6 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
       }`,
   }));
   mesh.frustumCulled = false;
-  mesh.renderOrder = -0.95;
+  mesh.renderOrder = ORDER.sea;
   return mesh;
 }

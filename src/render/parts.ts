@@ -1,6 +1,6 @@
 import {
-  Box3, BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InterleavedBufferAttribute, type Material, Mesh,
-  MeshStandardMaterial, Uint32BufferAttribute, Vector3,
+  Box3, BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InstancedMesh, type InterleavedBufferAttribute, type Material, Mesh,
+  MeshStandardMaterial, type Object3D, Uint32BufferAttribute, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -24,6 +24,61 @@ export function plain(source: BufferGeometry): BufferGeometry {
   const index = source.getIndex();
   result.setIndex(new Uint32BufferAttribute(index ? Uint32Array.from(index.array) : Uint32Array.from({ length: count }, (_, i) => i), 1));
   return result;
+}
+
+/** Send only the first `count` of many equal things to the graphics card, not all the room there is for more. */
+export function sendUsed(mesh: InstancedMesh): void {
+  for (const attribute of [mesh.instanceMatrix, mesh.instanceColor]) {
+    if (!attribute) continue;
+    attribute.clearUpdateRanges();
+    if (mesh.count === 0) continue;
+    attribute.addUpdateRange(0, mesh.count * attribute.itemSize);
+    attribute.needsUpdate = true;
+  }
+}
+
+/** Its parts never move again, so their places are worked out once and not for every picture. */
+export function standStill(thing: Object3D): void {
+  thing.traverse((part) => {
+    part.updateMatrix();
+    part.matrixAutoUpdate = false;
+  });
+}
+
+/** Keep corners that are exactly the same only once: the graphics card has fewer to work out, and nothing looks different. */
+export function weld(geometry: BufferGeometry): BufferGeometry {
+  const attributes = Object.entries(geometry.attributes) as [string, BufferAttribute][];
+  const { count } = geometry.getAttribute('position');
+  const parts = attributes.map(([, { array, itemSize }]) => ({ bits: new Uint32Array((array as Float32Array).slice(0, count * itemSize).buffer), size: itemSize }));
+  let room = 1024;
+  while (room < count * 2) room *= 2;
+  const slots = new Int32Array(room).fill(-1);
+  const [from, to] = [new Uint32Array(count), new Uint32Array(count)];
+  let kept = 0;
+  const same = (a: number, b: number): boolean => parts.every(({ bits, size }) => {
+    for (let k = 0; k < size; k++) if (bits[a * size + k] !== bits[b * size + k]) return false;
+    return true;
+  });
+  for (let i = 0; i < count; i++) {
+    let h = 17;
+    for (const { bits, size } of parts) for (let k = 0; k < size; k++) h = Math.imul(h ^ bits[i * size + k]!, 0x9e3779b1) ^ (h >>> 15);
+    let slot = (h ^ (h >>> 13)) & (room - 1);
+    while (slots[slot]! >= 0 && !same(from[slots[slot]!]!, i)) slot = (slot + 1) & (room - 1);
+    if (slots[slot]! < 0) {
+      slots[slot] = kept;
+      from[kept++] = i;
+    }
+    to[i] = slots[slot]!;
+  }
+  const result = new BufferGeometry();
+  for (const [name, { array, itemSize }] of attributes) {
+    const values = new Float32Array(kept * itemSize);
+    for (let i = 0; i < kept; i++) for (let k = 0; k < itemSize; k++) values[i * itemSize + k] = array[from[i]! * itemSize + k]!;
+    result.setAttribute(name, new BufferAttribute(values, itemSize));
+  }
+  const old = geometry.getIndex();
+  const index = old ? Uint32Array.from(old.array, (i) => to[i]!) : to;
+  return result.setIndex(new BufferAttribute(kept < 65_536 ? Uint16Array.from(index) : index, 1));
 }
 
 /** Add pieces to a group whose origin is at `origin`, as one mesh for each material. */

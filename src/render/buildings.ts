@@ -3,6 +3,7 @@ import {
   Float32BufferAttribute, type Object3D, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { weld } from './parts';
 import { ARCH_BOARD, type Airfield, type Building, DOORWAY, isPaved, SHOULDER } from '../sim/airfield';
 import { NOISE_GLSL } from './haze';
 
@@ -443,7 +444,7 @@ export function merge(groups: Group[], snowy = false): Mesh[] {
       parts.set(material, list);
     });
   }
-  return [...parts].map(([material, geometries]) => new Mesh(mergeGeometries(geometries), (snowy && SNOWED.get(material)) || material));
+  return [...parts].map(([material, geometries]) => new Mesh(weld(mergeGeometries(geometries)), (snowy && SNOWED.get(material)) || material));
 }
 
 /** A name painted on a board. */

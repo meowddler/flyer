@@ -37,6 +37,8 @@ and keep the easier rules they have chosen.
   No shaking of any kind on the main screen, by the user's order (2026-12-31), and every change must be smooth: cuts, other bases and other light melt into each other (`dissolve` keeps the last picture in `#last`), never through black; the panel slides, the flight display fades in,
   a late frame never makes a jump (`SMOOTH_STEP`), and what would freeze the picture is done behind the loading bar (`warm`: the sound device, every shader). Measure it with `smooth.mjs` and `melt.mjs` in `D:\flyer-work\pw`; `tests/title.test.ts` holds the camera to it.
   Another airbase picked in a paused flight counts from the next restart (`flownFrom`). The enemies' jets load behind the main screen (`readyRival`), so that the swing does not stutter. Title font: Windows' own Bahnschrift, nothing downloaded.
+- The loading screen (**approved 2026-12-31**) is written into `index.html`, look and all, because everything else comes later and the window was white until then. `src/hud/boot.ts` moves its line on and lets it melt into the menu, the title staying where it is.
+  It must need no other file. After 8 s the menu comes without the jet, with its own bar.
 - The logbook is `src/input/logbook.ts`: kills, losses, landings, records and a rank, in the browser's storage. Menu sounds are `src/audio/clicks.ts`, plain tones. The little plans on the airbase cards (`src/hud/base-plan.ts`) are drawn from the bases' own files.
 - Times of day: morning, afternoon and evening, `LIGHT` in `src/render/environment.ts`, the same on the main screen and in the flight.
 - HUD, by the user's choice (`src/hud/hud.ts`): from outside only speed left, altitude right and the flight path marker between them, as in
@@ -193,6 +195,13 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   a lock needs a clear line (`isClear`); PULL UP looks along the path (`timeToImpact`).
 - `src/render/land.ts` draws it: patches of 64 x 64 squares, finest near the eye, each melting into the coarser one, worked out in `patch-worker.ts`. Close by they are exactly the solid
   triangles (`tests/terrain.test.ts`). The sea is painted first without depth. Pavement lies on the ground by a hair of depth (`LIFT_GLSL`), so hills hide it.
+- Speed (**approved 2026-12-31**, measured 2026-12-31 on the GTX 1660 Ti and on the laptop's Intel UHD as a weak PC): almost all of a frame on a weak card is the sums in each pixel, not triangles or draws. So, and never the other way:
+  - Shaders skip what counts for nothing in a pixel. Compare neighbouring pixels (`fwidth`, plain `texture`) only before any `if`: inside one, Windows works out every branch for every pixel. Use `textureGrad` or `textureLod` there, and `return` after `discard`. `tests/speed.test.ts` looks for it.
+  - `src/render/chance.ts` holds the random numbers of the land, worked out once, the same as `hash`. Only patches with a coast or a shelter are mixed with the sea (`edged`); the sky and sea come after the rest of the land (`ORDER`).
+  - Anything new that appears in a fight must be in the scene from the start, hidden, or its shader is made in the middle of the fight (the cloud froze the picture for 0.2 s). Send only what is in use (`sendUsed`), `standStill` for what never moves, `weld` for merged shapes.
+  - `cloudBox` tells the cloud's shader where there can be none (`room`); a test proves that none is left out.
+  - Turned down after measuring: hiding land behind hills (its hidden pixels cost nothing already), finer culling (nothing to gain), pictures of trees instead of trees (a far one has 20 triangles).
+  Measure with `bench.mjs`, `flight.mjs`, `cloud.mjs` in `D:\flyer-work\pw` (port, `fast` or `weak`), and prove the look with `pictures.mjs` and `compare.mjs`. A busy card reports its times almost a second late, so count each for the change it was asked for after (`phase`).
 - `src/sim/gear.ts` holds the wheels. `tests/pilot.ts` flies a whole circuit through `FlightInputs`: a start for the AI.
 - Landings are forgiving by the user's choice: `gear.maxSinkRate`, `TIP_LEVERAGE` and the tail guard in `flight.ts`.
 - `gear.maxSpeed` is the gear's speed limit, by the user's choice: above it the gear will not go down, and comes up if it is out.

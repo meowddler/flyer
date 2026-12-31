@@ -12,5 +12,5 @@ here.onmessage = ({ data }) => {
     return;
   }
   const patch = buildPatch(shapeOf, data.x, data.z, data.size);
-  here.postMessage({ key: data.key, patch }, [patch.position.buffer, patch.coarse.buffer, patch.slope.buffer]);
+  here.postMessage({ key: data.key, patch }, [patch.heights.buffer, patch.slope.buffer]);
 };

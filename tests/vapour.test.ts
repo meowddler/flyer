@@ -114,6 +114,18 @@ describe('cloud on the wings', () => {
     }
   });
 
+  it('leaves out no cloud when it skips the empty part of that space', () => {
+    for (const { id, wing } of AIRCRAFT) for (const v of [at(id, 5), at(id, 9, 500, 280), at(id, 7, 900, 240), at(id, 9, 900, 305), at(id, 1, 300, 333, 0.03)]) {
+      const { middle, half, room, step } = cloudBox(wing, v);
+      // Finer than its own steps, and down to the faintest wisp the shader draws.
+      for (let x = 0; x < half.x; x += 0.23) for (let z = middle.z - half.z; z < middle.z + half.z; z += 0.23) for (let y = middle.y - half.y; y < middle.y + half.y; y += 0.17) {
+        if (coolingAt(wing, v, x, y, z) * 1.2 < v.need) continue;
+        const spot = 2 * (Math.min(6, Math.floor(x / step.x + 0.5)) * 8 + Math.max(0, Math.min(7, Math.floor((z - wing[0]![2]) / step.y + 0.5))));
+        if (y < room[spot]! || y > room[spot + 1]!) expect.fail(`${id}: cloud at ${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}, room ${room[spot]} to ${room[spot + 1]}`);
+      }
+    }
+  });
+
   /** How high the cloud stands over the wing roots, m, at this Mach number and G. */
   const fast = (id: string, mach: number, g: number, damp?: number): Vapour => vapourOf(by(id), { g, airspeed: mach * 338, mach, alpha: 0.12, position: { y: 900 } }, damp);
   const top = (id: string, v: Vapour): number => {

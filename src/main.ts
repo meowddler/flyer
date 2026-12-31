@@ -4,6 +4,7 @@ import { AIRCRAFT } from './data/aircraft';
 import { CARDS } from './data/aircraft/cards';
 import { HOME_BASE } from './data/airfields';
 import { FLARE, MISSILE } from './data/weapons';
+import { Boot } from './hud/boot';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
 import { Clicks } from './audio/clicks';
@@ -22,7 +23,7 @@ import { type BaseName, BASES, type DayTime, loadSettings, type Mode, placeOf, s
 import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
-import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel } from './render/models';
+import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel, showInside } from './render/models';
 import { Sight } from './hud/sight';
 import { Seeker } from './hud/seeker';
 import { JetVapour } from './render/vapour';
@@ -99,7 +100,7 @@ function startGame(): void {
   // One frame can take two passes.
   renderer.info.autoReset = false;
   const scene = new Scene();
-  const environment = new Environment(scene, HOME_BASE);
+  const environment = new Environment(renderer, scene, HOME_BASE);
   const apron = new Apron(scene);
   const title = new TitleView();
   /** From the seat, the jet is drawn over the world in a pass of its own, so that things near the eye are not cut off. */
@@ -274,6 +275,7 @@ function startGame(): void {
   };
   /** The land round the first airbase, where the jets are chosen, worked out before the first picture, and round the other if a flight begins there. */
   const landReady = environment.begin(new Vector3(0, 30, -1500)).then(() => (settings.base === 'home' ? undefined : environment.prepare(titleSpot())));
+  const boot = new Boot(landReady);
   const setScene = (): void => {
     parked = placeOf(settings);
     if (base !== settings.base) shot = shotAge = 0;
@@ -386,6 +388,7 @@ function startGame(): void {
   };
   const present = (next: Jet): void => {
     shown = next;
+    boot.finish();
     shot = shotAge = 0;
     diving = false;
     next.model.update(PARKED);
@@ -422,11 +425,17 @@ function startGame(): void {
     let model: JetModel;
     let whole = true;
     try {
-      model = await loadJetModel(next.model, wheels, next.hudGlass, (done) => { if (choice === choices) loading(done); });
+      model = await loadJetModel(next.model, wheels, next.hudGlass, (done) => {
+        if (choice === choices) loading(done);
+        boot.reach(0.1 + 0.5 * (done ?? 0));
+      });
       // Ready its shaders first, so that neither the apron nor the take-off stutters.
       if (choice === choices) await renderer.compileAsync(model.root, apron.camera, scene);
+      boot.reach(0.7);
       if (choice === choices) await prepare(model.cockpit);
+      boot.reach(0.78);
       await landReady;
+      boot.reach(0.85);
       await warm();
       drawMap();
     } catch (error) {
@@ -968,6 +977,7 @@ function startGame(): void {
       root.position.copy(rivalPosition);
       nlerpQuat(root.quaternion, enemy.previousOrientation, foe.orientation, t);
       root.visible = !foe.crashed;
+      showInside(rival.model, rig.camera.position.distanceTo(rivalPosition));
       if (root.parent !== scene) scene.add(root);
       rival.model.update({
         ...PARKED, afterburner: foe.afterburner, gear: 0, compression: [0, 0, 0], time: foe.time,

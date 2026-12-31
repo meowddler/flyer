@@ -5,6 +5,7 @@ import {
 import { ARCH_BOARD, type Airfield, type Building, floorOf, middleOf, pavementOf, roadsOf, SHOULDER, type Spot } from '../sim/airfield';
 import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
 import { markingsOf } from './markings';
+import { weld } from './parts';
 
 /** Above this a jet throws no shade that anyone would see, m. */
 const SHADE_HEIGHT = 120;
@@ -100,9 +101,8 @@ class Ground {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(this.position, 3));
     geometry.setAttribute('stuff', new Float32BufferAttribute(this.stuff, 2));
-    const mesh = new Mesh(geometry, material);
+    const mesh = new Mesh(weld(geometry), material);
     mesh.renderOrder = order;
-    mesh.frustumCulled = false;
     return mesh;
   }
 }
@@ -220,16 +220,20 @@ export class Tarmac {
         varying float vDepth;
         varying vec3 vTo;
 
+        // From one pixel to the next, worked out before the ways part: where neighbouring pixels are compared inside a branch, every branch is worked out for every pixel.
+        vec2 dx;
+        vec2 dy;
+        const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
         // A photograph as light and dark round 1. Two sizes and a turn hide that it repeats.
         vec3 grain(sampler2D photo, float size) {
-          vec2 turned = vec2(vAt.x * 0.8 - vAt.y * 0.6, vAt.x * 0.6 + vAt.y * 0.8);
+          float wide = size * 4.3;
           vec3 mean = textureLod(photo, vec2(0.5), 12.0).rgb;
-          return texture2D(photo, vAt / size).rgb / mean * mix(vec3(1.0), texture2D(photo, turned / (size * 4.3)).rgb / mean, 0.7);
+          return textureGrad(photo, vAt / size, dx / size, dy / size).rgb / mean * mix(vec3(1.0), textureGrad(photo, TURN * vAt / wide, TURN * dx / wide, TURN * dy / wide).rgb / mean, 0.7);
         }
         // Lines this far apart. One thinner than a pixel dims instead of shimmering.
-        float lines(float at, float apart, float wide) {
+        float lines(float at, float spread, float apart, float wide) {
           float p = at / apart;
-          float pixel = fwidth(p);
+          float pixel = spread / apart;
           float d = abs(fract(p - 0.5) - 0.5);
           float half2 = wide * 0.5 / apart;
           return (1.0 - smoothstep(half2, half2 + pixel * 1.2, d)) * clamp(half2 * 2.0 / max(pixel, 1e-6), 0.0, 1.0);
@@ -252,8 +256,12 @@ export class Tarmac {
         void main() {
           int kind = int(vStuff.x + 0.5);
           float much = vStuff.y;
-          float broad = noise(vAt / 95.0) * 0.6 + noise(vAt / 27.0) * 0.4;
-          float fine = noise(vAt / 6.0);
+          dx = dFdx(vAt);
+          dy = dFdy(vAt);
+          vec2 spread = abs(dx) + abs(dy);
+          float broad = kind < 3 ? noise(vAt / 95.0) * 0.6 + noise(vAt / 27.0) * 0.4 : 0.0;
+          // Shade and lamplight, over most of the base, need none of it.
+          float fine = kind < 6 ? noise(vAt / 6.0) : 0.0;
           vec3 color = vec3(0.0);
           float alpha = 1.0;
           if (kind == 0) {
@@ -261,16 +269,16 @@ export class Tarmac {
             vec2 slab = floor(vAt / 6.0);
             float one = hash(slab);
             color = vec3(0.235, 0.228, 0.21) * grain(uConcrete, 6.0) * (0.86 + 0.16 * one + 0.2 * broad);
-            float close = 1.0 - smoothstep(0.15, 0.5, fwidth(vAt.x / 6.0) + fwidth(vAt.y / 6.0));
+            float close = 1.0 - smoothstep(0.15, 0.5, (spread.x + spread.y) / 6.0);
             color *= mix(1.0, one > 0.965 ? 1.22 : one < 0.03 ? 0.8 : 1.0, close);
-            float joint = max(lines(vAt.x, 6.0, 0.07), lines(vAt.y, 6.0, 0.07));
+            float joint = max(lines(vAt.x, spread.x, 6.0, 0.07), lines(vAt.y, spread.y, 6.0, 0.07));
             color *= 1.0 - 0.55 * joint;
             float oil = smoothstep(0.76, 0.95, noise(vAt / 1.4 + 40.0) * 0.5 + noise(vAt / 11.0) * 0.55);
             color *= 1.0 - 0.32 * oil;
           } else if (kind == 1) {
             color = vec3(0.066, 0.068, 0.072) * grain(uAsphalt, 9.0) * (0.78 + 0.5 * broad);
             // Laid in lanes, with a seam between them, and mended here and there.
-            color *= 1.0 - 0.3 * lines(vAt.x, 7.62, 0.12);
+            color *= 1.0 - 0.3 * lines(vAt.x, spread.x, 7.62, 0.12);
             vec2 mend = floor(vec2(vAt.x / 7.62, vAt.y / 31.0));
             float fixed2 = hash(mend + 7.0);
             color *= fixed2 > 0.95 ? 0.7 : fixed2 < 0.04 ? 1.22 : 1.0;
@@ -279,7 +287,7 @@ export class Tarmac {
           } else if (kind == 3 || kind == 4) {
             color = kind == 3 ? vec3(0.72, 0.72, 0.68) : vec3(0.62, 0.39, 0.035);
             // Worn through where the asphalt is rough.
-            float worn = noise(vAt * 2.3) * 0.45 + fine * 0.35 + texture2D(uAsphalt, vAt / 9.0).g * 1.2;
+            float worn = noise(vAt * 2.3) * 0.45 + fine * 0.35 + textureGrad(uAsphalt, vAt / 9.0, dx / 9.0, dy / 9.0).g * 1.2;
             alpha = 0.93 * smoothstep(0.22, 0.6, worn + 0.1);
             color *= 0.85 + 0.2 * fine;
           } else if (kind == 5) {
@@ -294,9 +302,11 @@ export class Tarmac {
             alpha = uNight * 0.5 * much * much;
           }
           // Ploughed snow along the edges, and a little blown over what has been cleared.
-          vec3 white = vec3(0.7, 0.74, 0.8) * (0.86 + 0.2 * fine);
-          if (kind == 5) color = mix(color, white, uSnow);
-          else if (kind < 3) color = mix(color, white, uSnow * (kind == 1 ? 0.1 : 0.22) * smoothstep(0.5, 0.85, broad * 0.6 + noise(vAt / vec2(3.0, 9.0)) * 0.5));
+          if (uSnow > 0.0) {
+            vec3 white = vec3(0.7, 0.74, 0.8) * (0.86 + 0.2 * fine);
+            if (kind == 5) color = mix(color, white, uSnow);
+            else if (kind < 3) color = mix(color, white, uSnow * (kind == 1 ? 0.1 : 0.22) * smoothstep(0.5, 0.85, broad * 0.6 + noise(vAt / vec2(3.0, 9.0)) * 0.5));
+          }
           if (kind == 1 || kind == 3) color = mix(color, vec3(0.012), rubber());
           float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
           vec3 lit = kind == 7 ? color : color * uTint * 1.12;

@@ -65,6 +65,16 @@ export async function loadJetModel(
   return jet;
 }
 
+/** Further away than this the inside of a cockpit is smaller than two pixels, m. */
+const INSIDE_SEEN = 1500;
+const insides = new WeakMap<JetModel, Object3D[]>();
+/** Draw the seats, the instruments and the pilots of another jet only from where they can be seen: they are half of its triangles. */
+export function showInside(jet: JetModel, away: number): void {
+  let parts = insides.get(jet);
+  if (!parts) insides.set(jet, parts = ['crew', 'file-cockpit', 'instruments'].flatMap((name) => jet.root.getObjectByName(name) ?? []).filter((part) => part.visible));
+  for (const part of parts) part.visible = away < INSIDE_SEEN;
+}
+
 /** Free the memory a jet holds on the graphics card. */
 export function disposeJet({ root, cockpit }: JetModel): void {
   for (const part of new Set([root, cockpit.view])) free(part);

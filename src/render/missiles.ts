@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AircraftSpec } from '../sim/aircraft';
 import type { Combat } from '../sim/combat';
 import { stationOf } from '../sim/missile';
-import { plain } from './parts';
+import { plain, sendUsed } from './parts';
 
 /** PL-15 by xFORTUNAx, CC BY 4.0. See CREDITS.md. Four metres long in the file; these jets' wings suit a shorter one. */
 export const MISSILE_FILE = 'models/missile_animated.glb';
@@ -145,7 +145,7 @@ export class Missiles {
     }
     this.bodies.count = n;
     this.fins.count = n * 4;
-    this.bodies.instanceMatrix.needsUpdate = this.fins.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.bodies, this.fins]) sendUsed(mesh);
   }
 
   /** Body and fins in one, for under the wing. */

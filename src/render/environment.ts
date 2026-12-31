@@ -1,14 +1,15 @@
 import {
-  BackSide, BoxGeometry, BufferGeometry, Color, DirectionalLight, FogExp2, Group, HemisphereLight,
+  BackSide, BoxGeometry, BufferGeometry, Color, DirectionalLight, DynamicDrawUsage, FogExp2, Group, HemisphereLight,
   InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, type Scene, ShaderMaterial,
-  Vector3,
+  Vector3, type WebGLRenderer,
 } from 'three';
 
 import type { DayTime } from '../input/settings';
 import { type Airfield, inOutline, isPaved, middleOf, surfaceAt } from '../sim/airfield';
 import { Airbase } from './airbase';
 import { createPalette, FOG_DENSITY, HORIZON_GLSL, type Palette } from './haze';
-import { Land } from './land';
+import { FARTHEST_GLSL, Land, ORDER } from './land';
+import { sendUsed } from './parts';
 import { COLD, DRY, SEA } from '../sim/terrain';
 import { isInCanyon } from '../sim/canyons';
 import { hash, treeMaterial, treeShape } from './trees';
@@ -66,7 +67,6 @@ export function addDaylight(scene: Scene, inside = false): (time: DayTime) => vo
 function createSky(palette: Palette): Mesh {
   const material = new ShaderMaterial({
     side: BackSide,
-    depthTest: false,
     depthWrite: false,
     uniforms: palette,
     vertexShader: /* glsl */ `
@@ -74,6 +74,7 @@ function createSky(palette: Palette): Mesh {
       void main() {
         vDirection = position;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        ${FARTHEST_GLSL}
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uZenith;
@@ -91,7 +92,7 @@ function createSky(palette: Palette): Mesh {
   });
   const mesh = new Mesh(new BoxGeometry(100, 100, 100), material);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -1;
+  mesh.renderOrder = ORDER.sky;
   return mesh;
 }
 
@@ -108,25 +109,47 @@ export function isPlain(field: Airfield, x: number, z: number): boolean {
   return [[40, 0], [-40, 0], [0, 40], [0, -40]].every(([a, b]) => Math.abs(surfaceAt(field, x + a!, z + b!) - y) < 5);
 }
 
+/** Up to this many cells away trees are drawn with more triangles, about 70 and not 20: beyond, they are a few pixels high. */
+const NEAR_CELLS = 4;
+
+/** Something that stands in a field: a place on the map, a size, m, and a turn, rad. */
+interface Marker { x: number; y: number; z: number; size: number; turn: number; shed: boolean }
+
 /** Trees and sheds round the aircraft. Scenery only: nothing collides with them. */
 class Markers {
   readonly root = new Group();
-  private readonly trees: InstancedMesh;
+  private readonly near: InstancedMesh;
+  private readonly far: InstancedMesh;
   private readonly sheds: InstancedMesh;
+  /** What stands in each cell in reach. Looking at the ground for all of them again, every 500 m, would hold up the picture. */
+  private readonly cells = new Map<number, { i: number; j: number; things: Marker[] }>();
   private cellX = NaN;
   private cellZ = NaN;
 
   /** `clear` keeps scenery off the airbase. */
   constructor(private readonly clear: (x: number, z: number) => boolean, private readonly field: Airfield) {
-    const count = (CELL_REACH * 2 + 1) ** 2 * PER_CELL;
-    const make = (geometry: BufferGeometry, material: MeshLambertMaterial): InstancedMesh => {
-      const mesh = new InstancedMesh(geometry, material, count);
+    const make = (geometry: BufferGeometry, material: MeshLambertMaterial, reach: number): InstancedMesh => {
+      const mesh = new InstancedMesh(geometry, material, (reach * 2 + 1) ** 2 * PER_CELL);
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.frustumCulled = false;
       this.root.add(mesh);
       return mesh;
     };
-    this.trees = make(treeShape(1), treeMaterial());
-    this.sheds = make(new BoxGeometry(1, 0.5, 0.7).translate(0, 0.25, 0), new MeshLambertMaterial({ color: 0xc3bcae }));
+    const leaves = treeMaterial();
+    this.near = make(treeShape(1), leaves, NEAR_CELLS);
+    this.far = make(treeShape(2), leaves, CELL_REACH);
+    this.sheds = make(new BoxGeometry(1, 0.5, 0.7).translate(0, 0.25, 0), new MeshLambertMaterial({ color: 0xc3bcae }), CELL_REACH);
+  }
+
+  private fill(i: number, j: number): Marker[] {
+    const things: Marker[] = [];
+    for (let k = 0; k < PER_CELL; k++) {
+      const h = hash(i, j, k);
+      const [x, z] = [(i + (h & 255) / 255 - 0.5) * CELL, (j + ((h >>> 8) & 255) / 255 - 0.5) * CELL];
+      if (this.clear(x, z) || !isPlain(this.field, x, z)) continue;
+      things.push({ x, y: surfaceAt(this.field, x, z) - 0.3, z, size: 9 + ((h >>> 16) & 15), turn: (h >>> 20) & 7, shed: h >>> 29 === 0 });
+    }
+    return things;
   }
 
   update(x: number, z: number): void {
@@ -136,29 +159,22 @@ class Markers {
     this.cellX = cx;
     this.cellZ = cz;
     this.root.position.set(cx * CELL, 0, cz * CELL);
-    let trees = 0;
-    let sheds = 0;
-    for (let i = -CELL_REACH; i <= CELL_REACH; i++) {
-      for (let j = -CELL_REACH; j <= CELL_REACH; j++) {
-        for (let k = 0; k < PER_CELL; k++) {
-          const h = hash(cx + i, cz + j, k);
-          const position = scratchPosition.set((i + (h & 255) / 255 - 0.5) * CELL, 0, (j + ((h >>> 8) & 255) / 255 - 0.5) * CELL);
-          const [ex, ez] = [cx * CELL + position.x, cz * CELL + position.z];
-          if (this.clear(ex, ez)) continue;
-          position.y = surfaceAt(this.field, ex, ez) - 0.3;
-          if (!isPlain(this.field, ex, ez)) continue;
-          const size = 9 + ((h >>> 16) & 15);
-          scratchTurn.setFromAxisAngle(UP, (h >>> 20) & 7);
-          scratchMatrix.compose(position, scratchTurn, scratchScale.setScalar(size));
-          if (h >>> 29 === 0) this.sheds.setMatrixAt(sheds++, scratchMatrix);
-          else this.trees.setMatrixAt(trees++, scratchMatrix);
+    for (const [key, { i, j }] of this.cells) if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) > CELL_REACH) this.cells.delete(key);
+    this.near.count = this.far.count = this.sheds.count = 0;
+    for (let i = cx - CELL_REACH; i <= cx + CELL_REACH; i++) {
+      for (let j = cz - CELL_REACH; j <= cz + CELL_REACH; j++) {
+        const key = i * 65_536 + j;
+        let cell = this.cells.get(key);
+        if (!cell) this.cells.set(key, cell = { i, j, things: this.fill(i, j) });
+        const trees = Math.max(Math.abs(i - cx), Math.abs(j - cz)) <= NEAR_CELLS ? this.near : this.far;
+        for (const { x: ex, y, z: ez, size, turn, shed } of cell.things) {
+          const mesh = shed ? this.sheds : trees;
+          scratchPosition.set(ex - cx * CELL, y, ez - cz * CELL);
+          mesh.setMatrixAt(mesh.count++, scratchMatrix.compose(scratchPosition, scratchTurn.setFromAxisAngle(UP, turn), scratchScale.setScalar(size)));
         }
       }
     }
-    this.trees.count = trees;
-    this.sheds.count = sheds;
-    this.trees.instanceMatrix.needsUpdate = true;
-    this.sheds.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.near, this.far, this.sheds]) sendUsed(mesh);
   }
 }
 
@@ -177,12 +193,12 @@ export class Environment {
   private readonly bases: readonly Airbase[];
   private readonly light: (time: DayTime) => void;
 
-  constructor(scene: Scene, field: Airfield) {
+  constructor(renderer: WebGLRenderer, scene: Scene, field: Airfield) {
     // Clear approaches too, and the road that leads away.
     const near = (x: number, z: number): boolean => field.runways.some((r) =>
       Math.abs(x - middleOf(r).x) < 170 && z > r.minZ - 1500 && z < r.maxZ + 1500);
     this.markers = new Markers((x, z) => inOutline(field.boundary, x, z) || near(x, z) || isPaved(field, x, z) || (field.others ?? []).some((o) => Math.hypot(x - o.x, z - o.z) < 3500), field);
-    this.land = new Land(field, this.palette, (x, z) => surfaceAt(field, x, z));
+    this.land = new Land(renderer, field, this.palette, (x, z) => surfaceAt(field, x, z));
     this.airbase = new Airbase(field, this.palette);
     this.bases = [this.airbase, ...(field.others ?? []).map((o) => new Airbase(o.field, this.palette, o))];
     this.light = addDaylight(scene);

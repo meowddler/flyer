@@ -9,7 +9,7 @@ import { seeded, vec3 } from '../src/sim/math';
 import { Simulation, STEP, STEP_RATE } from '../src/sim/simulation';
 import { GRID, HIGHEST, MAP, SEA, SECOND_BASE, shapeOf, Terrain } from '../src/sim/terrain';
 import { chooseSquares, distanceTo, LEVELS, MELT, REACH } from '../src/render/land';
-import { buildPatch, FINEST, patchIndex, SQUARES } from '../src/render/patch';
+import { buildPatch, FINEST, patchCorners, patchIndex, SQUARES, STEEPEST } from '../src/render/patch';
 import { CANYONS } from '../src/sim/canyons';
 import { PATROL_RADIUS } from '../src/render/patrol';
 import { flyCanyon } from './canyon-pilot';
@@ -201,20 +201,30 @@ describe('flying over the land', () => {
 describe('drawing the land', () => {
   it('draws close by exactly what is solid', () => {
     const [x, z] = [-8 * FINEST, -10 * FINEST];
-    const { position } = buildPatch(shapeOf, x, z, FINEST);
-    const index = patchIndex();
+    const { heights } = buildPatch(shapeOf, x, z, FINEST);
+    const [index, corners] = [patchIndex(), patchCorners()];
+    const place = (at: number): number[] => [(corners[2 * at]! * FINEST) / SQUARES, heights[2 * at]!, (corners[2 * at + 1]! * FINEST) / SQUARES];
     for (let t = 0; t < index.length; t += 3 * 7) {
       // The middle of each triangle, where a cut the other way would show.
-      const middle = [0, 1, 2].map((k) => [0, 1, 2].reduce((sum, c) => sum + position[index[t + c]! * 3 + k]! / 3, 0));
+      const middle = [0, 1, 2].map((k) => [0, 1, 2].reduce((sum, c) => sum + place(index[t + c]!)[k]! / 3, 0));
       expect(land.land(x + middle[0]!, z + middle[2]!)).toBeCloseTo(middle[1]!, 1);
     }
+  });
+
+  it('covers each patch with every square once, and keeps slopes true', () => {
+    const index = patchIndex();
+    const squares = new Set(Array.from({ length: index.length / 6 }, (_, k) => index[6 * k]!));
+    expect(squares.size).toBe(SQUARES * SQUARES);
+    const { slope, heights } = buildPatch(shapeOf, -8 * FINEST, -10 * FINEST, FINEST);
+    const [at, step] = [30 * (SQUARES + 1) + 20, FINEST / SQUARES];
+    expect((slope[4 * at]! / 32_767) * STEEPEST).toBeCloseTo((heights[2 * (at + 1)]! - heights[2 * (at - 1)]!) / (2 * step), 3);
   });
 
   it('melts each patch into exactly the coarser one next to it', () => {
     const fine = buildPatch(shapeOf, -8192, -18_432, FINEST);
     const wide = buildPatch(shapeOf, -8192, -18_432, FINEST * 2);
     for (let j = 0; j <= SQUARES; j += 2) for (let i = 0; i <= SQUARES; i += 2) {
-      expect(fine.coarse[j * (SQUARES + 1) + i]).toBeCloseTo(wide.position[((j / 2) * (SQUARES + 1) + i / 2) * 3 + 1]!, 3);
+      expect(fine.heights[2 * (j * (SQUARES + 1) + i) + 1]).toBeCloseTo(wide.heights[2 * ((j / 2) * (SQUARES + 1) + i / 2)]!, 3);
     }
   });
 
