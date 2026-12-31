@@ -34,9 +34,10 @@ export interface Building {
   facing: number;
   /** A block is any plain building with a flat roof; a watch is a small tower on the boundary; a mast carries floodlights;
    * an arch is two pillars with a curved board over a gate; a shed is a plain warehouse; a tank holds fuel, and armour is the kind that drives;
-   * a bank is a long heap of earth; a bunker lies under one; a launcher fires missiles at aircraft; a cavern is a shelter cut into a mountain, of which only the front shows. */
+   * a bank is a long heap of earth; a bunker lies under one; a launcher fires missiles at aircraft; a cavern is a shelter cut into a mountain, of which only the front shows;
+   * a plough is a lorry that clears snow. */
   kind: 'hangar' | 'tower' | 'shelter' | 'wall' | 'block' | 'arch' | 'watch' | 'mast' | 'tank' | 'radar' | 'truck'
-    | 'shed' | 'container' | 'helicopter' | 'armour' | 'bunker' | 'bank' | 'pipe' | 'launcher' | 'cavern';
+    | 'shed' | 'container' | 'helicopter' | 'armour' | 'bunker' | 'bank' | 'pipe' | 'launcher' | 'cavern' | 'plough';
   /** Which target it belongs to, for missions. Nothing can be destroyed yet. */
   site?: 'helicopters' | 'supplies' | 'vehicles' | 'ammunition' | 'fuel' | 'command' | 'power' | 'missiles';
   /** How far it stands above the rest of the base, m, on a shelf in a slope. */
@@ -93,8 +94,8 @@ export interface Airfield {
   /** The country round it. Without one the ground is flat and endless. */
   land?: Terrain;
   starts: { runway: Spawn; air: Spawn };
-  /** Its trees are firs, everything has snow on it, and these are the places without trees. */
-  snowy?: { clear: readonly Area[] };
+  /** In the snow: it lies on every roof, in banks along the pavement, and no trees grow. */
+  snowy?: boolean;
   /** Other bases on the same land. */
   others?: readonly Outpost[];
 }

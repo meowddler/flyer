@@ -3,7 +3,7 @@ import {
   Float32BufferAttribute, type Object3D, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ARCH_BOARD, type Building, DOORWAY } from '../sim/airfield';
+import { ARCH_BOARD, type Airfield, type Building, DOORWAY, isPaved, SHOULDER } from '../sim/airfield';
 import { NOISE_GLSL } from './haze';
 
 /** Lit windows and lamps: 0 by day, 1 in the evening. Shared by every material here. */
@@ -101,6 +101,8 @@ const DARK = surface(0x2b2f31, 'roof');
 const RED = surface(0xb23a22, 'roof');
 const OLIVE = surface(0x55603c, 'roof');
 const CAMO = surface(0x6b6a45, 'roof');
+const ORANGE = surface(0xd2691a, 'roof');
+const DRIFT = surface(0xd9dfe8, 'roof');
 const BOXES = [0x8a4a32, 0x3f5d74, 0x5d6b48, 0x8d8a7e].map((c) => surface(c, 'metal'));
 
 /** A roof that slopes to all four sides, or to two (`gable`), with a ridge along its longer way. */
@@ -125,8 +127,8 @@ function bent(width: number, top: number, thick: number): BufferGeometry {
 const ARCH_RISE = 1.6;
 const ARCH_TALL = ARCH_BOARD - ARCH_RISE;
 
-/** One building, its front to the north before it is turned. What stands out from it is thin or small: the solid part is what the simulation has. */
-export function build({ x, z, width, depth, height, facing, kind, site, up: shelf = 0, open = false }: Building): Group {
+/** One building, its front to the north before it is turned. What stands out from it is thin or small: the solid part is what the simulation has. In the snow masts are red and white. */
+export function build({ x, z, width, depth, height, facing, kind, site, up: shelf = 0, open = false }: Building, snowy = false): Group {
   const root = new Group();
   root.position.set(x, shelf, z);
   root.rotation.y = (-facing * Math.PI) / 180;
@@ -342,7 +344,10 @@ export function build({ x, z, width, depth, height, facing, kind, site, up: shel
     block(GLASS, width * 0.85, 1.3, depth * 0.85, height - 1.15);
     block(ROOF, width, 0.5, depth, height - 0.25);
   } else if (kind === 'mast') {
-    put(DARK, new CylinderGeometry(0.14, 0.3, height - 0.6, 6), 0, (height - 0.6) / 2, 0);
+    const bands = snowy ? 7 : 1;
+    const long = (height - 0.6) / bands;
+    const thick = (k: number): number => 0.3 - (0.16 * k) / bands;
+    for (let k = 0; k < bands; k++) put(!snowy ? DARK : k % 2 ? WHITEWASH : RED, new CylinderGeometry(thick(k + 1), thick(k), long, 6), 0, long * (k + 0.5), 0);
     block(CONCRETE, width, 0.7, depth, 0.35);
     block(DARK, 1.2, 0.15, 0.6, height - 0.8);
     for (const right of [-0.4, 0, 0.4]) block(LAMP, 0.36, 0.6, 0.3, height - 0.3, 0.25, right);
@@ -366,6 +371,17 @@ export function build({ x, z, width, depth, height, facing, kind, site, up: shel
       const axle = put(DARK, new CylinderGeometry(0.5, 0.5, width, 12), 0, 0.5, depth * a);
       axle.rotation.z = Math.PI / 2;
     }
+  } else if (kind === 'plough') {
+    // An orange lorry with a wide blade before it, set at a slant, and a hopper of grit behind.
+    block(ORANGE, width * 0.8, height * 0.5, depth * 0.5, height * 0.62, -depth * 0.2);
+    block(ORANGE, width * 0.8, height * 0.72, depth * 0.22, height * 0.64, depth * 0.17);
+    block(GLASS, width * 0.82, height * 0.24, depth * 0.16, height * 0.8, depth * 0.19);
+    block(DARK, width * 0.7, 0.35, depth * 0.85, 0.8, -depth * 0.05);
+    block(ORANGE, width * 0.94, 1.2, 0.2, 0.7, depth * 0.41).rotation.y = 0.2;
+    for (const a of [-0.36, -0.2, 0.18]) {
+      const axle = put(DARK, new CylinderGeometry(0.55, 0.55, width * 0.82, 12), 0, 0.55, depth * a);
+      axle.rotation.z = Math.PI / 2;
+    }
   } else {
     block(CONCRETE, width, height, depth, height / 2);
     // A wider foot, as on real blast walls.
@@ -373,6 +389,45 @@ export function build({ x, z, width, depth, height, facing, kind, site, up: shel
   }
   return root;
 }
+
+/** What the ploughs have pushed aside: low banks of loose snow along the runway and the taxiways. Wheels go through them, so they are drawn only. */
+export function drifts(field: Airfield): Group {
+  const root = new Group();
+  const lines = [
+    ...field.runways.flatMap((r) => [r.minX - SHOULDER, r.maxX + SHOULDER].map((x) => ({ points: [[x, r.minZ - 45], [x, r.maxZ + 45]] as const, off: x < 0 ? [-1] : [1], out: 5 }))),
+    ...field.taxiways.map(({ points, width }) => ({ points, off: [-1, 1], out: width / 2 + 5 })),
+  ];
+  const at: number[] = [];
+  // Heaps of about their own height, never two alike.
+  const tall = (x: number, z: number): number => 0.55 + 0.2 * Math.sin(x * 0.31 + z * 0.17) + 0.15 * Math.sin(z * 0.43 - x * 0.23);
+  for (const { points, off, out } of lines) points.slice(1).forEach((b, i) => {
+    const a = points[i]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [u, v] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    const n = Math.max(1, Math.round(length / 9));
+    for (const s of off) for (let k = 0; k < n; k++) {
+      const spot = (d: number, side: number): [number, number] => [a[0] + u * d - v * side, a[1] + v * d + u * side];
+      const [from, to] = [(length * k) / n, (length * (k + 1)) / n];
+      // Not across another strip, an apron or a road.
+      if ([from, (from + to) / 2, to].some((d) => [-3, 3].some((w) => isPaved(field, ...spot(d, s * out + w))))) continue;
+      const [near, far, mid] = [out - 1.4, out + 1.8, out].map((w) => [spot(from, s * w), spot(to, s * w)] as const) as [readonly [Spot2, Spot2], readonly [Spot2, Spot2], readonly [Spot2, Spot2]];
+      const low = ([x, z]: Spot2): number[] => [x, 0, z];
+      const high = ([x, z]: Spot2): number[] => [x, tall(x, z), z];
+      for (const p of [near, far]) {
+        const quad = [low(p[0]), low(p[1]), high(mid[1]), low(p[0]), high(mid[1]), high(mid[0])];
+        // Wound so that the upper side is seen, whichever side of the strip it is on.
+        const up = (p[1][1] - p[0][1]) * (mid[1][0] - p[0][0]) - (p[1][0] - p[0][0]) * (mid[1][1] - p[0][1]);
+        at.push(...(up > 0 ? quad : quad.reverse()).flat());
+      }
+    }
+  });
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(at, 3));
+  geometry.computeVertexNormals();
+  root.add(new Mesh(geometry, DRIFT));
+  return root;
+}
+type Spot2 = [number, number];
 
 /** All that share a material become one mesh: hundreds of buildings, a handful of draws. */
 export function merge(groups: Group[], snowy = false): Mesh[] {

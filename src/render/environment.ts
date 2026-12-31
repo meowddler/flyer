@@ -9,7 +9,7 @@ import { type Airfield, inOutline, isPaved, middleOf, surfaceAt } from '../sim/a
 import { Airbase } from './airbase';
 import { createPalette, FOG_DENSITY, HORIZON_GLSL, type Palette } from './haze';
 import { Land } from './land';
-import { DRY, SEA } from '../sim/terrain';
+import { COLD, DRY, SEA } from '../sim/terrain';
 import { isInCanyon } from '../sim/canyons';
 import { hash, treeMaterial, treeShape } from './trees';
 
@@ -99,11 +99,12 @@ const CELL = 500;
 const CELL_REACH = 15;
 const PER_CELL = 3;
 
-/** Low, gentle, green ground, by the user's choice the only kind with trees: no sea, beach, canyon country, hillside or mountain. */
+/** Low, gentle, green ground, by the user's choice the only kind with trees: no sea, beach, canyon country, hillside, mountain or snow. */
 export function isPlain(field: Airfield, x: number, z: number): boolean {
   const y = surfaceAt(field, x, z);
   if (y < SEA + 4 || y > 220 || isInCanyon(x, y + 1, z)) return false;
   if (DRY.some((d) => ((x / 1000 - d.x) / d.rx) ** 2 + ((z / 1000 - d.z) / d.rz) ** 2 < 1)) return false;
+  if (Math.hypot(x - COLD.x, z - COLD.z) < COLD.far) return false;
   return [[40, 0], [-40, 0], [0, 40], [0, -40]].every(([a, b]) => Math.abs(surfaceAt(field, x + a!, z + b!) - y) < 5);
 }
 

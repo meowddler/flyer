@@ -1,10 +1,10 @@
 import { AdditiveBlending, BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Points, ShaderMaterial, Vector3 } from 'three';
 import { type Airfield, isPaved, type Outpost, SHOULDER, toOutpost } from '../sim/airfield';
-import { build, merge, night, sign } from './buildings';
+import { build, drifts, merge, night, sign } from './buildings';
 import type { Palette } from './haze';
 import { AIM_DISTANCE } from './markings';
 import { JetShade, Tarmac } from './tarmac';
-import { firShape, plantTrees, treeShape, Trees } from './trees';
+import { plantTrees, Trees } from './trees';
 
 const PAPI_ANGLES = [2.5, 2.83, 3.17, 3.5];
 const WHITE = new Color(0xe2e2da);
@@ -83,7 +83,7 @@ export class Airbase {
 
   constructor(field: Airfield, palette: Palette, private readonly at: Outpost | null = null) {
     const trees = plantTrees(field);
-    this.trees = new Trees(trees, field.snowy ? firShape : treeShape);
+    this.trees = new Trees(trees);
     this.tarmac = new Tarmac(field, palette, trees);
     this.root.add(this.tarmac.mesh, this.tarmac.shadows, this.trees.root, wire(field));
     // There is one jet to throw shade, and the first base has it.
@@ -152,7 +152,7 @@ export class Airbase {
     (this.papi.geometry.getAttribute('color') as Float32BufferAttribute).setUsage(DynamicDrawUsage);
     this.root.add(this.papi);
 
-    this.root.add(...merge(field.buildings.map(build), !!field.snowy));
+    this.root.add(...merge([...field.buildings.map((b) => build(b, field.snowy)), ...(field.snowy ? [drifts(field)] : [])], field.snowy));
     for (const b of field.buildings) if (b.name) this.root.add(sign(b.name, b));
     for (const { name, hangar } of field.squadrons) {
       const home = field.buildings.find((b) => b.x === hangar.x && b.z === hangar.z);

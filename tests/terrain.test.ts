@@ -67,7 +67,7 @@ describe('the land', () => {
     const top = Math.max(...survey.map((s) => s.h));
     expect(top).toBeGreaterThan(3000);
     expect(top).toBeLessThan(HIGHEST);
-    for (const [a, b] of [[0, 0], [600, 0], [0, -1500], [-900, 900]] as const) expect(land.land(SECOND_BASE.x + a, SECOND_BASE.z + b)).toBeCloseTo(SECOND_BASE.height, 3);
+    for (const [a, b] of [[0, 0], [400, 0], [0, -1500], [-900, 900]] as const) expect(land.land(SECOND_BASE.x + a, SECOND_BASE.z + b)).toBeCloseTo(SECOND_BASE.height, 3);
   });
 
   it('has V canyons: narrow at the bottom, wider at the top, deep all along, and open at the end by the base', () => {

@@ -338,6 +338,9 @@ function landMaterial(uniforms: Uniforms, level: number, hollows: number): Shade
         vec3 scrub = mix(vec3(0.27, 0.19, 0.105), vec3(0.2, 0.175, 0.085), smoothstep(0.35, 0.7, rough));
         vec3 open = mix(mix(farm, meadow, wild), scrub, arid * max(wild, 0.55));
 
+        // Too cold for grass: stones and frozen earth between the drifts.
+        open = mix(open, mix(vec3(0.17, 0.155, 0.135), vec3(0.3, 0.285, 0.265), rough), cold);
+
         // Bare rock where nothing holds on, in layers.
         float layer = noise(vec2(vHeight / 17.0 + rough * 1.6, broad * 3.0)) * 0.6 + noise(vec2(vHeight / 5.0, rough * 4.0)) * 0.4;
         layer = mix(layer, 0.5, smoothstep(0.3, 1.2, fwidth(vHeight / 17.0)));
@@ -377,7 +380,7 @@ function landMaterial(uniforms: Uniforms, level: number, hollows: number): Shade
         vec3 blades = texture2D(uGrass, vPlane / 2.5).rgb / mean;
         vec3 tufts = texture2D(uGrass, turned / 12.5).rgb / mean;
         // No grass on rock.
-        float grown = 1.0 - max(bare, snow) * (1.0 - inside);
+        float grown = 1.0 - max(max(bare, snow), 0.6 * cold) * (1.0 - inside);
         color *= mix(vec3(1.0), blades, 0.75 * grown * exp(-vDepth / 60.0)) * mix(vec3(1.0), tufts, 0.7 * grown * exp(-vDepth / 450.0));
         float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
         gl_FragColor = vec4(mix(color * uTint * lightOn(n), horizon(vTo), fog), edge);

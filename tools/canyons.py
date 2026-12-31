@@ -9,10 +9,16 @@ RUNS = [
     ('north', 'narrow', 400, 420, (None, -14), [('main', 0.53), (-7.2, -21.6), (-5.8, -25.6), (-10.5, -32.5)]),
     ('loop', 'narrow', 400, 420, (None, None), [('west', 0.36), (-13.6, -15.0), (-11.6, -19.6), ('north', 0.33)]),
     ('valley', 'u', 1000, 900, (-14, 30), [(12.0, -22.3), (15.6, -21.0), (20.5, -19.0), (25.0, -13.5), (27.0, -7.5), (24.5, 1.0), (21.6, 6.6)]),
-    ('east', 'v', 440, 520, (-14, None), [(13.4, -8.2), (16.6, -8.6), (20.6, -9.6), ('valley', 0.62)]),
+    ('east', 'v', 440, 520, (-14, 13.3), [(13.4, -8.2), (16.6, -8.6), (20.6, -9.6), (26.003, -6.596)]),
     ('south', 'v', 430, 520, (-14, -14), [(2.6, 10.8), (3.6, 14.6), (6.4, 17.6), (11.4, 16.4), (15.4, 18.6), (19.8, 15.6), (24.0, 19.0), (31.5, 17.2)]),
 ]
 SPACING = 1050
+# The mountain base lies in the valley, which runs dead straight in line with its runway, so that jets come and go over level ground.
+BASE, TURN = (25980, -6660), math.radians(5.97)
+def through_base(ps):
+    line = [(BASE[0] - v*math.sin(TURN), BASE[1] + v*math.cos(TURN)) for v in range(-7500, 7501, 1500)]
+    ps = [p for p in ps if p[1] < -18000] + [(21700, -18000), (23500, -17400), (25200, -16600), (26500, -15500)] + line + [(24850, 2200), (24000, 3700), (22900, 5100), (21600, 6600)]
+    return [(round(x), round(z)) for x, z in ps]
 
 def spline(ps):
     ps = [ps[0]] * 2 + ps + [ps[-1]] * 2
@@ -69,6 +75,7 @@ if __name__ == '__main__':
     for name, kind, tightest, swing, (lo, hi), guide in RUNS:
         first, fa = join(guide[0]); last, fb = join(guide[-1])
         ps = lay([first, *guide[1:-1], last], swing, tightest, rng)
+        if name == 'valley': ps = through_base(ps)
         lines[name] = spline(ps); floors[name] = (lo if fa is None else fa, hi if fb is None else fb)
         length = sum(math.dist(a, b) for a, b in zip(lines[name], lines[name][1:]))
         print(f'{name:7} {length/1000:5.1f} km, tightest bend {min(bends(lines[name]))[0]:.0f} m')

@@ -164,7 +164,7 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   because nobody should have to take off or land in a fight, by the user's choice; Free flight chooses.
   **Airbase done, approved 2026-12-30.**
 - The land, by the user's order one whole map with the base off its middle and more land across a strait. Steps: 1 shape and map (**done, approved 2026-12-30**), 2 look, 3 life (river, roads,
-  villages, harbour). The first version was 120 km across and turned down: too big, too flat, canyons too wide. Now about 60 km, mountains and hills close to the base, no empty plains.
+  villages, harbour). The land stays green, by the user's choice (2026-12-31). The first version was 120 km across and turned down: too big, too flat, canyons too wide. Now about 60 km, mountains and hills close to the base, no empty plains.
   `src/sim/terrain.ts` is all of it: `shapeOf` works out any height from fixed noise, `Terrain` keeps a 16 m grid of triangles. 0 is the base's height, the sea is at `SEA` (-12 m). Level ground is kept
   under the base and `SECOND_BASE`; under the approaches (`APPROACH`) hills stay below half a normal glide path, and the southern one comes in over the water.
 - Canyons, by the user's order mostly narrow V's (about 50 m wide at the bottom, 430 m at the top, 350 m deep), as a challenge that a jet can still turn through, with a wide U only as an exception (`valley`).
@@ -173,10 +173,13 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
 - The map (`src/hud/map.ts`, key L, and Map in both menus): in Free flight click where to fly from and drag for the way; a low start near a canyon goes into it (`src/sim/drop.ts`). Starting again returns to
   that spot. In Practice it only shows where both jets are. No small map in the corner, to keep the screen clean. Its picture is painted from the real land by `src/render/map-picture.ts`.
 - Controller support comes soon. Phone is far off: the user said not to think about it, design for it or test it now (2026-12-30).
-- Mountain base (blueprint approved 2026-12-30, **done, approved 2026-12-30**): `src/data/airfields/mountain.json`, written by the same `tools/airbase-layout.py`, at `SECOND_BASE` in the Snow
-  mountains. One runway (01/19) along the valley, four shelters in the rock (`cavern`), missiles on shelves in the slopes, no homes. It is an `Outpost` in `HOME_BASE.others` with axes of its own, turned with the valley: go through
-  `toOutpost` and `fromOutpost`. `basin` in `terrain.ts` shapes the floor, the cliff and the shelves, `COLD` brings the snow down. Inside a cavern `surfaceAt` gives its floor and `land.ts` leaves a hole in the hillside (`isHollow`).
-  `tests/mountain.test.ts` rolls every jet out of a shelter. Flights cannot start parked there yet: Free flight, Map, click beside it.
+- Mountain base, rebuilt and **approved 2026-12-31**: `src/data/airfields/mountain.json`, written by the same `tools/airbase-layout.py`, at `SECOND_BASE` in the Snow
+  mountains. The first version was "way too open", with trees. By the user's order: a wide valley but a compact base, room for a C-17 to land and take off, its own design and never a copy of Leh, one runway only, and no trees anywhere in
+  the snow (`isPlain`, `plantTrees`). One runway (01/19, 2,750 m), and everything on its east side between the taxiway and the rock, north to south: power, vehicles and snow ploughs, helicopters, command and tower, fighters
+  (four shelters in the rock, `cavern`), cargo, fuel, ammunition; missiles on shelves in the slopes (`LEDGES`). The cargo apron is empty until the user supplies a C-17 (planned with bombing missions, later). It is an `Outpost` in `HOME_BASE.others` with axes of its own, turned with
+  the valley: go through `toOutpost` and `fromOutpost`. `BASIN` and `basin` in `terrain.ts`, in the same axes, shape the floor, the cliff and the shelves; `through_base` in `tools/canyons.py` keeps the valley dead straight for 7 km past
+  each side of the middle, so nothing stands in the way of a take-off. `COLD` brings the snow down. `drifts` in `buildings.ts` are the ploughed banks, drawn only. Inside a cavern `surfaceAt` gives its floor and `land.ts` leaves a hole in the hillside (`isHollow`).
+  `tests/mountain.test.ts` holds all this and rolls every jet out of a shelter. Flights cannot start parked there yet: Free flight, Map, click beside it.
 - Land kept for drawing (`KEPT` in `land.ts`): patches asked for a moment ago are never dropped (`IN_USE`), or a start from the map could wait for ever in the dark.
 - Pilots: `src/render/crew.ts`, our own, made from simple shapes, one `CrewSpec` for each jet and two people in the Su-30, as in life. Their hands follow the stick and throttle; hidden from the seat (`takeSeat`).
   **Done, approved 2026-12-30.** A new jet needs one (`tests/crew.test.ts`).

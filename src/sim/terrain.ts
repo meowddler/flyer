@@ -76,19 +76,18 @@ function region(x: number, z: number, cx: number, cz: number, rx: number, rz: nu
 const BASE = { west: -1.2, east: 3.9, north: -5, south: 1.6 } as const;
 /** Between here jets come in to land, km. */
 const APPROACH = { west: -0.3, east: 1.4 } as const;
-/** The mountain base, where the East canyon meets the Great valley: the middle of its runway, and the height of the ground, m. */
-export const SECOND_BASE = { x: 25_980, z: -6660, height: 14 } as const;
+/** The mountain base, where the East canyon meets the Great valley: the middle of its runway, and the height of the ground, m. `c` and `s` turn the map into its own axes: 5.97 degrees. */
+export const SECOND_BASE = { x: 25_980, z: -6660, height: 14, c: 0.994576, s: 0.104008 } as const;
 /**
- * The basin it lies in, m east and south of x 26000, z -6600: the valley floor made wider, with the canyon coming in from the west. On the east side
- * a straight foot of rock, with the shelters in it.
+ * The level floor of the valley it lies in, m in its own axes: right of the runway and south along it. On the east side a straight foot of rock, with
+ * the shelters in it; to the west open snow, where the canyon comes in; and wide, level ways in from both ends.
  */
 const BASIN: readonly (readonly [number, number])[] = [
-  [340, -2600], [440, -2150], [640, -1700], [980, -1350], [1120, -950], [1100, -640], [822, -597], [694, 637], [1000, 700], [1060, 1000], [860, 1450], [620, 1600], [120, 1880],
-  [-160, 2250], [-280, 2700], [-640, 2700], [-520, 2200], [-620, 1850], [-980, 1350], [-1130, 700], [-1120, 100], [-1080, -400], [-1378, -692], [-1288, -772], [-1080, -950],
-  [-1060, -1180], [-880, -1480], [-560, -1620], [-60, -1900], [40, -2150], [-40, -2600],
+  [260, -7700], [560, -6600], [600, -2200], [610, -1250], [480, -900], [480, 960], [610, 1300], [600, 2200], [560, 6600], [260, 7700],
+  [-260, 7700], [-600, 6600], [-640, 2700], [-1080, 1400], [-1140, 500], [-1200, 150], [-1200, -300], [-1140, -700], [-1080, -1400], [-640, -2700], [-600, -6600], [-260, -7700],
 ];
 /** Shelves cut into the slopes round it for the missiles that guard it, in the same way: place and height, m. */
-export const LEDGES = [{ x: -1350, z: -1500, height: 400 }, { x: 1330, z: -1480, height: 430 }, { x: -1290, z: 1560, height: 480 }, { x: 1220, z: 1700, height: 540 }] as const;
+export const LEDGES = [{ x: -1420, z: -1950, height: 330 }, { x: 1080, z: -1500, height: 400 }, { x: -1420, z: 1750, height: 400 }, { x: 1110, z: 1560, height: 500 }] as const;
 /** Snow lies down to the valley floor within `near` m of here, and only high up beyond `far`. */
 export const COLD = { x: 26_000, z: -7000, near: 4000, far: 9500 } as const;
 /** The dry countries of the canyons: middle and half their size, km. They are drawn in sandstone. */
@@ -115,7 +114,10 @@ function mountains(x: number, z: number, seed: number, top: number): number {
   return ridges(x / 6, z / 6, seed + 3, 6) * top * mix(0.16, 1, valley) + 40;
 }
 
-/** Cut the mountain base's basin into the land. `x` and `z` are from its own middle, m; `rough` from about -1 to 1 makes its walls uneven. */
+/** How far out the slopes round it take to become steep, m. */
+const SCREE = 380;
+
+/** Cut the mountain base's basin into the land. `x` and `z` are in its own axes, m; `rough` from about -1 to 1 makes its walls uneven. */
 function basin(height: number, x: number, z: number, rough: number): number {
   let [least, odd] = [Infinity, false];
   for (let i = 0, j = BASIN.length - 1; i < BASIN.length; j = i++) {
@@ -128,13 +130,14 @@ function basin(height: number, x: number, z: number, rough: number): number {
   const floor = SECOND_BASE.height;
   if (odd) return floor;
   // The foot of the slopes winds, but not where the shelters are.
-  const built = x > 600 && z > -620 && z < 660;
-  const out = Math.max(0, Math.sqrt(least) - (built ? 0 : 60 * clamp(0.5 + rough, 0, 1) * clamp((Math.max(-x, -620 - z, z - 660) + 600) / 700, 0, 1)));
+  const [built, straight] = x > 300 ? [1 - smooth(900, 1300, Math.abs(z)), 1 - smooth(330, 470, Math.abs(z))] : [0, 0];
+  const out = Math.max(0, Math.sqrt(least) - 60 * clamp(0.5 + rough, 0, 1) * (1 - straight));
   // Lower ground, as on the way out along the valley, is reached gently.
   if (height < floor) return mix(floor, height, smooth(0, 300, out));
-  // A cliff over the shelters, a steep slope elsewhere.
-  const cliff = smooth(600, 700, x) * smooth(-720, -560, z) * (1 - smooth(600, 760, z));
-  const wall = floor + (out * 1.5 + cliff * Math.min(out, 60) * 1.7) * (1 + 0.25 * rough * clamp(out / 60, 0, 1));
+  // A cliff over the shelters, with spurs and gullies and snow on the slope above it. Elsewhere stones and snow lie at the foot, and the slope steepens as it climbs.
+  const scree = out < SCREE ? out * (0.1 + (0.7 * out) / SCREE) : 0.8 * SCREE + (out - SCREE) * 1.5;
+  const cliff = out < 40 ? out * 3.2 : 128 + (out - 40) * (0.85 + 0.35 * clamp(rough, -1, 1));
+  const wall = floor + mix(scree, cliff, built) * (1 + (0.25 + 0.2 * built) * rough * clamp(out / 60, 0, 1));
   const soft = 40;
   const gap = clamp(0.5 + (height - wall) / (2 * soft), 0, 1);
   height = Math.max(floor, height + (wall - height) * gap - soft * gap * (1 - gap));
@@ -187,7 +190,10 @@ export function shapeOf(xm: number, zm: number): number {
     if (beside < 1 && height > 0) height = mix((most * height) / (height + 0.5 * most), height, beside);
   }
 
-  if (Math.abs(xm - 26_000) < 4000 && Math.abs(zm + 6600) < 4000) height = basin(height, xm - 26_000, zm + 6600, hills(x / 0.42, z / 0.42, 57, 3));
+  const [ox, oz] = [xm - SECOND_BASE.x, zm - SECOND_BASE.z];
+  if (Math.abs(ox) < 5000 && Math.abs(oz) < 9500) {
+    height = basin(height, ox * SECOND_BASE.c + oz * SECOND_BASE.s, oz * SECOND_BASE.c - ox * SECOND_BASE.s, hills(x / 0.42, z / 0.42, 57, 3));
+  }
   // Down to the beach, or a cliff where high ground meets the sea.
   const dry = smooth(0, 0.45, inland);
   return mix(SEA + inland * 60, height, dry);

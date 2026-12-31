@@ -59,7 +59,7 @@ export function hull(spots: readonly Spot[]): Spot[] {
 }
 
 /** These stand in yards, where no dirt gathers round them. */
-const ON_CONCRETE = new Set<Building['kind']>(['helicopter', 'armour', 'container', 'truck']);
+const ON_CONCRETE = new Set<Building['kind']>(['helicopter', 'armour', 'container', 'truck', 'plough']);
 
 /** Collects flat shapes, drawn in the order they come. */
 class Ground {
@@ -296,7 +296,7 @@ export class Tarmac {
           // Ploughed snow along the edges, and a little blown over what has been cleared.
           vec3 white = vec3(0.7, 0.74, 0.8) * (0.86 + 0.2 * fine);
           if (kind == 5) color = mix(color, white, uSnow);
-          else if (kind < 3) color = mix(color, white, uSnow * (kind == 1 ? 0.25 : 0.5) * smoothstep(0.5, 0.85, broad * 0.6 + noise(vAt / vec2(3.0, 9.0)) * 0.5));
+          else if (kind < 3) color = mix(color, white, uSnow * (kind == 1 ? 0.1 : 0.22) * smoothstep(0.5, 0.85, broad * 0.6 + noise(vAt / vec2(3.0, 9.0)) * 0.5));
           if (kind == 1 || kind == 3) color = mix(color, vec3(0.012), rubber());
           float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
           vec3 lit = kind == 7 ? color : color * uTint * 1.12;
