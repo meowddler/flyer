@@ -8,11 +8,11 @@ import { Kit } from './parts';
 
 /*
  * The sticks and throttles that a pilot holds, made here after photographs of the real ones.
- * F/A-18: a scan of a real cockpit. Su-30: photographs of the Su-27 family. Tejas: one blurred photograph of the stick, so its
- * grip is simplified, and its throttle is a plain single lever, for its one engine.
+ * F/A-18: a scan of a real cockpit. Su-30: photographs of the Su-27 family. Rafale: a photograph from its seat, with both grey grips. Tejas: one blurred
+ * photograph of the stick, so its grip is simplified, and its throttle is a plain single lever, for its one engine.
  */
 export interface HandsSpec {
-  kind: 'hornet' | 'tejas' | 'sukhoi';
+  kind: 'hornet' | 'tejas' | 'sukhoi' | 'rafale';
   /** Foot of the stick, and the throttle's place at half travel, from the pilot's eye, m. */
   stick: Point;
   throttle: Point;
@@ -134,6 +134,11 @@ const STICKS: Record<HandsSpec['kind'], (put: Put) => void> = {
     head(BLACK, button(0.0165, 0.008), 0.035, 0.004, 0.027);
     head(STEEL, new SphereGeometry(0.0135, 18, 12).scale(1, 1, 0.7), 0.035, 0.004, 0.032);
     head(0x2a2d30, new TorusGeometry(0.052, 0.0022, 8, 28, Math.PI).scale(1, 0.62, 1), 0, 0.012, 0.02);
+    // Chequered panels where the palm lies, screws, and the seam between the halves.
+    for (const side of [-1, 1]) for (let i = 0; i < 9; i++) put(0x35393c, soft(0.0025, 0.0035, 0.026, 0.001), side * 0.0215, 0.392 + i * 0.0068, 0.012 - i * 0.0012);
+    for (const y of [0.35, 0.44]) put(STEEL, button(0.0022, 0.002), 0.008, y, y < 0.4 ? 0.0405 : 0.0315);
+    head(0x2a2d30, soft(0.1, 0.0015, 0.0512, 0.0005), 0, -0.012, 0);
+    for (const x of [-0.05, 0.05]) head(STEEL, button(0.002, 0.002), x, -0.016, 0.0245);
     put(RED, soft(0.012, 0.032, 0.012, 0.004), 0, 0.462, -0.042);
     put(BLACK, soft(0.03, 0.05, 0.006, 0.002), 0, 0.365, -0.022);
   },
@@ -151,30 +156,76 @@ const STICKS: Record<HandsSpec['kind'], (put: Put) => void> = {
     put(0x5b6064, button(0.0075, 0.01), -0.012, 0.332, 0.02);
     put(RED, button(0.005, 0.01), 0.004, 0.318, 0.023);
     put(0x5b6064, soft(0.011, 0.034, 0.012, 0.004), 0, 0.3, -0.029);
+    // A four-way hat with its points, a switch for the little finger, screws and a steel collar.
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) put(STEEL, soft(0.0022, 0.0022, 0.002, 0.0006), -0.012 + x * 0.0052, 0.332 + y * 0.0052, 0.026);
+    put(0x3f4548, soft(0.012, 0.016, 0.008, 0.003), 0.012, 0.222, 0.03);
+    put(STEEL, new TorusGeometry(0.0145, 0.0016, 8, 24).rotateX(Math.PI / 2), 0, 0.188, 0.002);
+    for (const y of [0.25, 0.29]) put(0x8a9092, cheek(0.0022, 0.0015), 0.0195, y, 0.004);
   },
-  /** Tall, with a black textured grip and a painted head that bulges to the left round a big black switch. */
+  /** A short, broad grey grip on the right console: a wide sloping head with two hats, a round switch, and a pale button at the thumb. */
+  rafale(put) {
+    const grey = 0x7d8587;
+    const dark = 0x4a5154;
+    put(0x33393b, soft(0.07, 0.014, 0.08, 0.005), 0, 0.007, 0);
+    boot(put, 0.03, 0.021, 0.026, 3);
+    put(grey, loft(smooth([
+      [0, 0.02, 0.002, 0.02, 0.023], [0, 0.05, 0.004, 0.019, 0.025], [0, 0.085, 0.002, 0.0175, 0.0225], [-0.001, 0.115, -0.004, 0.019, 0.022], [-0.003, 0.138, -0.01, 0.026, 0.024],
+    ], 6, 0.0003), 24));
+    // A rest for the edge of the hand.
+    put(grey, soft(0.052, 0.01, 0.05, 0.0045), 0.004, 0.034, 0.004);
+    const head = (color: number, shape: BufferGeometry, x: number, y: number, z: number): void => put(color, shape.translate(x, y, z).rotateX(-0.6), -0.003, 0.15, -0.012);
+    head(grey, soft(0.074, 0.05, 0.034, 0.014), 0, 0, 0);
+    for (const [x, y, r] of [[-0.021, 0.009, 0.0088], [0.019, 0.01, 0.0098]] as const) {
+      head(dark, button(r * 1.2, 0.007), x, y, 0.017);
+      head(0xaab1b2, new CylinderGeometry(r * 0.72, r * 0.95, 0.007, 22).rotateX(Math.PI / 2), x, y, 0.0225);
+      head(dark, button(r * 0.32, 0.002), x, y, 0.0265);
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) head(0xd6dcda, soft(0.0018, 0.0018, 0.002, 0.0005), x + a * r * 0.58, y + b * r * 0.58, 0.0262);
+    }
+    head(BLACK, soft(0.0095, 0.012, 0.007, 0.002), -0.0005, 0.011, 0.018);
+    head(0xcf3a2a, button(0.0052, 0.008), 0, -0.012, 0.0185);
+    head(0xd9dcd4, soft(0.009, 0.013, 0.006, 0.002), -0.024, -0.013, 0.0175);
+    for (const [x, y] of [[-0.033, 0.021], [0.033, 0.021], [0.033, -0.02]] as const) head(0x3d4345, button(0.0018, 0.0015), x, y, 0.0175);
+    // The trigger, in front.
+    put(BLACK, soft(0.009, 0.026, 0.009, 0.003), -0.001, 0.112, -0.031);
+  },
+  /**
+   * Tall and cranked, with a grey textured grip and a painted head: a red button in a white ring at the upper left, the big dished switch below it, two round
+   * hats side by side at the top right, and a plate of small switches under them.
+   */
   sukhoi(put) {
-    const paint = 0x8fa3ad;
-    boot(put, 0.085, 0.045, 0.13, 6);
+    const paint = 0x6fa0a6;
+    const grip = 0x3c4341;
+    boot(put, 0.085, 0.045, 0.13, 7);
     put(paint, loft(smooth([[0, 0.12, 0, 0.034, 0.034], [0, 0.2, 0, 0.028, 0.029], [0, 0.29, 0.002, 0.024, 0.026], [0.002, 0.325, 0.004, 0.029, 0.031]], 4)));
-    put(BLACK, loft(smooth([
-      [0.002, 0.325, 0.004, 0.022, 0.024], [0.006, 0.365, 0.01, 0.022, 0.026], [0.009, 0.41, 0.012, 0.021, 0.025], [0.006, 0.455, 0.004, 0.019, 0.023], [0, 0.49, -0.006, 0.02, 0.023],
-    ], 8, 0.0011)));
-    // Neck, with a plate of switches on its right.
-    put(paint, soft(0.046, 0.06, 0.044, 0.012), 0, 0.515, -0.01);
-    put(STEEL, soft(0.014, 0.05, 0.003, 0.001), 0.013, 0.513, 0.0125);
-    put(0x6a4a35, soft(0.007, 0.016, 0.006, 0.0015), 0.013, 0.515, 0.0155);
-    put(paint, soft(0.078, 0.046, 0.05, 0.016), -0.004, 0.56, -0.014);
-    put(paint, drum(-0.076, -0.012, 0.024, 0.03), 0, 0.542, -0.014);
-    // Rings on the big switch.
-    put(BLACK, button(0.0185, 0.016), -0.034, 0.538, 0.018);
-    put(0x34383a, button(0.0145, 0.008), -0.034, 0.538, 0.027);
-    put(0x6d7478, button(0.0095, 0.006), -0.034, 0.538, 0.032);
-    put(BLACK, button(0.0045, 0.004), -0.034, 0.538, 0.0355);
-    put(RED, button(0.0115, 0.02), -0.022, 0.572, 0.015);
-    put(STEEL, new CylinderGeometry(0.007, 0.0135, 0.016, 18).rotateX(Math.PI / 2), 0.007, 0.57, 0.018);
-    put(0xb79a55, button(0.006, 0.012), 0.027, 0.571, 0.014);
+    // A steel band, and the cable that goes down beside the shaft.
+    put(STEEL, new TorusGeometry(0.0285, 0.0028, 8, 26).rotateX(Math.PI / 2), 0, 0.205, 0);
+    put(RUBBER, loft(smooth([[0.03, 0.09, 0.02, 0.0045, 0.0045], [0.036, 0.17, 0.02, 0.0045, 0.0045], [0.03, 0.25, 0.016, 0.0045, 0.0045], [0.024, 0.33, 0.012, 0.0045, 0.0045]], 5), 10));
+    put(grip, loft(smooth([
+      [0.002, 0.325, 0.004, 0.024, 0.026], [0.006, 0.365, 0.01, 0.0235, 0.028], [0.009, 0.41, 0.012, 0.0215, 0.026], [0.006, 0.455, 0.004, 0.02, 0.0245], [0, 0.49, -0.006, 0.021, 0.024],
+    ], 10, 0.001), 26));
+    put(paint, soft(0.05, 0.062, 0.046, 0.015), 0, 0.515, -0.01);
+    // Switches on a plate below the hats.
+    put(0x86a9ac, soft(0.026, 0.05, 0.004, 0.0015), 0.012, 0.513, 0.0135);
+    for (const [x, y] of [[0.0025, 0.533], [0.0215, 0.533], [0.0025, 0.493], [0.0215, 0.493]] as const) put(0x39464a, button(0.0014, 0.002), x, y, 0.016);
+    put(0xb79a55, soft(0.008, 0.018, 0.009, 0.002), 0.012, 0.516, 0.0185);
+    // The head, wider at the left where the dished switch sits.
+    put(paint, soft(0.092, 0.05, 0.05, 0.019), 0.002, 0.562, -0.014);
+    put(paint, drum(-0.074, -0.012, 0.025, 0.031), 0, 0.543, -0.014);
+    put(BLACK, button(0.02, 0.014), -0.036, 0.536, 0.018);
+    put(0x4a5254, new TorusGeometry(0.0165, 0.0032, 10, 28), -0.036, 0.536, 0.0255);
+    put(0x23292b, new CylinderGeometry(0.0135, 0.006, 0.006, 24).rotateX(Math.PI / 2), -0.036, 0.536, 0.024);
+    put(0x8b9698, new SphereGeometry(0.0052, 14, 10), -0.036, 0.536, 0.0275);
+    put(0xe4e8e4, new TorusGeometry(0.0098, 0.0024, 10, 26), -0.031, 0.572, 0.0125);
+    put(RED, button(0.0088, 0.012), -0.031, 0.572, 0.0135);
+    for (const [x, y, r] of [[0.003, 0.582, 0.0128], [0.0345, 0.578, 0.0122]] as const) {
+      put(0x3b4648, button(r * 1.12, 0.012), x, y, 0.012);
+      put(0x596467, new CylinderGeometry(r * 0.72, r, 0.008, 24).rotateX(Math.PI / 2).rotateX(Math.PI), x, y, 0.021);
+      put(0x78868a, new SphereGeometry(r * 0.7, 18, 10).scale(1, 1, 0.55), x, y, 0.0245);
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) put(0xc9d1cf, soft(0.0022, 0.0022, 0.002, 0.0006), x + a * r * 0.86, y + b * r * 0.86, 0.0195);
+    }
     put(BLACK, soft(0.012, 0.04, 0.012, 0.004), 0, 0.495, -0.036);
+    // The brake lever along the front of the grip.
+    put(0x7f8b8d, soft(0.008, 0.12, 0.006, 0.0025), 0.008, 0.4, -0.031);
   },
 };
 
@@ -201,6 +252,9 @@ const THROTTLES: Record<HandsSpec['kind'], { build: (put: Put, still: Put) => vo
       // Finger switches in front.
       for (const y of [0.1, 0.122]) put(STEEL, button(0.006, 0.014), 0.026, y, -0.064);
       put(BLACK, soft(0.022, 0.018, 0.012, 0.004), -0.034, 0.112, -0.062);
+      // Joints round the grips, and screws in the cheek.
+      for (const x of [-0.05, -0.018, -0.003, 0.046]) put(0x55554f, new TorusGeometry(0.0505, 0.0011, 8, 34).scale(1, 0.94, 1.1).rotateY(Math.PI / 2).rotateX(-0.45), x, 0.112, -0.008);
+      for (const a of [0.4, 2, 3.6, 5.2]) put(0x9aa09c, cheek(0.0024, 0.002), 0.0555, 0.112 + 0.03 * Math.sin(a), -0.01 + 0.03 * Math.cos(a));
     },
   },
   /** A single upright grip with a thumb shelf. */
@@ -215,6 +269,34 @@ const THROTTLES: Record<HandsSpec['kind'], { build: (put: Put, still: Put) => vo
       put(0x5b6064, cheek(0.0075, 0.01), 0.03, 0.118, -0.018);
       put(STEEL, cheek(0.005, 0.01), 0.03, 0.1, -0.026);
       put(0xb9b7ae, soft(0.016, 0.006, 0.016, 0.002), 0, 0.139, -0.028);
+      // Ridges for the fingers, a ring round the switch, and screws.
+      for (let i = 0; i < 6; i++) put(0x2b2f31, soft(0.036, 0.003, 0.006, 0.0012), -0.002, 0.066 + i * 0.0095, -0.033 - i * 0.0026);
+      put(STEEL, new TorusGeometry(0.009, 0.0012, 8, 22).rotateY(Math.PI / 2), 0.031, 0.118, -0.018);
+      for (const [y, z] of [[0.092, -0.002], [0.126, -0.03]] as const) put(0x8a9092, cheek(0.0022, 0.0015), 0.0285, y, z);
+    },
+  },
+  /** One broad grey grip for both engines on the left console, sloping forward, with hats on its inboard cheek and its face. */
+  rafale: {
+    thumb: [0.0295, 0.128, 0.004],
+    build(put) {
+      const grey = 0x7d8587;
+      const dark = 0x4a5154;
+      put(0x33393b, loft([[0, -0.012, 0, 0.012, 0.024], [0, 0.03, 0, 0.011, 0.02]]));
+      put(grey, loft(smooth([
+        [0, 0.024, 0.006, 0.02, 0.028], [0, 0.055, 0.004, 0.0235, 0.031], [0, 0.09, -0.003, 0.0225, 0.0295], [0.001, 0.12, -0.012, 0.025, 0.029], [0.002, 0.146, -0.021, 0.023, 0.024], [0.002, 0.156, -0.025, 0.013, 0.014],
+      ], 6, 0.0003), 24));
+      put(grey, soft(0.032, 0.05, 0.044, 0.012), 0.013, 0.12, -0.012);
+      // Hats on the face that looks at the pilot.
+      for (const [x, y, r] of [[-0.006, 0.132, 0.0088], [0.014, 0.104, 0.0078]] as const) {
+        put(dark, button(r * 1.2, 0.007), x, y, 0.0145);
+        put(0xaab1b2, new CylinderGeometry(r * 0.72, r * 0.95, 0.007, 22).rotateX(Math.PI / 2), x, y, 0.019);
+        put(dark, button(r * 0.32, 0.002), x, y, 0.0232);
+      }
+      put(BLACK, cheek(0.0085, 0.009), 0.03, 0.105, -0.018);
+      put(0xcfd5d3, cheek(0.0052, 0.012), 0.0305, 0.105, -0.018);
+      put(0xcf3a2a, cheek(0.004, 0.009), 0.03, 0.13, -0.026);
+      for (let i = 0; i < 5; i++) put(dark, soft(0.034, 0.003, 0.005, 0.001), -0.001, 0.05 + i * 0.012, -0.029 - i * 0.0028);
+      for (const [y, z] of [[0.09, 0.002], [0.142, -0.008]] as const) put(0x3d4345, cheek(0.0019, 0.0015), 0.0292, y, z);
     },
   },
   /** Two black textured grips end to end, lying across the cockpit from a rail on the left wall, with a head of switches inboard. */
@@ -222,7 +304,7 @@ const THROTTLES: Record<HandsSpec['kind'], { build: (put: Put, still: Put) => vo
     thumb: [0.128, 0.034, 0.004],
     build(put, still) {
       const paint = 0x5f929b;
-      const metal = 0x9c8b58;
+      const metal = 0x8d8a78;
       still(0x20272a, new BoxGeometry(0.008, 0.052, 0.3), -0.006, 0, 0);
       still(0x0c0f10, new BoxGeometry(0.004, 0.016, 0.26), 0, 0, 0);
       for (const z of [-0.12, -0.03, 0.12]) still(metal, new BoxGeometry(0.012, 0.012, 0.03), 0, -0.024, z);
@@ -235,6 +317,10 @@ const THROTTLES: Record<HandsSpec['kind'], { build: (put: Put, still: Put) => vo
       put(BLACK, button(0.0105, 0.012), 0.118, 0.012, 0.036);
       put(STEEL, button(0.006, 0.014), 0.137, 0.018, 0.034);
       put(STEEL, cheek(0.009, 0.01), 0.15, 0.01, -0.006);
+      // Collars between the grips, screws in the head, and a ribbed wheel under the fingers.
+      for (const x of [0.0165, 0.0645, 0.108]) put(0x9fb9bc, new TorusGeometry(0.0325, 0.0012, 8, 30).rotateY(Math.PI / 2), x, 0.004, 0);
+      for (const [y, z] of [[0.02, 0.018], [-0.014, 0.018], [0.02, -0.02], [-0.014, -0.02]] as const) put(0x9aa5a7, cheek(0.0022, 0.002), 0.1465, y, z);
+      put(0x2a3032, drum(0.112, 0.124, 0.0095, 0.0095, 0.0008), 0, 0.022, -0.028);
       // The hook below the thumb.
       put(0x4a6b78, soft(0.036, 0.034, 0.022, 0.006), 0.126, -0.036, 0.018);
       put(BLACK, soft(0.026, 0.022, 0.003, 0.001), 0.126, -0.032, 0.03);

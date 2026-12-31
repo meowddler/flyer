@@ -36,6 +36,9 @@ export interface Reading {
   feetPerMinute: number;
   /** 0 to 360. */
   heading: number;
+  /** Where the jet is on the land, m. */
+  east: number;
+  south: number;
   /** Degrees. Roll is positive to the right. */
   pitch: number;
   roll: number;
@@ -53,7 +56,12 @@ export interface Reading {
   tracks: Track[];
   /** What the enemy's missiles are doing. */
   warning: Warning;
+  /** What is left to shoot, while there is a fight. */
+  stores: Stores | null;
+  /** The picture the pilot has chosen for the big screen in the middle, where a jet has the choice. */
+  picture: 'map' | 'radar';
 }
+export interface Stores { rounds: number; missiles: number; flares: number }
 
 const DEG = 180 / Math.PI;
 const METRES_PER_MILE = 1852;
@@ -62,7 +70,9 @@ export const RADAR_REACH = 40;
 
 export function readInstruments(
   flight: FlightState,
-  { throttle, maxG, parkedHeight, contacts, warning = null }: { throttle: number; maxG: number; parkedHeight: number; contacts: readonly Contact[]; warning?: Warning },
+  { throttle, maxG, parkedHeight, contacts, warning = null, stores = null, picture = 'map' }: {
+    throttle: number; maxG: number; parkedHeight: number; contacts: readonly Contact[]; warning?: Warning; stores?: Stores | null; picture?: Reading['picture'];
+  },
 ): Reading {
   const { position, orientation } = flight;
   const forward = rotate(vec3(), orientation, vec3(0, 0, -1));
@@ -89,6 +99,10 @@ export function readInstruments(
     flaps: flight.flaps,
     speedBrake: flight.speedBrake,
     warning,
+    stores,
+    picture,
+    east: position.x,
+    south: position.z,
     tracks: contacts.map((contact) => {
       const away = vec3(contact.position.x - position.x, contact.position.y - position.y, contact.position.z - position.z);
       const range = Math.hypot(away.x, away.z) / METRES_PER_MILE;

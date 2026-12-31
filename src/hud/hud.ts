@@ -2,6 +2,7 @@ import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import type { Warning } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
 import type { Point } from '../sim/aircraft';
+import { HUD_STYLES, type HudStyle } from './hud-styles';
 import { below, type GlassLayout, inside, layOut, meetsReadings, type Outline, outlineOf, type Spot } from './glass';
 
 const GREEN = '#8dffa8';
@@ -9,6 +10,10 @@ const AMBER = '#ffc861';
 const RED = '#ff6257';
 const SHADE = 'rgba(4, 18, 12, 0.45)';
 const FONT = 'ui-monospace, "Cascadia Mono", Consolas, monospace';
+/** Even strokes and square curves, as on a real head-up display. */
+const FINE_FONT = 'Bahnschrift, "DIN Alternate", "Roboto Mono", ui-monospace, monospace';
+const GLOW = 'rgba(70, 255, 150, 0.2)';
+const FINE_SHADE = 'rgba(2, 22, 14, 0.62)';
 
 export const KNOTS = 1.943844;
 export const FEET = 3.28084;
@@ -29,6 +34,8 @@ export interface HudFrame {
   /** The view from the pilot's seat, and the glass there that the full display is drawn on. */
   seated: boolean;
   glass: readonly Point[] | null;
+  /** How the display on this jet's glass looks. */
+  style?: HudStyle;
   /** The game is stopped, so nothing blinks. */
   paused: boolean;
   steerKey: string;
@@ -149,6 +156,8 @@ export class Hud {
   private scale = 1;
   private readonly v = new Vector3();
   private readonly inverse = new Quaternion();
+  /** Drawing on glass: finer letters and lines with a soft glow, like light. */
+  private fine = false;
   private throttle = 0;
   private throttleMoved = -Infinity;
   private camera = '';
@@ -255,22 +264,24 @@ export class Hud {
     for (const corner of onScreen) ctx.lineTo(corner!.x, corner!.y);
     ctx.clip();
 
-    const fit = layOut(outline, this.focal(camera) / 1000);
+    const style = frame.style ?? HUD_STYLES.hornet;
+    const fit = layOut(outline, this.focal(camera) / 1000, { raise: style.raise, gap: style.ladder.gap });
     const { unit, box, lines, small } = fit;
     // Lines are given in units of the glass from here on.
     this.scale = unit;
+    this.fine = true;
     const free = below(outline, fit.tape.foot);
-    this.ladder(fit, free, frame);
+    this.ladder(fit, free, frame, style, words);
     const [right, up] = [new Vector3(1, 0, 0).applyQuaternion(orientation), new Vector3(0, 1, 0).applyQuaternion(orientation)];
     const ahead = new Vector3(0, 0, -1).applyQuaternion(orientation);
-    this.facing(ahead, right, up, camera, () => this.noseMark({ x: 0, y: 0 }));
+    this.facing(ahead, right, up, camera, () => this.noseMark(style.nose));
     if (flight.airspeed > 5) {
       const { x, y, z } = flight.velocity;
       const s = unit * 0.62;
       const path = new Vector3(x, y, z).normalize();
       const at = this.spotOf(path, orientation);
       const fits = at && [[-19, 0], [19, 0], [0, 15], [0, -8]].every(([a, b]) => inside(free, { x: at.x + a! * s, y: at.y + b! * s }));
-      if (fits) this.facing(path, right, up, camera, () => this.pathMarker({ x: 0, y: 0 }, s));
+      if (fits) this.facing(path, right, up, camera, () => this.pathMarker({ x: 0, y: 0 }, s, style.path));
     }
 
     /** Draw round one place on the glass. */
@@ -279,14 +290,17 @@ export class Hud {
     const say = (value: string, x: number, y: number, size: number, align: CanvasTextAlign, color = GREEN): void =>
       at(x, y, () => this.text(value, 0, 0, size / unit, align, color));
 
-    this.headingTape(fit, headingAndPitch(ahead).heading, at);
+    this.headingTape(fit, headingAndPitch(ahead).heading, at, style.caret);
     const middle = box.outer - box.width / 2;
-    at(-middle, box.y, () => this.readout(fit, String(knots), flight.stalled ? RED : GREEN));
-    at(middle, box.y, () => this.readout(fit, feet.toLocaleString('en-US'), GREEN));
+    at(-middle, box.y, () => this.readout(fit, String(knots), flight.stalled ? RED : GREEN, style.boxes === 'brackets' ? 'brackets' : 'box'));
+    at(middle, box.y, () => this.readout(fit, feet.toLocaleString('en-US'), GREEN, style.boxes === 'both' ? 'box' : style.boxes === 'speed' ? 'none' : 'brackets', style.smallFeet));
     const alpha = flight.alpha * DEG;
-    say(`α ${alpha.toFixed(1)}`, -box.outer, lines[0]!, small, 'left', flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN);
-    say(`M ${flight.mach.toFixed(2)}`, -box.outer, lines[1]!, small, 'left');
-    say(`G ${flight.g.toFixed(1)}`, -box.outer, lines[2]!, small, 'left', flight.g > frame.maxG - 0.7 ? AMBER : GREEN);
+    const rows = {
+      alpha: [`${style.alpha} ${alpha.toFixed(1)}`, flight.stalled ? RED : alpha > frame.relaxedAlphaDeg ? AMBER : GREEN],
+      mach: [`${style.mach}${flight.mach.toFixed(2)}`, GREEN],
+      g: [`G ${flight.g.toFixed(1)}`, flight.g > frame.maxG - 0.7 ? AMBER : GREEN],
+    } as const;
+    style.rows.forEach((row, i) => say(rows[row][0], -box.outer, lines[i]!, small, 'left', rows[row][1]));
     const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
     say(`${climb < 0 ? '-' : '+'}${Math.abs(climb)}`, box.outer, lines[0]!, small, 'right');
     if (feet < 500 && !flight.onGround) say(`R ${feet}`, box.outer, lines[1]!, small, 'right');
@@ -299,6 +313,7 @@ export class Hud {
     else if (warning && lit(frame)) at(0, fit.warning, () => this.plate(warning, 17, 34, RED));
     words.forEach((word, i) => say(word, 0, fit.words.y + i * fit.words.step, small, 'center', AMBER));
     ctx.restore();
+    this.fine = false;
     this.scale = outer;
     const eye = this.project(ahead.x, ahead.y, ahead.z, camera);
     return eye !== null && eye.x > 0 && eye.x < this.width && eye.y > 0 && eye.y < this.height;
@@ -350,7 +365,7 @@ export class Hud {
    * the readings, is left out.
    * With the wheels down a line shows three degrees down: put it on the start of the runway and fly the path marker along it.
    */
-  private ladder(fit: GlassLayout, free: Outline, { flight, orientation, camera }: HudFrame): void {
+  private ladder(fit: GlassLayout, free: Outline, { flight, orientation, camera }: HudFrame, { ladder }: HudStyle, words: readonly string[]): void {
     const { ctx } = this;
     const { unit, rung } = fit;
     const ahead = new Vector3(0, 0, -1).applyQuaternion(orientation);
@@ -360,31 +375,42 @@ export class Hud {
     if (right.lengthSq() < 1e-8) right.set(1, 0, 0).applyQuaternion(orientation).setY(0);
     right.normalize();
     const level = new Vector3(right.z, 0, -right.x);
+    // The messages at the foot of the glass keep a clear place too, but the line for landing is worth more.
+    const messages = fit.words.y + (words.length - 1) * fit.words.step + fit.small;
+    const width = Math.max(0, ...words.map((word) => 0.36 * fit.small * word.length));
+    const underWords = ({ x, y }: Spot): boolean => y < messages && Math.abs(x) < width + 2 * unit;
     const line = (degrees: number, gap: number, outer: number, tick: number, label: string, color: string, dash: number[]): boolean => {
       const [sin, cos] = [Math.sin(degrees / DEG), Math.cos(degrees / DEG)];
       const middle = level.clone().multiplyScalar(cos).setY(sin);
       const up = level.clone().multiplyScalar(-sin).setY(cos);
       const { letters } = rung;
+      // On some, a line far from the horizon leans towards it, half as steep as its angle.
+      const lean = ladder.lean && label && degrees !== -3 ? Math.sign(degrees) * Math.tan(Math.min(Math.abs(degrees), 50) / 2 / DEG) : 0;
+      const drop = (x: number): number => lean * Math.max(0, Math.abs(x) - gap);
       const beside = outer + 3 * unit + 0.6 * letters;
       const far = label ? beside + 0.6 * letters : outer;
       const tall = label ? 0.55 * letters : unit;
       const spot = (x: number, y: number): Spot | null =>
         this.spotOf(middle.clone().addScaledVector(right, x / 1000).addScaledVector(up, y / 1000), orientation);
       const fits = [-far, far].every((x) => [-tall, tall, -tick].every((y) => {
-        const at = spot(x, y);
+        const at = spot(x, y - drop(x));
         return at !== null && inside(free, at);
       }));
       if (!fits) return false;
-      if (label && [-1, 1].some((d) => [-tall, 0, tall].some((y) => meetsReadings(fit, spot(d * gap, y)!, spot(d * far, y)!)))) return false;
+      if (label && [-1, 1].some((d) => [-tall, 0, tall].some((y) => meetsReadings(fit, spot(d * gap, y)!, spot(d * far, y - drop(far))!) || (words.length > 0 && degrees !== -3 && (underWords(spot(d * gap, y)!) || underWords(spot(d * beside, y)!)))))) return false;
       this.facing(middle, right, up, camera, () => {
         this.stroke(() => {
           for (const d of [-1, 1]) {
             ctx.moveTo(d * gap, 0);
-            ctx.lineTo(d * outer, 0);
-            if (tick) ctx.lineTo(d * outer, tick);
+            if (tick && ladder.tick === 'inner') {
+              ctx.lineTo(d * gap, tick);
+              ctx.moveTo(d * gap, 0);
+            }
+            ctx.lineTo(d * outer, drop(outer));
+            if (tick && ladder.tick === 'outer') ctx.lineTo(d * outer, drop(outer) + tick);
           }
         }, color, 1, dash);
-        if (label) for (const d of [-1, 1]) this.text(label, d * beside, 0, letters / unit, 'center', color);
+        if (label) for (const d of [-1, 1]) this.text(label, d * beside, drop(beside), letters / unit, 'center', color);
       });
       return true;
     };
@@ -473,6 +499,7 @@ export class Hud {
     const [circle, nose] = [this.place(aim.circle, camera), this.place(aim.nose, camera)];
     if (!circle || !nose) return;
     ctx.save();
+    this.fine = glass !== null;
     if (glass) {
       // From the seat, the sight is part of the display on the glass.
       const corners = glass.map(([x, y, z]) => {
@@ -493,6 +520,7 @@ export class Hud {
       }
     }, near ? AMBER : GREEN, 1.5);
     ctx.restore();
+    this.fine = false;
   }
 
   /** A box on the target, or an arrow pointing to it when it is out of view. */
@@ -527,42 +555,68 @@ export class Hud {
     ctx.restore();
   }
 
-  private noseMark({ x, y }: { x: number; y: number }): void {
+  /** Where the nose points. */
+  private noseMark(kind: HudStyle['nose']): void {
     const { ctx, scale: s } = this;
     this.stroke(() => {
-      ctx.moveTo(x - 8 * s, y);
-      ctx.lineTo(x - 3.5 * s, y + 3.5 * s);
-      ctx.lineTo(x, y);
-      ctx.lineTo(x + 3.5 * s, y + 3.5 * s);
-      ctx.lineTo(x + 8 * s, y);
+      if (kind === 'w') for (const [x, y] of [[-8, 0], [-3.5, 3.5], [0, 0], [3.5, 3.5], [8, 0]] as const) (x === -8 ? ctx.moveTo(x * s, y * s) : ctx.lineTo(x * s, y * s));
+      else if (kind === 'cross') for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        ctx.moveTo(a * 2.5 * s, b * 2.5 * s);
+        ctx.lineTo(a * 7 * s, b * 7 * s);
+      } else for (const d of [-1, 1]) {
+        ctx.moveTo(d * 13 * s, -3.5 * s);
+        ctx.lineTo(d * 9 * s, 0);
+        ctx.lineTo(d * 13 * s, 3.5 * s);
+      }
     }, GREEN, 1);
   }
 
   /** The small aircraft that shows where the jet is really going. */
-  private pathMarker({ x, y }: { x: number; y: number }, s: number): void {
+  private pathMarker({ x, y }: { x: number; y: number }, s: number, kind: HudStyle['path'] = 'fin'): void {
     const { ctx } = this;
     this.stroke(() => {
       ctx.moveTo(x + 7 * s, y);
       ctx.arc(x, y, 7 * s, 0, Math.PI * 2);
+      if (kind === 'dot') {
+        ctx.moveTo(x + 1.2 * s, y);
+        ctx.arc(x, y, 1.2 * s, 0, Math.PI * 2);
+      }
       ctx.moveTo(x - 7 * s, y);
       ctx.lineTo(x - 18 * s, y);
       ctx.moveTo(x + 7 * s, y);
       ctx.lineTo(x + 18 * s, y);
+      if (kind === 'dot') return;
       ctx.moveTo(x, y - 7 * s);
       ctx.lineTo(x, y - 14 * s);
     });
   }
 
-  private readout({ box, large, unit }: GlassLayout, value: string, color: string): void {
+  private readout({ box, large, unit }: GlassLayout, value: string, color: string, edge: 'box' | 'brackets' | 'none', smallEnd = false): void {
+    const { ctx } = this;
     const [x, y, w, h] = [-box.width / 2, -box.height / 2, box.width, box.height];
     // No pitch line shows through the figures.
-    this.ctx.clearRect(x, y, w, h);
-    this.stroke(() => this.ctx.rect(x, y, w, h), color, 1);
-    this.text(value, 0, 0.5 * unit, large / unit, 'center', color);
+    ctx.clearRect(x, y, w, h);
+    if (edge === 'box') this.stroke(() => ctx.rect(x, y, w, h), color, 1);
+    else if (edge === 'brackets') this.stroke(() => {
+      for (const d of [-1, 1]) {
+        ctx.moveTo(d * x + d * 3 * unit, y);
+        ctx.lineTo(d * x, y);
+        ctx.lineTo(d * x, y + h);
+        ctx.lineTo(d * x + d * 3 * unit, y + h);
+      }
+    }, color, 1);
+    if (!smallEnd || value.length < 3) {
+      this.text(value, 0, 0.5 * unit, large / unit, 'center', color);
+      return;
+    }
+    // Hundreds of feet large, the rest small beside them.
+    const [big, rest] = [value.slice(0, -2), value.slice(-2)];
+    this.text(rest, w / 2 - unit, 0.5 * unit + 0.13 * large, (large / unit) * 0.74, 'right', color);
+    this.text(big, w / 2 - unit - 1.0 * large, 0.5 * unit, (large / unit) * 1.08, 'right', color);
   }
 
   /** The heading scale. Marks and names that would pass its ends are left out. */
-  private headingTape({ tape, unit }: GlassLayout, heading: number, at: (x: number, y: number, draw: () => void) => void): void {
+  private headingTape({ tape, unit }: GlassLayout, heading: number, at: (x: number, y: number, draw: () => void) => void, caret: HudStyle['caret']): void {
     const { ctx } = this;
     const { perDegree, letters, reach } = tape;
     const range = reach / perDegree;
@@ -575,9 +629,15 @@ export class Hud {
           ctx.moveTo(x, top);
           ctx.lineTo(x, top + (d % 10 === 0 ? 5 : 3) * unit);
         }
+        if (caret === 'bar') {
+          ctx.moveTo(0, top + 6 * unit);
+          ctx.lineTo(0, top + 10 * unit);
+          return;
+        }
         ctx.moveTo(-3 * unit, top + 10 * unit);
         ctx.lineTo(0, top + 6.5 * unit);
         ctx.lineTo(3 * unit, top + 10 * unit);
+        if (caret === 'triangle') ctx.lineTo(-3 * unit, top + 10 * unit);
       }, GREEN, 1);
       const names: Record<number, string> = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
       for (let d = Math.ceil((heading - range) / 10) * 10; d <= heading + range; d += 10) {
@@ -640,8 +700,16 @@ export class Hud {
     ctx.beginPath();
     path();
     ctx.setLineDash(dash);
-    ctx.strokeStyle = SHADE;
-    ctx.lineWidth = (width + 2) * scale;
+    if (this.fine) {
+      // Light spreads a little in the glass. The thin dark edge keeps it readable against snow and cloud.
+      if (color === GREEN) {
+        ctx.strokeStyle = GLOW;
+        ctx.lineWidth = (width + 2) * scale;
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = this.fine ? FINE_SHADE : SHADE;
+    ctx.lineWidth = (width + (this.fine ? 1.3 : 2)) * scale;
     ctx.stroke();
     ctx.strokeStyle = color;
     ctx.lineWidth = width * scale;
@@ -650,12 +718,17 @@ export class Hud {
   }
 
   private text(value: string, x: number, y: number, size: number, align: CanvasTextAlign, color = GREEN): void {
-    const { ctx, scale } = this;
-    ctx.font = `600 ${size * scale}px ${FONT}`;
+    const { ctx, scale, fine } = this;
+    ctx.font = fine ? `600 ${size * scale * 1.18}px ${FINE_FONT}` : `600 ${size * scale}px ${FONT}`;
     ctx.textAlign = align;
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 3 * scale;
-    ctx.strokeStyle = SHADE;
+    if (fine && color === GREEN) {
+      ctx.lineWidth = 3 * scale;
+      ctx.strokeStyle = GLOW;
+      ctx.strokeText(value, x, y);
+    }
+    ctx.lineWidth = (fine ? 2.2 : 3) * scale;
+    ctx.strokeStyle = fine ? FINE_SHADE : SHADE;
     ctx.strokeText(value, x, y);
     ctx.fillStyle = color;
     ctx.fillText(value, x, y);

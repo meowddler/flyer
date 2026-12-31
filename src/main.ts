@@ -10,9 +10,11 @@ import { ControlsList } from './hud/controls-list';
 import { Clicks } from './audio/clicks';
 import { Sound } from './audio/sound';
 import { bearingTo, groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
+import { HUD_STYLES } from './hud/hud-styles';
 import { KeySettings } from './hud/key-settings';
 import { MapPage, type Mark } from './hud/map';
 import { MAP_SIZE } from './render/map-picture';
+import { useChart } from './render/page-parts';
 import { planOf } from './hud/base-plan';
 import { BASE_NAMES, element, Menu } from './hud/menu';
 import { type MenuPage, onEscape } from './hud/pages';
@@ -234,12 +236,12 @@ function startGame(): void {
     }
   };
   /** Send a cockpit to the graphics card early, so that the first look inside does not stutter. */
-  const prepare = async ({ view, inside, raised, instruments }: Cockpit): Promise<void> => {
-    for (const own of [inside, raised]) if (own) own.visible = true;
+  const prepare = async ({ view, inside, instruments }: Cockpit): Promise<void> => {
+    if (inside) inside.visible = true;
     instruments?.draw(readInstruments(simulation.flight, { throttle: 0, maxG: spec.limits.maxG, parkedHeight: standing, contacts }), 0);
     await renderer.compileAsync(view, rig.camera, seatScene);
     drawOnce(view);
-    for (const own of [inside, raised]) if (own) own.visible = false;
+    if (inside) inside.visible = false;
   };
   /**
    * The jet on the main screen stands exactly where a flight from the ground starts, so the camera can go straight on into it.
@@ -611,10 +613,13 @@ function startGame(): void {
       resume();
     }, () => environment.prepare(new Vector3(x, y, z)));
   };
+  /** What the Rafale's middle screen shows. */
+  let screenPicture: 'map' | 'radar' = 'map';
   let mapAsked = false;
   const drawMap = (): void => {
     if (mapAsked) return;
     mapAsked = true;
+    useChart(map.picture);
     environment.drawMap(MAP_SIZE, (from, pixels) => map.fill(from, pixels));
   };
   /** The map was opened from a flight, with its key, and not from the menu. */
@@ -723,6 +728,7 @@ function startGame(): void {
       landmark = landmarks.reduce((best, m) => (far(m) < far(best) ? m : best));
     },
     map: openMap,
+    screen: () => { screenPicture = screenPicture === 'map' ? 'radar' : 'map'; },
     recentre: () => input.mouse.recentre(),
     respawn,
     gear: () => {
@@ -1044,7 +1050,8 @@ function startGame(): void {
     });
     if (seated) {
       jet.cockpit.instruments?.draw(readInstruments(flight, {
-        throttle: controls.throttle, maxG: spec.limits.maxG, parkedHeight: standing, contacts, warning: combat?.warning ?? null,
+        throttle: controls.throttle, maxG: spec.limits.maxG, parkedHeight: standing, contacts, warning: combat?.warning ?? null, picture: screenPicture,
+        stores: combat && { rounds: combat.me.ammo, missiles: combat.missilesLeft, flares: combat.myFlares?.left ?? 0 },
       }), now / 1000);
     }
     renderer.info.reset();
@@ -1088,6 +1095,7 @@ function startGame(): void {
       paused,
       seated,
       steerKey: keyName(settings.keys.mouseSteer[0]!),
+      style: jet.cockpit.panel && HUD_STYLES[jet.cockpit.panel.look],
       target: target && !(target === rivalPosition && foe?.crashed)
         ? { name: target === landmark ? 'RUNWAY' : 'ENEMY', position: target, distance: target.distanceTo(position) } : null,
       gun: combat && foe ? gunFrame(combat, position, orientation) : null,

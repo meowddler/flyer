@@ -4,7 +4,7 @@ import { FreeLook } from './look';
 import type { Settings } from './settings';
 import { approach, MouseStick } from './stick';
 
-const COMMANDS = ['camera', 'mouse', 'recentre', 'respawn', 'pause', 'stats', 'gear', 'controls', 'track', 'sound', 'map'] as const satisfies readonly Action[];
+const COMMANDS = ['camera', 'mouse', 'recentre', 'respawn', 'pause', 'stats', 'gear', 'controls', 'track', 'sound', 'map', 'screen'] as const satisfies readonly Action[];
 export type Command = (typeof COMMANDS)[number];
 const isCommand = (action: Action): action is Command => (COMMANDS as readonly Action[]).includes(action);
 

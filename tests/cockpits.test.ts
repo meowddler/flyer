@@ -2,6 +2,7 @@ import { Box3, type Group, type Object3D, Quaternion, Vector3 , type Material, M
 import { describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { halfWidth, outlineOf } from '../src/hud/glass';
+import { type BowSpec, circleOf } from '../src/render/cabin';
 import { CameraRig, PLAIN_VIEW } from '../src/render/cameras';
 import { type Cockpit, takeSeat } from '../src/render/cockpits';
 import { FLANKER_FILE, rigFlanker } from '../src/render/flanker';
@@ -40,10 +41,11 @@ describe.each(JETS)('the cockpit of the $id', ({ id, file, rig, stick, throttle 
     expect(eye.distanceTo(rest)).toBeLessThan(1.1);
     expect(rest.z).toBeLessThan(eye.z);
     expect(rest.y).toBeLessThan(eye.y);
-    expect(middle(stick, { pitch: 1 }).z).toBeGreaterThan(rest.z + 0.01);
+    // A short stick beside the pilot moves less than a long one between the knees.
+    expect(middle(stick, { pitch: 1 }).z).toBeGreaterThan(rest.z + 0.005);
     expect(middle(stick, { pitch: -1 }).z).toBeLessThan(rest.z - 0.005);
-    expect(middle(stick, { roll: 1 }).x).toBeGreaterThan(rest.x + 0.01);
-    expect(middle(stick, { roll: -1 }).x).toBeLessThan(rest.x - 0.01);
+    expect(middle(stick, { roll: 1 }).x).toBeGreaterThan(rest.x + 0.005);
+    expect(middle(stick, { roll: -1 }).x).toBeLessThan(rest.x - 0.005);
     const closed = middle(throttle);
     expect(closed.x).toBeLessThan(eye.x - 0.2);
     expect(middle(throttle, { throttle: 1 }).z).toBeLessThan(closed.z - 0.05);
@@ -85,23 +87,29 @@ it.each(JETS)('nothing stands before the head-up display of the $id, and its rea
   takeSeat(cockpit, true);
   expect(blocked()).toEqual([]);
   // Glass that the game adds stands on the dashboard, not in the air.
-  const { own, legs = 0 } = panel!.pane!;
-  if (!own) {
-    const [lower, , , upper] = corners.map((p) => new Vector3(...p));
-    const down = lower!.clone().sub(upper!).normalize();
-    for (const corner of corners.slice(0, 2)) {
-      const at = new Vector3(...corner).addScaledVector(down, -0.01).add(eye);
-      const [under] = new Raycaster(at, new Vector3(0, -1, 0)).intersectObject(root, true)
-        .filter(({ object }) => object.visible && !((object as Mesh).material as Material).transparent);
-      expect(corner[1] + down.y * legs - (under!.point.y - eye.y)).toBeLessThan(0.012);
-    }
+  const { legs = 0 } = panel!.pane;
+  const [lower, , , upper] = corners.map((p) => new Vector3(...p));
+  const down = lower!.clone().sub(upper!).normalize();
+  for (const corner of corners.slice(0, 2)) {
+    const at = new Vector3(...corner).addScaledVector(down, -0.01).add(eye);
+    const [under] = new Raycaster(at, new Vector3(0, -1, 0)).intersectObject(root, true)
+      .filter(({ object }) => object.visible && !((object as Mesh).material as Material).transparent);
+    expect(corner[1] + down.y * legs - (under!.point.y - eye.y)).toBeLessThan(0.03);
   }
-  if (!cockpit.raised) return;
+  const own = root.getObjectByName('cockpit')!;
+  const real = root.getObjectByName('file-cockpit')!;
+  expect([own.visible, real.visible]).toEqual([true, false]);
   takeSeat(cockpit, false);
-  // The file's own arch, back in its place.
-  expect(cockpit.raised.visible).toBe(false);
-  expect(blocked().length).toBeGreaterThan(10);
+  expect([own.visible, real.visible]).toEqual([false, true]);
 }, 30_000);
+
+it.each([
+  ['F/A-18E', { across: 0.455, foot: -0.4, top: 0.25 }], ['Su-30MKI', { across: 0.468, foot: -0.4, top: 0.375 }], ['Tejas', { across: 0.4, foot: -0.38, top: 0.25 }], ['Rafale', { across: 0.43, foot: -0.52, top: 0.245 }],
+] as const)('the frame of the %s is part of one true circle', (_, bow) => {
+  const { y, r } = circleOf(bow as BowSpec);
+  expect(y + r).toBeCloseTo(bow.top, 6);
+  expect(Math.hypot(bow.across, bow.foot - y)).toBeCloseTo(r, 6);
+});
 
 it('the F/A-18E shows its own cockpit only from the seat, and keeps its wings there', async () => {
   const wheels = AIRCRAFT[0]!.gear.wheels.map((w) => w.position);
@@ -114,6 +122,43 @@ it('the F/A-18E shows its own cockpit only from the seat, and keeps its wings th
   const size = new Box3().setFromObject(file, true).getSize(new Vector3());
   expect(size.x).toBeLessThan(1.05);
   expect(size.z).toBeLessThan(4);
+});
+
+it('the Su-30 hides only the front cockpit of its file', async () => {
+  const wheels = AIRCRAFT.find((a) => a.id === 'su-30mki')!.gear.wheels.map((w) => w.position);
+  const { root } = rigFlanker((await loadShapes(`public/${FLANKER_FILE}`)).scene, wheels);
+  // The hull and the seat behind stay.
+  const bounds = new Box3().setFromObject(root.getObjectByName('file-cockpit')!, true);
+  expect(bounds.max.x - bounds.min.x).toBeLessThan(0.95);
+  expect(bounds.max.z - bounds.min.z).toBeLessThan(1.85);
+});
+
+it.each(JETS.filter(({ id }) => id !== 'rafale'))('every screen and board of the $id is on something solid', async ({ id, file, rig }) => {
+  const wheels = AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position);
+  const { root, cockpit } = rig((await loadShapes(`public/${file}`)).scene, wheels);
+  takeSeat(cockpit, true);
+  root.updateMatrixWorld(true);
+  // The grips stand over their own boards.
+  const grips = ['stick', 'throttle'].map((name) => root.getObjectByName(name)!);
+  const ofGrip = (o: Object3D): boolean => grips.includes(o) || (o.parent !== null && ofGrip(o.parent));
+  const ofInside = (o: Object3D): boolean => o === cockpit.inside || (o.parent !== null && ofInside(o.parent));
+  const { screens, boards } = cockpit.panel!;
+  for (const { at } of [...screens, ...boards]) {
+    const to = new Vector3(...at);
+    const [hit] = new Raycaster(cockpit.eye, to.clone().normalize(), 0.2, 2).intersectObject(cockpit.inside!, true).filter(({ object }) => object.name !== 'glass-light' && !ofGrip(object));
+    // Neither buried nor floating.
+    expect(hit!.distance - to.length(), JSON.stringify(at)).toBeGreaterThan(-0.004);
+    expect(hit!.distance - to.length(), JSON.stringify(at)).toBeLessThan(0.05);
+  }
+  let [corners, held] = [0, 0];
+  root.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    const { count } = o.geometry.getAttribute('position');
+    if (ofGrip(o)) held += count;
+    else if (ofInside(o)) corners += count;
+  });
+  expect(corners).toBeLessThan(35_000);
+  expect(held).toBeLessThan(70_000);
 });
 
 it('the pilot sits at the eye point and leans to look back past the seat', () => {

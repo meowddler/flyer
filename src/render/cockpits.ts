@@ -1,5 +1,5 @@
 import {
-  Box3, BoxGeometry, type BufferAttribute, CylinderGeometry, Group, type InterleavedBufferAttribute, type Material, MathUtils, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
+  Box3, BoxGeometry, CylinderGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
 import { LEAN, PULL } from './hands';
@@ -21,65 +21,45 @@ export interface Cockpit {
   crew?: Object3D;
   /** A cockpit shown only from the seat, about the eye. */
   inside?: Object3D;
-  /** The canopy's front arch raised clear of the head-up display, shown from the seat in place of the real one. */
-  raised?: Object3D;
   /** The working screens, in place when the game loads the jet. */
   panel?: Panel;
   instruments?: Instruments;
 }
 
 /** Show a jet as it is seen from the pilot's seat, or from anywhere else. */
-export function takeSeat({ glass, crew, inside, raised }: Cockpit, seated: boolean): void {
+export function takeSeat({ glass, crew, inside }: Cockpit, seated: boolean): void {
   for (const pane of glass) pane.visible = !seated;
   if (crew) crew.visible = !seated;
   if (inside) inside.visible = seated;
-  if (raised) raised.visible = seated;
-}
-
-/** How to raise the arch at the front of a canopy, in m. Corners in the `keep` boxes, about the eye, stay where they are. */
-export interface ArchSpec {
-  lift: number;
-  keep?: readonly (readonly [Point, Point])[];
 }
 
 /**
- * The arch of a real canopy stands well clear of the head-up display; in the files it hangs into it. Make a raised copy for the seat,
- * and set the real one apart, so that it can be hidden there. `eye` is in the frame of the pieces.
+ * Take the front arch of a canopy, and what else lies in `also`, out of a jet's fixed pieces, so that a round frame can stand there in the pilot's view.
+ * All of a triangle must lie in one of `also`, and only a corner of it in one of `stubs`, for what is left of the arch's feet. Boxes are about the eye. The sills and what is under the curve of the instrument panel stay.
  */
-export function raiseArch(frame: Group, pieces: readonly Piece[], eye: Point, { lift, keep = [] }: ArchSpec): { rest: Piece[]; real: Group; raised: Group } {
-  const kept = keep.map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max)));
+export function takeArch(pieces: readonly Piece[], eye: Point, also: readonly (readonly [Point, Point])[] = [], stubs: readonly (readonly [Point, Point])[] = []): { rest: Piece[]; arch: Piece[] } {
+  const boxesOf = (list: typeof also): Box3[] => list.map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max)));
+  const [boxes, feet] = [boxesOf(also), boxesOf(stubs)];
   const [middle, at] = [new Vector3(...eye), new Vector3()];
-  /** How far a corner goes up: the top as a whole, the legs less and less, and nothing at the sills or behind the pilot. */
-  const rise = (position: BufferAttribute | InterleavedBufferAttribute, i: number): number => {
-    at.fromBufferAttribute(position, i).sub(middle);
-    // Under this curve is the instrument panel.
-    if (at.z < -0.95 || Math.abs(at.x) > 0.6 || at.y < -0.06 - 1.4 * at.x ** 2 || kept.some((box) => box.containsPoint(at))) return 0;
-    return lift * MathUtils.smoothstep(at.y, -0.3, 0) * (1 - MathUtils.smoothstep(at.z, -0.3, 0.1));
-  };
-  const [real, raised] = [new Group(), new Group()];
-  const [apart, copies, rest]: Piece[][] = [[], [], []];
-  for (const piece of pieces) {
-    const { geometry, material } = piece;
-    if (material.transparent) {
-      rest!.push(piece);
-      continue;
-    }
+  const [arch, rest]: Piece[][] = [[], []];
+  for (const { geometry, material } of pieces) {
     const [index, position] = [geometry.getIndex()!, geometry.getAttribute('position')];
-    const [arch, others] = split(geometry, (_, i) => [0, 1, 2].some((k) => rise(position, index.getX(i * 3 + k)) > 1e-4));
-    const copy = arch.clone();
-    const corners = copy.getAttribute('position');
-    for (let i = 0; i < corners.count; i++) corners.setY(i, corners.getY(i) + rise(corners, i));
-    if (corners.count) {
-      apart!.push({ geometry: arch, material });
-      copies!.push({ geometry: copy, material });
-    }
-    rest!.push({ geometry: others, material });
+    const inBox = (corner: number): boolean => {
+      at.fromBufferAttribute(position, corner).sub(middle);
+      return boxes.some((box) => box.containsPoint(at));
+    };
+    const above = (corner: number): boolean => {
+      at.fromBufferAttribute(position, corner).sub(middle);
+      return !material.transparent && (at.z > -0.95 && at.z < 0.1 && Math.abs(at.x) < 0.6 && at.y > -0.06 - 1.4 * at.x ** 2 || feet.some((box) => box.containsPoint(at)));
+    };
+    const [taken, others] = split(geometry, (_, i) => {
+      const corners = [0, 1, 2].map((k) => index.getX(i * 3 + k));
+      return corners.every(inBox) || corners.some(above);
+    });
+    if (taken.getAttribute('position').count) arch.push({ geometry: taken, material });
+    if (others.getAttribute('position').count) rest.push({ geometry: others, material });
   }
-  addPieces(real, apart!, new Vector3());
-  addPieces(raised, copies!, new Vector3());
-  raised.visible = false;
-  frame.add(real, raised);
-  return { rest: rest!, real, raised };
+  return { rest, arch };
 }
 
 /** Build a cockpit's screens and put them in. Needs a browser. */

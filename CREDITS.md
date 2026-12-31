@@ -46,7 +46,7 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 
 The game changes the combined model when it loads it (`src/render/flanker.ts`): the nose gear door and the wheels cut free so they move, the two-piece main gear doors replaced by one door on each side,
 fixed pieces merged, the head-up display's plate and rough front stick removed, a new stick and throttle, working screens and dials added, the engine nozzles replaced, and afterburner flames added.
-From the pilot's seat, the front arch of the canopy is raised clear of the head-up display.
+From the pilot's seat, the front cockpit is replaced by this game's own (`src/render/flanker-cockpit.ts`).
 
 The authors do not endorse this game.
 
@@ -79,9 +79,8 @@ Combined for this game by its owner from two models, both Creative Commons Attri
 ### Changes
 
 The game changes the combined model when it loads it (`src/render/rafale.ts`, `src/render/animated.ts`): wheels cut free so they roll, the
-gear legs folded about new hinges, the stick and throttle cut free so they move, working screens added, fixed pieces merged, and afterburner flames added. The sides and consoles of its cockpit are
-repainted dark, and working screens, small levers, switch panels, a card and a seat harness are added. The glass of the head-up display is taller.
-From the pilot's seat, the front arch of the canopy is raised clear of the head-up display.
+gear legs folded about new hinges, the canopy's front frame, the head-up display, the stick and the throttle replaced by this game's own in the pilot's view, working screens added, fixed pieces merged, and afterburner flames added. The sides and consoles of its cockpit are
+repainted dark, and working screens, small levers, switch panels, a card and a seat harness are added.
 
 The authors do not endorse this game.
 
@@ -97,8 +96,7 @@ animated for this game by its owner.
 ### Changes
 
 The game changes the model when it loads it (`src/render/tejas.ts`, `src/render/animated.ts`): wheels cut free so they roll,
-the canopy closed, the gear bays closed with flush panels, the cockpit painted grey with a stick, throttle and working screens added, fixed pieces merged, an afterburner flame added, and a small gun added under the right air intake.
-From the pilot's seat, the front arch of the canopy is raised clear of the head-up display.
+the canopy closed, the gear bays closed with flush panels, the cockpit replaced by this game's own in the pilot's view (`src/render/tejas-cockpit.ts`), fixed pieces merged, an afterburner flame added, and a small gun added under the right air intake.
 
 The author does not endorse this game.
 

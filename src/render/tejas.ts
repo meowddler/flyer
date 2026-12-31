@@ -4,6 +4,7 @@ import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel } from './models';
 import { TEJAS_CREW } from './crew';
 import { TEJAS_PANEL } from './panels';
+import { buildTejasCockpit } from './tejas-cockpit';
 
 /* HAL Tejas by DG2BOSS, CC BY 4.0, taken apart and animated by the user. See CREDITS.md. The legs fold as in the file. */
 export const TEJAS_FILE = 'models/tejas_animated.glb';
@@ -43,16 +44,12 @@ const TEJAS: JetSpec = {
   // The file leaves the canopy slightly open. This sets it between the windscreen and the frame behind the seat.
   settle: [{ name: 'Canopy', turn: -0.16, stretch: 1.075, shift: [0, 0.033, 0.145] }],
   brakeRods: ['AirBrakeRod_L', 'AirBrakeRod_R'],
-  // The file paints the inside like the outside, and has no stick.
+  // The file paints the inside like the outside, and has no stick, so from the seat another takes its place.
   cockpit: {
     panel: TEJAS_PANEL,
     crew: TEJAS_CREW,
     eye: [-0.015, 0.77, -2.4],
-    arch: { lift: 0.12 },
-    dark: {
-      box: [[-0.42, -0.6, -3.4], [0.39, 0.75, -1]],
-      consoles: [[[-0.4, -0.2, -2.82], [-0.2, 0.08, -2]], [[0.17, -0.2, -2.82], [0.37, 0.08, -2]]],
-    },
+    own: { box: [[-0.48, -1.1, -1.04], [0.48, 0.6, 1]], build: buildTejasCockpit },
   },
   nozzles: { names: ['Nozzle'], face: 0.38, flame: 0.3, length: 5 },
 };

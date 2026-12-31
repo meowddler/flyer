@@ -2,13 +2,14 @@ import {
   Box3, BoxGeometry, type BufferGeometry, CircleGeometry, DoubleSide, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { addHarness, addQuadrants, type ArchSpec, glassOf, hangLevers, type Lever, raiseArch, repaint } from './cockpits';
+import { addHarness, addQuadrants, glassOf, hangLevers, type Lever, repaint, takeArch } from './cockpits';
 import { createFlame } from './flames';
 import { type CrewSpec, seatCrew } from './crew';
+import { type BowSpec, frameOnly } from './cabin';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import type { Panel } from './panels';
-import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split, stretch } from './parts';
+import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split } from './parts';
 
 /*
  * One rig for the user's animated jets. In the scene such a file is in metres with the nose along -Z, its moving parts have names
@@ -47,10 +48,12 @@ export interface JetSpec {
     /** The pilot's eye in the file's frame. */
     eye: Point;
     levers?: readonly Lever[];
-    /** Raise the canopy's front arch in the pilot's view. */
-    arch?: ArchSpec;
-    /** The frame of the head-up display's glass, made bigger so that the horizon shows through it. */
-    glass?: { box: readonly [Point, Point]; wide: number; tall: number };
+    /** Our own cockpit, shown from the seat in place of what the file has in `box`, about the eye. */
+    own?: { box: readonly [Point, Point]; build: (eye: Vector3) => Group };
+    /** Or only a round frame in place of the file's arch, which goes together with what lies in `also`, about the eye. */
+    bow?: { spec: BowSpec; also: readonly (readonly [Point, Point])[]; stubs: readonly (readonly [Point, Point])[] };
+    /** Levers of the file that others take the place of. */
+    drop?: readonly Lever[];
     /** Paint what faces the pilot in `box` dark, except in `keep`, and add plain side consoles. */
     dark?: { box: readonly [Point, Point]; keep?: readonly [Point, Point]; consoles: readonly (readonly [Point, Point])[]; color?: number };
   };
@@ -60,6 +63,17 @@ export interface JetSpec {
 
 const block = ([x, y, z]: Point, [right, top, back]: Point): BufferGeometry =>
   plain(new BoxGeometry(right - x, top - y, back - z).translate((x + right) / 2, (y + top) / 2, (z + back) / 2));
+
+/** The pieces with and without what lies wholly in a box. */
+function cutOut(pieces: readonly Piece[], box: Box3): { rest: Piece[]; arch: Piece[] } {
+  const [arch, rest]: Piece[][] = [[], []];
+  for (const { geometry, material } of pieces) {
+    const [cut, skin] = material.transparent ? [null, geometry] : split(geometry, (triangle) => box.containsBox(triangle));
+    if (cut?.getAttribute('position').count) arch.push({ geometry: cut, material });
+    if (skin.getAttribute('position').count) rest.push({ geometry: skin, material });
+  }
+  return { rest, arch };
+}
 
 /** How far the struts are squeezed with the jet parked, m. The files show the jet standing. */
 const PARKED = 0.11;
@@ -208,21 +222,36 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   }
   const shutDoors = hang('shut-doors', covering, new Vector3());
   fixed.push(...body);
-  const { eye, levers = [], dark, glass } = spec.cockpit;
-  if (glass) stretch(fixed, new Box3(new Vector3(...glass.box[0]), new Vector3(...glass.box[1])), glass.wide, glass.tall);
+  const { eye, levers = [], drop = [], dark, own, bow } = spec.cockpit;
   // The levers first, so that they keep their own paint.
-  const { rest: bare, move: moveLevers } = hangLevers(frame, fixed, levers);
+  const { rest: bare, move: moveLevers } = hangLevers(frame, hangLevers(new Group(), fixed, drop).rest, levers);
   let lined = bare;
   if (dark) {
     const paint = new MeshStandardMaterial({ color: dark.color ?? 0x4b5053, roughness: 0.9, side: DoubleSide });
     lined = [...repaint(bare, paint, eye, dark.box, dark.keep), ...dark.consoles.map((box) => ({ geometry: block(...box), material: paint }))];
   }
-  const arch = spec.cockpit.arch && raiseArch(frame, lined, eye, spec.cockpit.arch);
-  addPieces(frame, arch ? arch.rest : lined, new Vector3());
+  // What the file has round the pilot shows from outside only, where another takes its place from the seat.
+  let kept = lined;
+  const hidden = new Group();
+  hidden.name = 'file-cockpit';
+  if (own || bow) {
+    const at = new Vector3(...eye);
+    const boxes = own && [new Box3(new Vector3(...own.box[0]).add(at), new Vector3(...own.box[1]).add(at))];
+    const { rest, arch } = boxes ? cutOut(lined, boxes[0]!) : takeArch(lined, eye, bow!.also, bow!.stubs);
+    kept = rest;
+    addPieces(hidden, arch, new Vector3());
+    frame.add(hidden);
+  }
+  addPieces(frame, kept, new Vector3());
   const seat = new Group();
   seat.position.set(...eye).add(frame.position);
   root.add(seat);
-  const moveQuadrants = addQuadrants(seat, spec.cockpit.panel.quadrants);
+  const inside = own ? own.build(seat.position) : bow ? frameOnly(bow.spec, seat.position) : undefined;
+  if (inside) {
+    inside.visible = false;
+    root.add(inside);
+  }
+  const moveQuadrants = addQuadrants(own ? inside! : seat, spec.cockpit.panel.quadrants);
   const moveHands = spec.cockpit.panel.hands && addHands(seat, spec.cockpit.panel.hands);
   if (spec.cockpit.panel.harness) addHarness(seat, spec.cockpit.panel.harness);
   const { crew, move: moveCrew } = seatCrew(root, seat, spec.cockpit.crew);
@@ -233,7 +262,7 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), ...(arch ? [arch.real] : [])], crew, raised: arch?.raised, panel: spec.cockpit.panel },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root).filter((pane) => pane.name !== 'glass-light'), hidden], crew, inside, panel: spec.cockpit.panel },
     update(pose) {
       moveLevers(pose);
       moveHands?.(pose);

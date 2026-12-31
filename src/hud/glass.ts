@@ -77,8 +77,8 @@ export function meetsReadings({ unit, box, lines, small }: GlassLayout, from: Sp
   return false;
 }
 
-/** Fit the display to a glass of any shape. `pixels` is how many screen pixels one unit of the outline takes. */
-export function layOut(outline: Outline, pixels: number): GlassLayout {
+/** Fit the display to a glass of any shape. `pixels` is how many screen pixels one unit of the outline takes. `raise` and `gap` are a jet's own, in units. */
+export function layOut(outline: Outline, pixels: number, { raise = -4, gap = 11 }: { raise?: number; gap?: number } = {}): GlassLayout {
   const ys = outline.map(({ y }) => y);
   const [foot, top] = [Math.min(...ys), Math.max(...ys)];
   const margin = MARGIN.end * (top - foot);
@@ -88,7 +88,7 @@ export function layOut(outline: Outline, pixels: number): GlassLayout {
   const enlarged = (unit: number): number => Math.max(1, Math.min(MOST_ENLARGED, READABLE / (8.5 * unit * pixels)));
   // The readings share one size, set by the narrowest part of the glass beside them.
   const first = (wide / 100) * enlarged(wide / 100);
-  const [high, low] = [6 * first, -50 * first];
+  const [high, low] = [(raise + 10) * first, (raise - 46) * first];
   const narrow = Math.min(...[high, low, ...ys.filter((y) => y > low && y < high)].map((y) => halfWidth(outline, y)));
   const unit = narrow / 100;
   const k = enlarged(unit);
@@ -100,7 +100,7 @@ export function layOut(outline: Outline, pixels: number): GlassLayout {
   const tapeY = top - margin - letters / 2;
   const tapeFoot = tapeY - 0.7 * letters - 11 * unit;
 
-  const box = { y: -4 * unit, outer: clear * narrow, width: 42 * k * unit, height: 16 * k * unit };
+  const box = { y: raise * unit, outer: clear * narrow, width: 42 * k * unit, height: 16 * k * unit };
   const inner = box.outer - box.width;
   const rungLetters = 7.5 * k * unit;
   const outer = Math.min(30 * unit, inner - 7 * unit - 1.2 * rungLetters);
@@ -109,7 +109,7 @@ export function layOut(outline: Outline, pixels: number): GlassLayout {
     lines: [0, 1, 2].map((i) => box.y - (18 + 11 * i) * k * unit),
     tape: { y: tapeY, reach: Math.min(42 * unit, clear * upper), letters, perDegree: 2.5 * unit, foot: tapeFoot },
     words: { y: foot + margin + small / 2, step: 11 * k * unit },
-    warning: box.y - 29 * unit,
-    rung: { gap: Math.min(11 * unit, outer / 2), outer, horizon: inner - 3 * unit, letters: rungLetters },
+    warning: -33 * unit,
+    rung: { gap: Math.min(gap * unit, outer * 0.55), outer, horizon: inner - 3 * unit, letters: rungLetters },
   };
 }

@@ -36,7 +36,8 @@ export class MapPage {
   private readonly note = element('map-note');
   private readonly go = element<HTMLButtonElement>('map-go');
   private readonly heights = [...document.querySelectorAll<HTMLInputElement>('input[name="drop-height"]')];
-  private readonly picture = document.createElement('canvas');
+  /** The land from above. The cockpits' moving maps show pieces of it. */
+  readonly picture = document.createElement('canvas');
   private rows = 0;
   /** The parts of each canyon that lie in the land, and not out in the sea. */
   private readonly lines: { x: number; z: number }[][];

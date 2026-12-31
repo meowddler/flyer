@@ -2,7 +2,8 @@ import {
   Box3, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, type Material, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { addQuadrants, glassOf, hangLevers, raiseArch } from './cockpits';
+import { addQuadrants, glassOf, hangLevers } from './cockpits';
+import { buildFlankerCockpit } from './flanker-cockpit';
 import { createFlame } from './flames';
 import { FLANKER_CREW, seatCrew } from './crew';
 import { addHands } from './hands';
@@ -102,6 +103,9 @@ const DOOR_BRACKET = box([0.2, -0.72, -3.93], [0.38, -0.56, -3.87]);
 /** The front pilot's eye, and the front stick. */
 const EYE: Point = [-0.02, 1.04, -5.08];
 const STICK = { kind: 'stick', box: [[-0.11, 0.05, -5.44], [0.04, 0.73, -5.32]], foot: [-0.02, 0.07, -5.36] } as const;
+
+/** The front cockpit in the file, about as far back as the seat. */
+const FILE_COCKPIT = box([-0.49, -0.1, -6.28], [0.45, 2, -4.46]);
 
 /** Plate and hood of the head-up display. */
 const HUD_PLATE = box([-0.13, 0.79, -5.9], [0.1, 1.06, -5.64]);
@@ -219,13 +223,30 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   }
   // The file's stick is a rough one, so it is taken out for a better.
   const { rest } = hangLevers(new Group(), fixed, [STICK]);
-  const arch = raiseArch(frame, rest, EYE, { lift: 0.17 });
-  addPieces(frame, arch.rest, new Vector3());
+  // The file's own front cockpit and windscreen frame are only good enough from outside, so another takes their place from the seat.
+  const [outer, old]: Piece[][] = [[], []];
+  for (const { geometry, material } of rest) {
+    if (material.transparent) {
+      outer.push({ geometry, material });
+      continue;
+    }
+    const [cut, skin] = split(geometry, (triangle) => FILE_COCKPIT.containsBox(triangle));
+    outer.push({ geometry: skin, material });
+    if (cut.getAttribute('position').count) old.push({ geometry: cut, material });
+  }
+  addPieces(frame, outer, new Vector3());
+  const shown = new Group();
+  shown.name = 'file-cockpit';
+  addPieces(shown, old, new Vector3());
+  frame.add(shown);
 
   const seat = new Group();
   seat.position.set(...EYE).add(frame.position);
   root.add(seat);
-  const moveQuadrants = addQuadrants(seat, FLANKER_PANEL.quadrants);
+  const inside = buildFlankerCockpit(seat.position);
+  inside.visible = false;
+  root.add(inside);
+  const moveQuadrants = addQuadrants(inside, FLANKER_PANEL.quadrants);
   const moveHands = addHands(seat, FLANKER_PANEL.hands!);
   const { crew, move: moveCrew } = seatCrew(root, seat, FLANKER_CREW);
 
@@ -245,7 +266,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), arch.real], crew, raised: arch.raised, panel: FLANKER_PANEL },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), shown], crew, inside, panel: FLANKER_PANEL },
     update(pose) {
       moveHands(pose);
       moveCrew(pose);

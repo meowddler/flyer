@@ -94,10 +94,15 @@ export function addPieces(group: Group, pieces: readonly Piece[], origin: Vector
 export class Kit {
   private readonly shapes: BufferGeometry[] = [];
 
-  add(shape: BufferGeometry, color: number): void {
+  /** `shade` darkens a place, 0 to 1. */
+  add(shape: BufferGeometry, color: number, shade?: (x: number, y: number, z: number) => number): void {
     const part = plain(shape);
     const { r, g, b } = new Color(color);
-    part.setAttribute('color', new Float32BufferAttribute(Array.from({ length: part.getAttribute('position').count }, () => [r, g, b]).flat(), 3));
+    const at = part.getAttribute('position');
+    part.setAttribute('color', new Float32BufferAttribute(Array.from({ length: at.count }, (_, i) => {
+      const k = shade ? shade(at.getX(i), at.getY(i), at.getZ(i)) : 1;
+      return [r * k, g * k, b * k];
+    }).flat(), 3));
     this.shapes.push(part);
   }
 
@@ -140,17 +145,6 @@ export function split(source: BufferGeometry, pick: (bounds: Box3, triangle: num
     part.setIndex(new Uint32BufferAttribute(Uint32Array.from(corners, (_, i) => i), 1));
     return part;
   }) as [BufferGeometry, BufferGeometry];
-}
-
-/** Make whatever has its corners in `box` wider and taller, standing on the box's floor. */
-export function stretch(pieces: readonly Piece[], box: Box3, wide: number, tall: number): void {
-  const corner = new Vector3();
-  for (const { geometry } of pieces) {
-    const position = geometry.getAttribute('position');
-    for (let i = 0; i < position.count; i++) {
-      if (box.containsPoint(corner.fromBufferAttribute(position, i))) position.setXY(i, corner.x * wide, box.min.y + (corner.y - box.min.y) * tall);
-    }
-  }
 }
 
 /** Bounds of the connected piece that each triangle belongs to. Corners in the same place are connected. */

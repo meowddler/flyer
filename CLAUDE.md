@@ -45,18 +45,27 @@ and keep the easier rules they have chosen.
   Ace Combat; short words appear only while something is out or changing. STALL flashes in the middle, above the jet; HIGH AOA is
   never shown there. From the seat, a full HUD with both warnings, drawn on the jet's own glass, at true angles:
   `hudGlass` in the aircraft's file is the inner outline of the glass from the pilot's eye, and `src/hud/glass.ts` fits one shared layout to it.
-  Nothing may pass its edge (`tests/hud-glass.test.ts`); a pitch line that does not fit whole is hidden. It stays on show while paused. Not a full simulator. Nothing may stand before the glass (a test checks every jet): `raiseArch` in
-  `cockpits.ts` lifts the canopy's front arch in the pilot's view only.
+  Nothing may pass its edge (`tests/hud-glass.test.ts`); a pitch line that does not fit whole is hidden. It stays on show while paused. Not a full simulator. Nothing may stand before the glass (a test checks every jet).
+  Each jet has symbols of its own on the shared layout (`HUD_STYLES` in `src/hud/hud-styles.ts`, **approved 2026-12-31**): F/A-18E and Rafale after photographs through the real glass; for the Tejas and the Su-30MKI none could be read, so theirs are only drawn apart.
+  Never show a reading that the game does not have. The yellow marker that looks for the enemy must stay exactly as it is, the same in all jets, by the user's order: it is not part of a style (a test checks).
+  Messages at the foot of the glass push pitch numbers away, never the 3 degree line for landing.
 - The choosing page is `src/hud/chooser.ts` over the airbase itself: `src/render/apron.ts` stands the jet before the hangars, and
   the player drags with the left button to look round it, by the user's choice; nothing turns by itself. Starts from there fade. A new jet also needs a card in
   `src/data/aircraft/cards.ts` (a test checks its figures) and a picture in `public/jets`. Only the chosen jet is loaded.
 - Cockpits: `src/render/cockpits.ts`. A jet's `cockpit` gives the eye point and what to draw from the seat, in a second pass
   (`seatScene` in `src/main.ts`). The F/A-18E's is our own, built from simple shapes in `src/render/hornet-cockpit.ts` and shown only
-  from the seat (`inside`), by the user's choice. The user likes the clear, simple displays of the RORTOS game "F18 Carrier Landing";
+  from the seat (`inside`), by the user's choice. All four are to look like their real jets and nothing like each other.
+  The front frame of every canopy is part of a true circle, never an egg or an oval, by the user's order (`BowSpec`, `circleOf` in `src/render/cabin.ts`; a test checks). `cabin.ts` holds what our cockpits share: painted panel, frame, side walls, seat.
+  `STYLES` in `instruments.ts` says how a jet's displays, keys and switches are built; `holdGlass` there holds the glass. The user likes the clear, simple displays of the RORTOS game "F18 Carrier Landing";
   never copy its art.
+  **Approved 2026-12-31** ("I love it"): the Tejas's own (`tejas-cockpit.ts`: pale grey panel, three displays, a small standby one on each shoulder, a control panel with dark letters on yellow-green), the F/A-18E's finer one, and the Rafale's, which keeps its file's inside
+  but has our frame, glass, stick and throttle; its middle screen shows the land with everything the radar sees, and key O turns it to plain radar. Each has its pages in `<jet>-screens.ts`; what they share is in `page-parts.ts`, with the moving map (`drawChart`), a piece of the map page's picture.
+  The Su-30MKI's is our own too (**approved 2026-12-31**): `src/render/flanker-cockpit.ts`, after a photograph of the real front cockpit and the maker's drawing of its panel (Aero India 2001): turquoise paint, two displays on the left and one on the
+  right, six dials between them, a white line down the middle, a keypad unit under the head-up display. Never a generic Su-30's, and no invented instruments. The far right dial shows G; in the real jet another one is there. Its pages are `src/render/sukhoi-screens.ts` and its cases and switches
+  are in `instruments.ts` (`look: 'sukhoi'`); on its radar the side a missile comes from lights up. The side panels stay arranged as they are, by the user's choice. The file's own cockpit shows from outside only.
 - Sticks and throttles: `src/render/hands.ts`, one set for each jet, modelled after photographs of the real ones. The user wants them
   true to each aircraft: throttle on the left side console (the Su-30's on a rail along the left wall), never up beside the canopy,
-  and no two jets with the same stick. The speed brake is a thumb switch on the throttle. The Rafale's are its file's own, liked by the user as they are; the rest of its inside follows a photograph of a Rafale C (`RAFALE_PANEL`).
+  and no two jets with the same stick. The speed brake is a thumb switch on the throttle. The Rafale's are our own since 2026-12-31, after a photograph, where its file's stood; the rest of its inside follows a photograph of a Rafale C (`RAFALE_PANEL`).
 - Instruments: `src/render/panels.ts` says where each jet's screens, moving levers (`quadrants`) and show switches (`boards`) are,
   `screens.ts` draws the pages,
   `readings.ts` turns the flight state into what they read. The radar and map show `contacts` from `src/main.ts`: the runway
@@ -147,7 +156,7 @@ left button is held: each press starts from centre and release centres it. Any s
 centres the mouse stick at once and holds it there; throttle keys do not. The speed brake is open only while B is held;
 B also works the wheel brakes on the ground.
 The missile is on the right mouse button, or C under the thumb, as in most jet games: the user found Z highly inconvenient. Fighting keys must be reachable without letting go of W, A, S, D or the
-mouse. Saved old defaults are moved on in `readBindings` (`moveOn`). Hold Shift or the middle button to look around (the view returns on release), Alt or Z looks behind, X drops flares, all by the user's choice, T tracks the enemy, then the runway, then nothing, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
+mouse. Saved old defaults are moved on in `readBindings` (`moveOn`). Hold Shift or the middle button to look around (the view returns on release), Alt or Z looks behind, X drops flares, all by the user's choice, T tracks the enemy, then the runway, then nothing, O turns the Rafale's middle screen from map to radar, V cycles chase, cockpit and fly-by. Every key can be changed in the menu: new actions go in
 `src/input/bindings.ts`. G is the gear (flaps follow), H shows or hides the controls list. Gamepad later. Space
 fires the gun. Never Ctrl (Ctrl+W closes the tab, and a page cannot stop it). Five taps of Shift open Windows' sticky keys,
 which the user accepts; Alt's own menu is held back in `controller.ts`.

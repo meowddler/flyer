@@ -4,7 +4,7 @@
  */
 export type Action =
   | 'up' | 'down' | 'left' | 'right' | 'yawLeft' | 'yawRight' | 'throttleUp' | 'throttleDown' | 'speedBrake' | 'fire' | 'missile' | 'flares' | 'mouseSteer'
-  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'map' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats';
+  | 'look' | 'lookBehind' | 'gear' | 'camera' | 'track' | 'map' | 'recentre' | 'mouse' | 'respawn' | 'pause' | 'controls' | 'sound' | 'stats' | 'screen';
 
 /** One or two codes for each action. */
 export type Bindings = Record<Action, readonly string[]>;
@@ -35,6 +35,7 @@ export const ACTIONS: readonly { id: Action; label: string; keys: readonly strin
   { id: 'pause', label: 'Pause (Esc always works too)', keys: ['KeyP'] },
   { id: 'controls', label: 'Show or hide the controls list', keys: ['KeyH'] },
   { id: 'sound', label: 'Sound on, off', keys: ['KeyN'] },
+  { id: 'screen', label: 'Rafale: map or radar on the middle screen', keys: ['KeyO'] },
   { id: 'stats', label: 'Frame rate', keys: ['F3'] },
 ];
 
@@ -77,7 +78,7 @@ export function rebind(bindings: Bindings, slot: Slot, code: string): Bindings {
 }
 
 /** Actions that came after players had saved their keys, and what they take when their usual key has another job. */
-const ADDED: readonly Action[] = ['fire', 'missile', 'flares', 'sound', 'map'];
+const ADDED: readonly Action[] = ['fire', 'missile', 'flares', 'sound', 'map', 'screen'];
 const SPARE = ['KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyY'];
 
 type Moved = Partial<Record<Action, string>>;
