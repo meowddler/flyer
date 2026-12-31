@@ -73,6 +73,28 @@ describe('the F/A-18E model', () => {
     }
   });
 
+  it('opens the doors of all three legs, and shuts them flush with the belly', () => {
+    jet.update(pose({ gear: 0 }));
+    const shut = named('gear-door').map((door) => box(door).min.y);
+    expect(shut).toHaveLength(10);
+    expect(Math.min(...shut)).toBeGreaterThan(-1.42);
+    expect(named('shut-doors')[0]!.visible).toBe(true);
+    jet.update(pose());
+    expect(named('shut-doors')[0]!.visible).toBe(false);
+    // Each hangs down, by about its own width. Those behind the nose leg are 10 cm wide.
+    named('gear-door').forEach((door, i) => expect(box(door).min.y).toBeLessThan(shut[i]! - 0.06));
+  });
+
+  it('slows down as the real one does, without a brake panel', () => {
+    jet.update(pose({ gear: 0 }));
+    const width = (): number => { const [left, right] = named('rudder').map(box); return Math.max(left!.max.x, right!.max.x) - Math.min(left!.min.x, right!.min.x); };
+    const [rudders, ailerons, flaps] = [width(), named('aileron').map((a) => box(a).max.y), named('flap').map((f) => box(f).min.y)];
+    jet.update(pose({ gear: 0, speedBrake: 1 }));
+    expect(width()).toBeGreaterThan(rudders + 0.2);
+    named('aileron').forEach((a, i) => expect(box(a).max.y).toBeGreaterThan(ailerons[i]! + 0.1));
+    named('flap').forEach((f, i) => expect(box(f).min.y).toBeLessThan(flaps[i]!));
+  });
+
   it('moves each surface the right way', () => {
     /** How far the back edge of each surface moves, [right, up], left surface first. */
     const back = (name: string, over: Partial<JetPose>): [number, number][] => {
@@ -117,8 +139,12 @@ describe('the F/A-18E model', () => {
       meshes++;
       triangles += (o.geometry.index?.count ?? 0) / 3;
     });
-    // One of them is the gun's barrel, and nine are the pilot.
-    expect(meshes).toBeLessThan(54);
+    // One of them is the gun's barrel, nine are the pilot and four the canopy. Ten doors are drawn as two when shut.
+    expect(meshes).toBeLessThanOrEqual(68);
+    jet.update(pose({ gear: 0 }));
+    let shown = 0;
+    jet.root.traverseVisible((o) => { if (o instanceof Mesh && !made.has(o)) shown++; });
+    expect(shown).toBeLessThan(50);
     expect(triangles).toBeGreaterThan(77840 - 473);
   });
 

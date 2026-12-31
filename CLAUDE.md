@@ -26,7 +26,7 @@ and keep the easier rules they have chosen.
 - The player jet is `public/models/fa18e.glb` (CC BY 4.0, see `CREDITS.md`), kept as downloaded and rigged in
   `src/render/super-hornet.ts`. Update the credits when its use changes. The placeholder is the fallback.
 - The user's animated Rafale and Tejas share one rig, `src/render/animated.ts`: a new one needs only a `JetSpec` like
-  `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`, with main gear doors of our own (`BAY`): one for each side, because the file's two pieces looked odd to the user. All models are credited in `CREDITS.md`,
+  `src/render/tejas.ts`. The Su-30 has its own, `src/render/flanker.ts`, with one flaperon on each wing (`FLAPERON`: flap and aileron in one, as in the whole Su-27 family; the wing's end is fixed), and with main gear doors of our own (`BAY`): one for each side, because the file's two pieces looked odd to the user. All models are credited in `CREDITS.md`,
   not in the menu, by the user's choice.
 - The main screen and pause menu are `src/hud/menu.ts` (Esc and arrow keys: `src/hud/pages.ts`), redesigned on 2026-12-31 because there was too much on one page (**approved 2026-12-31**): a slanted panel over the
   live picture, amber on night blue, pages for the flight plan, logbook, settings and keys. Fly goes straight off with the plan as it is. The jet moves over when the panel grows (`edge`). Animations stop with reduced motion.
@@ -63,6 +63,12 @@ and keep the easier rules they have chosen.
   The Su-30MKI's is our own too (**approved 2026-12-31**): `src/render/flanker-cockpit.ts`, after a photograph of the real front cockpit and the maker's drawing of its panel (Aero India 2001): turquoise paint, two displays on the left and one on the
   right, six dials between them, a white line down the middle, a keypad unit under the head-up display. Never a generic Su-30's, and no invented instruments. The far right dial shows G; in the real jet another one is there. Its pages are `src/render/sukhoi-screens.ts` and its cases and switches
   are in `instruments.ts` (`look: 'sukhoi'`); on its radar the side a missile comes from lights up. The side panels stay arranged as they are, by the user's choice. The file's own cockpit shows from outside only.
+- Moving parts, audited 2026-12-31 (**approved 2026-12-31**): `src/render/surfaces.ts`, for show only, never physics. `Jacks` stands between the stick and the surfaces, one for each jet on show: less surface the faster it flies, a moment to get there, front edges that follow the angle of attack
+  by themselves, nozzles that swivel (Su-30MKI only), wheels that run on after lift-off. The enemy's follow its real controls (`hands`). Sticks in the cockpit follow the pose itself. `gearStages`: doors open, legs move, and only then do doors shut; `passing` for a door that is shut with the gear down too (Rafale's main ones).
+  `tests/moving.test.ts` measures against the shut belly (`tests/belly.ts`) that every folded leg is wholly inside before its doors move: run it after any change to `fold`, `move`, `tuck` or `lift`.
+  Canopies: front up on the F/A-18E and Su-30, sideways to the right on the Rafale and Tejas (Tejas after a photograph). No key: open in the shelter and once the jet stands idling after having rolled, shut as soon as there is power. Never on the runway before take-off.
+  F/A-18E: its file has the main gear's doors as one shut panel (`fi18`), the nose doors are ours; no brake panel, as in life: spoilers, ailerons up, flaps down, rudders apart; flaps turn about the middle of their round tongue (`roundHinge`), or a hole opens.
+  Su-30: the front edges are loose panels in the file (`LEADING`). Rafale C: no tow bar on the nose leg (`without`), only the naval M has one. The angles are our estimates where no source was found.
 - Sticks and throttles: `src/render/hands.ts`, one set for each jet, modelled after photographs of the real ones. The user wants them
   true to each aircraft: throttle on the left side console (the Su-30's on a rail along the left wall), never up beside the canopy,
   and no two jets with the same stick. The speed brake is a thumb switch on the throttle. The Rafale's are our own since 2026-12-31, after a photograph, where its file's stood; the rest of its inside follows a photograph of a Rafale C (`RAFALE_PANEL`).

@@ -139,7 +139,34 @@ describe('the Su-30 model', () => {
     expect(back('Elevator_L').max.y).toBeGreaterThan(tail);
     expect(back('Rudder_L').max.x).toBeGreaterThan(rudder);
     expect(back('AirBrake').max.y).toBeGreaterThan(brake + 1);
-    expect(back('Flap_L').min.y).toBeLessThan(flap - 0.2);
+    expect(back('Flap_L').min.y).toBeLessThan(flap - 0.1);
+  });
+
+  it('has one flaperon on each wing that stays on its slanted hinge', () => {
+    const place = (name: string, x: number, y: number, z: number): Vector3 => {
+      jet.root.updateMatrixWorld(true);
+      return all(name)[0]!.localToWorld(new Vector3(x, y, z));
+    };
+    // The far end of the hinge, and the middle of the back edge, from the hinge's inner end.
+    const [far, back] = [[3.02, 0.02, 0.767], [1.5, 0.02, 0.9]] as [[number, number, number], [number, number, number]];
+    for (const [name, side] of [['Flap_L', -1], ['Flap_R', 1]] as const) {
+      const at = ([x, y, z]: [number, number, number]): Vector3 => place(name, side * x, y, z);
+      jet.update(pose({ gear: 0 }));
+      const [hinge, edge] = [at(far), at(back)];
+      jet.update(pose({ gear: 0, flaps: 1 }));
+      expect(at(far).distanceTo(hinge)).toBeLessThan(0.002);
+      expect(at(back).y).toBeLessThan(edge.y - 0.1);
+      const down = at(back).y;
+      // Rolling right lifts the right one and lowers the left one, also while they are down.
+      jet.update(pose({ gear: 0, flaps: 1, roll: 1 }));
+      expect((at(back).y - down) * side).toBeGreaterThan(0.1);
+      jet.update(pose({ gear: 0, roll: 1 }));
+      expect((at(back).y - edge.y) * side).toBeGreaterThan(0.1);
+    }
+    // The wing's end with its pylon does not move.
+    expect(all('Aileron_R')).toHaveLength(0);
+    jet.update(pose());
+    expect(box(all('Flap_R')[0]!).max.x).toBeLessThan(5.3);
   });
 
   it('pushes the speed brake up with a ram that stays on the panel', () => {

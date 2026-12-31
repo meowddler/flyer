@@ -34,6 +34,7 @@ import { Missiles } from './render/missiles';
 import { lookAt } from './render/crew';
 import { Dive, DIVES } from './render/dive';
 import { Patrol } from './render/patrol';
+import { Jacks } from './render/surfaces';
 import { roofOver, SunShade } from './render/sunshade';
 import { SHOTS, SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
@@ -172,8 +173,10 @@ function startGame(): void {
   /** The screen is going dark between two places. */
   let fading = false;
   let gearNote = { text: '', at: -Infinity };
-  /** How far the wheels have rolled, m. */
-  let rolled = 0;
+  /** What moves the surfaces, the canopy and the wheels: of the player's jet, of the enemy's, and of the one behind the menu. */
+  const jacks = new Jacks();
+  const rivalJacks = new Jacks();
+  const shownJacks = new Jacks();
   /** How long the crew on the main screen have been looking about, s. */
   let crewTime = 0;
   /** The place chosen on the map, or null. */
@@ -319,9 +322,12 @@ function startGame(): void {
       ramp.heading = spawn.heading;
     }
     const { root } = shown.model;
+    // A jet in its shelter waits with its canopy open, as the flight then starts.
+    shownJacks.reset(parked === 'shelter');
     const [nose, left, right] = flight.wheels;
     shown.model.update({
       ...PARKED, throttle: spawn.throttle, gear: flight.gear, flaps: flight.flaps, compression: [nose!.compression, left!.compression, right!.compression],
+      moving: shownJacks.moving,
     });
     const { position: at, orientation: facing } = diving ? dive : aloft ? patrol : ramp;
     root.position.copy(at);
@@ -576,7 +582,6 @@ function startGame(): void {
       standing = parkedHeight(spec);
       simulation = new Simulation(spec, spawn, HOME_BASE);
       lastSpawn = 0;
-      rolled = 0;
       settings.jet = spec.id;
       saveSettings(settings);
       endCombat();
@@ -956,7 +961,9 @@ function startGame(): void {
       }
       if (diving && next) {
         const { g, effort, time, mach, airspeed, alpha } = dive;
-        next.model.update({ ...PARKED, throttle: 1, afterburner: effort, pitch: clamp((g - 1) / 9, 0, 1), gear: 0, compression: [0, 0, 0], time, crew: { look: null, g, roll: 0, dt: step } });
+        const pitch = clamp((g - 1) / 9, 0, 1);
+        const moving = shownJacks.step({ pitch, roll: 0, yaw: 0, throttle: 1 }, { airspeed, mach, alpha, onGround: false, gear: 0, position: at }, step);
+        next.model.update({ ...PARKED, throttle: 1, afterburner: effort, pitch, gear: 0, compression: [0, 0, 0], time, moving, crew: { look: null, g, roll: 0, dt: step } });
         // Real cloud, as in the flight: from the G, the speed and the air of this dive.
         vapours.me.update(next.spec, { g, mach, airspeed, alpha, time, crashed: false, position: at }, at, facing, scene, title.camera.position, step);
       }
@@ -980,6 +987,7 @@ function startGame(): void {
       input.reset(simulation.spawn.throttle, flight.gear > 0);
       gearNote.at = -Infinity;
       rig.snap(orientation);
+      jacks.reset(flight.onGround && parked === 'shelter');
       // After being shot down, somewhere else. Another base waits for a restart, which has its land ready.
       if (settings.base === flownFrom) simulation.spawn = newSpawn();
       flights++;
@@ -1009,8 +1017,8 @@ function startGame(): void {
       showInside(rival.model, rig.camera.position.distanceTo(rivalPosition));
       if (root.parent !== scene) scene.add(root);
       rival.model.update({
-        ...PARKED, afterburner: foe.afterburner, gear: 0, compression: [0, 0, 0], time: foe.time,
-        roll: clamp(-foe.rates.z, -1, 1), pitch: clamp(foe.rates.x * 3, -1, 1),
+        ...PARKED, ...(enemy.hands ?? {}), afterburner: foe.afterburner, gear: 0, compression: [0, 0, 0], time: foe.time,
+        speedBrake: foe.speedBrake, flaps: foe.flaps, moving: rivalJacks.step(enemy.hands ?? PARKED, foe, paused || foe.crashed ? 0 : dt),
         // It keeps its eyes on the player.
         crew: { look: lookAt(rivalPosition, root.quaternion, position), g: foe.g, roll: -foe.rates.z, dt },
       });
@@ -1067,7 +1075,6 @@ function startGame(): void {
     body.position.copy(position);
     body.quaternion.copy(orientation);
     vapours.me.update(spec, flight, position, orientation, place, rig.camera.position, dt);
-    if (flight.onGround) rolled += flight.airspeed * dt;
     jet.update({
       ...(simulation.hands ?? controls), afterburner: flight.afterburner, speedBrake: flight.speedBrake, time: flight.time,
       // The pilot looks where the player does: behind, to a side, or at what is being tracked.
@@ -1075,7 +1082,8 @@ function startGame(): void {
         look: input.lookBehind ? { yaw: 2.6, pitch: 0.1 } : Math.abs(look.yaw) + Math.abs(look.pitch) > 0.02 ? { yaw: look.yaw, pitch: look.pitch } : target && lookAt(position, orientation, target),
         g: flight.g, roll: -flight.rates.z, dt,
       },
-      gear: flight.gear, flaps: flight.flaps, steer: steerAngle(spec, controls.yaw, flight.airspeed), rolled,
+      gear: flight.gear, flaps: flight.flaps, steer: steerAngle(spec, controls.yaw, flight.airspeed),
+      moving: jacks.step(simulation.hands ?? controls, flight, paused || flight.crashed ? 0 : dt), rolled: jacks.rolled,
       compression: [flight.wheels[0]!.compression, flight.wheels[1]!.compression, flight.wheels[2]!.compression],
     });
     if (seated) {
@@ -1141,7 +1149,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, jetRoot: () => (flown ?? shown)?.model.root, poseGear: (gear: number) => shown?.model.update({ ...PARKED, gear }), get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sunShade, sound, renderer, rig, environment, input, settings, scene, vapours },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, get model() { return (flown ?? shown)?.model; }, jetRoot: () => (flown ?? shown)?.model.root, poseGear: (gear: number) => shown?.model.update({ ...PARKED, gear }), get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sunShade, sound, renderer, rig, environment, input, settings, scene, vapours },
     });
   }
 }

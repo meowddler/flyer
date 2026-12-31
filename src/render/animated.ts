@@ -9,6 +9,7 @@ import { type BowSpec, frameOnly } from './cabin';
 import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import type { Panel } from './panels';
+import { ease, gearStages, type Moving, movingOf, passing } from './surfaces';
 import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split } from './parts';
 
 /*
@@ -22,8 +23,11 @@ export interface JetSpec {
    * `with` names more parts that belong to the leg.
    */
   legs: readonly { name: string; hinge: Point; axis: Point; fold: number; move: Point; with?: string[] }[];
-  /** Angle that shuts each open door about the jet's length, rad. A door that `stays` has nothing to replace it once shut. */
-  doors: readonly { name: string; shut: number; leg: number; stays?: boolean }[];
+  /**
+   * Angle that shuts each open door about the jet's length, rad. A door that `stays` has nothing to replace it once shut.
+   * One with `passing` is shut in the file, with the gear down: it opens about this hinge, by `shut`, only while its leg goes through.
+   */
+  doors: readonly { name: string; shut: number; leg: number; stays?: boolean; passing?: Point }[];
   /** Loose parts of the nose leg behind this belong to the body. */
   bodyBehind?: number;
   /** Loose parts of a door this low belong to its leg. */
@@ -35,11 +39,15 @@ export interface JetSpec {
   /** Hangs from its own hinge and swings up. Its loose parts ahead of `leg` belong to the nose leg. */
   brace: { name: string; hinge: Point; fold: number; leg?: number };
   /** Angle about the hinge, rad. Positive lowers the back edge, or swings a rudder's back edge right. */
-  surfaces: readonly { parts: readonly { name: string; side: number }[]; move: (pose: JetPose, side: number) => number }[];
+  surfaces: readonly { parts: readonly { name: string; side: number }[]; move: (pose: JetPose, side: number, moving: Moving) => number }[];
   /** Bays closed by a panel made from the body nearby, in place of any of `shutDoors` there. */
   bays?: readonly Bay[];
   /** Parts that sit askew in the file: how far to turn each about its hinge, rad, stretch it backwards, and shift it, m. */
   settle?: readonly { name: string; turn: number; stretch: number; shift: Point }[];
+  /** Hinged along the jet's length on the right, as on the real ones: where, and how far it opens, rad. */
+  canopy: { name: string; hinge: Point; open: number };
+  /** What lies in this box on the nose leg is left out. */
+  without?: readonly [Point, Point];
   /** Rods that grow out with the speed brake. */
   brakeRods?: readonly string[];
   cockpit: {
@@ -149,14 +157,14 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   // Covers and fittings of the legs may come with the doors and the brace.
   const covers = spec.legs.map((leg) => (leg.with ?? []).flatMap((name) => take(part(name))));
   const still: Piece[] = [];
-  const doors = spec.doors.map(({ name, shut, leg, stays }) => {
+  const doors = spec.doors.map(({ name, shut, leg, stays, passing: hinge }) => {
     const node = part(name);
     const origin = originOf(node);
     const [cover, panels] = sort(take(node), ({ min }) => min.y < (spec.coversBelow ?? -Infinity));
     covers[leg]!.push(...cover);
     const [front, door] = sort(panels, ({ max }) => leg === 0 && max.z < (spec.shutAhead ?? -Infinity));
     still.push(...front);
-    return { pivot: hang('gear-door', door, origin), shut, stays };
+    return { pivot: hang('gear-door', door, hinge ? new Vector3(...hinge) : origin), shut, stays, through: !!hinge };
   });
   const stillDoors = hang('front-door', still, new Vector3());
   const [fittings, arms] = sort(take(part(spec.brace.name)), ({ max }) => max.z < (spec.brace.leg ?? -Infinity));
@@ -178,6 +186,10 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
     const wheel = new Group();
     wheel.position.copy(axle).sub(top);
     addPieces(wheel, tyres, axle);
+    if (i === 0 && spec.without) {
+      const reach = new Box3(new Vector3(...spec.without[0]), new Vector3(...spec.without[1]));
+      struts.splice(0, struts.length, ...sort(struts, (bounds) => reach.containsBox(bounds))[1]);
+    }
     addPieces(slide, struts, top);
     slide.add(wheel);
     pivot.add(slide);
@@ -204,13 +216,16 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
     return { nozzle, flame };
   });
 
+  const lid: Piece[] = [];
   for (const { name, turn, stretch, shift } of spec.settle ?? []) {
     const node = part(name);
     const { x, y, z } = originOf(node);
     const pieces = take(node);
     for (const { geometry } of pieces) geometry.translate(-x, -y, -z).rotateX(turn).scale(1, 1, stretch).translate(x + shift[0], y + shift[1], z + shift[2]);
-    fixed.push(...pieces);
+    (name === spec.canopy.name ? lid : fixed).push(...pieces);
   }
+  if (!lid.length) lid.push(...take(part(spec.canopy.name)));
+  const canopy = hang('canopy', lid, new Vector3(...spec.canopy.hinge));
   const covering = take(part(spec.shutDoors));
   const body = take(scene);
   if (spec.bays) {
@@ -255,6 +270,8 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   const moveHands = spec.cockpit.panel.hands && addHands(seat, spec.cockpit.panel.hands);
   if (spec.cockpit.panel.harness) addHarness(seat, spec.cockpit.panel.harness);
   const { crew, move: moveCrew } = seatCrew(root, seat, spec.cockpit.crew);
+  // With a cockpit of our own, the frame of the canopy goes too: it is drawn from outside only.
+  const frames = own ? canopy.children.filter((o) => o instanceof Mesh && !(o.material as Material).transparent) : [];
   // Glass is drawn without hiding what is behind it.
   frame.traverse((object) => {
     if (object instanceof Mesh && (object.material as Material).transparent) (object.material as Material).depthWrite = false;
@@ -262,33 +279,35 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root).filter((pane) => pane.name !== 'glass-light'), hidden], crew, moveCrew, inside, panel: spec.cockpit.panel },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root).filter((pane) => pane.name !== 'glass-light'), hidden, ...frames], crew, moveCrew, inside, panel: spec.cockpit.panel },
     update(pose) {
       moveLevers(pose);
       moveHands?.(pose);
       moveCrew(pose);
       moveQuadrants(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
-      const up = 1 - gear;
+      const { up, shut: closed } = gearStages(gear);
+      const down = 1 - up;
+      const moving = movingOf(pose);
       legs.forEach(({ pivot, slide, wheel, top, axis, fold, move, bottom, radius }, i) => {
         pivot.visible = gear > 0;
         pivot.quaternion.setFromAxisAngle(axis, up * fold);
         pivot.position.copy(top).addScaledVector(move, up);
-        slide.rotation.y = i === 0 ? -steer * gear : 0;
+        slide.rotation.y = i === 0 ? -steer * down : 0;
         // Put each tyre on its wheel in the simulation, whatever the file's stance.
-        slide.position.y = (wheels[i]![1] + compression[i]! - frame.position.y - bottom) * gear;
+        slide.position.y = (wheels[i]![1] + compression[i]! - frame.position.y - bottom) * down;
         wheel.rotation.x = -(rolled / radius) % (2 * Math.PI);
       });
       brace.visible = stillDoors.visible = gear > 0;
       brace.rotation.x = up * spec.brace.fold;
-      // The doors wait until the wheels are nearly in.
-      const closed = 1 - Math.min(1, gear / 0.3);
-      for (const { pivot, shut, stays } of doors) {
+      // The doors wait until the wheels are in.
+      for (const { pivot, shut, stays, through } of doors) {
         pivot.visible = gear > 0 || stays === true;
-        pivot.rotation.z = shut * closed;
+        pivot.rotation.z = shut * (through ? passing(gear) : closed);
       }
       shutDoors.visible = gear === 0;
-      for (const { pivot, axis, side, move } of surfaces) pivot.quaternion.setFromAxisAngle(axis, move(pose, side));
+      canopy.rotation.z = -spec.canopy.open * ease(moving.canopy);
+      for (const { pivot, axis, side, move } of surfaces) pivot.quaternion.setFromAxisAngle(axis, move(pose, side, moving));
       for (const rod of rods) {
         rod.visible = pose.speedBrake > 0;
         rod.scale.setScalar(Math.max(pose.speedBrake, 0.001));

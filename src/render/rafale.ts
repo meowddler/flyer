@@ -4,6 +4,7 @@ import { both, type JetSpec, rigAnimated } from './animated';
 import type { JetModel, JetPose } from './models';
 import { RAFALE_CREW } from './crew';
 import { RAFALE_PANEL } from './panels';
+import type { Moving } from './surfaces';
 
 /*
  * Dassault Rafale by DG2BOSS, with gear motion from a model by SIpriv, combined by the user. Both CC BY 4.0. See CREDITS.md.
@@ -11,19 +12,20 @@ import { RAFALE_PANEL } from './panels';
  */
 export const RAFALE_FILE = 'models/rafale_animated.glb';
 
-const elevon = ({ pitch, roll, flaps }: JetPose, side: number): number => flaps * 0.15 - pitch * 0.3 - side * roll * 0.25;
+const elevon = ({ flaps }: JetPose, side: number, { pitch, roll }: Moving): number => flaps * 0.15 - pitch * 0.3 - side * roll * 0.25;
 
 const RAFALE: JetSpec = {
   label: 'Rafale',
   // The nose leg folds back, the main legs forward, drawing in and up.
   legs: [
-    { name: 'Gear_Nose', hinge: [0, -0.8, -3.6], axis: [1, 0, 0], fold: -1.5, move: [0, 0.1, 0] },
-    { name: 'Gear_L', hinge: [-0.8, -0.8, 2], axis: [1, 0, 0], fold: 1.45, move: [0.35, 0.3, 0] },
-    { name: 'Gear_R', hinge: [0.8, -0.8, 2], axis: [1, 0, 0], fold: 1.45, move: [-0.35, 0.3, 0] },
+    { name: 'Gear_Nose', hinge: [0, -0.8, -3.6], axis: [1, 0, 0], fold: -1.57, move: [0, 0.19, 0] },
+    { name: 'Gear_L', hinge: [-0.8, -0.8, 2], axis: [0.999, -0.028, 0.022], fold: 1.581, move: [0.36, 0.35, 0] },
+    { name: 'Gear_R', hinge: [0.8, -0.8, 2], axis: [0.999, 0.028, -0.022], fold: 1.581, move: [-0.36, 0.35, 0] },
   ],
   doors: [
     { name: 'Door_Nose_L', shut: 1.36, leg: 0 }, { name: 'Door_Nose_R', shut: -1.41, leg: 0 },
-    { name: 'Door_Main_L', shut: 1.68, leg: 1 }, { name: 'Door_Main_R', shut: -1.7, leg: 2 },
+    // These hang from the keel, clear of the wheels that swing in from outside.
+    { name: 'Door_Main_L', shut: 1.5, leg: 1, passing: [-0.43, -1.02, 0.9] }, { name: 'Door_Main_R', shut: -1.5, leg: 2, passing: [0.43, -1.02, 0.9] },
   ],
   coversBelow: -1.1,
   shutAhead: -3.84,
@@ -31,12 +33,15 @@ const RAFALE: JetSpec = {
   brace: { name: 'Brace_Nose', hinge: [0, -0.8, -2], fold: 0.6, leg: -3.2 },
   // The Rafale has no brake panel: the inner elevons go up, the outer ones down, and the canards tip nose-down.
   surfaces: [
-    { parts: both('Elevon_*_Inner'), move: (pose, side) => elevon(pose, side) - pose.speedBrake * 0.4 },
-    { parts: both('Elevon_*_Outer'), move: (pose, side) => elevon(pose, side) + pose.speedBrake * 0.35 },
-    { parts: both('Canard_*'), move: ({ pitch, speedBrake }) => pitch * 0.3 * (1 - speedBrake) - speedBrake * 0.52 },
-    { parts: [...both('Slat_*_Inner'), ...both('Slat_*_Outer')], move: ({ flaps }) => -flaps * 0.3 },
-    { parts: [{ name: 'Rudder', side: 0 }], move: ({ yaw }) => yaw * 0.35 },
+    { parts: both('Elevon_*_Inner'), move: (pose, side, moving) => elevon(pose, side, moving) - pose.speedBrake * 0.4 },
+    { parts: both('Elevon_*_Outer'), move: (pose, side, moving) => elevon(pose, side, moving) + pose.speedBrake * 0.35 },
+    { parts: both('Canard_*'), move: ({ speedBrake }, _, { pitch }) => pitch * 0.3 * (1 - speedBrake) - speedBrake * 0.52 },
+    { parts: [...both('Slat_*_Inner'), ...both('Slat_*_Outer')], move: ({ flaps }, _, { lead }) => -Math.max(flaps, lead) * 0.3 },
+    { parts: [{ name: 'Rudder', side: 0 }], move: (_, __, { yaw }) => yaw * 0.35 },
   ],
+  canopy: { name: 'Canopy', hinge: [0.45, 0.47, -3], open: 0.87 },
+  // The file's nose leg has the tow bar for a catapult. Only the naval Rafale M has one, and this is a Rafale C.
+  without: [[-0.07, -2.02, -4.5], [0.07, -1.87, -3.6]],
   cockpit: {
     // The real one is nearly black and matt. The seat and what lies between the knees keep the file's paint.
     dark: { box: [[-0.46, -0.5, -4.6], [0.46, 0.72, -3.25]], keep: [[-0.255, -1, -5], [0.255, 2, -2]], consoles: [], color: 0x2b2f32 },

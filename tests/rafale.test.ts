@@ -58,13 +58,16 @@ describe('the Rafale model', () => {
     for (const leg of all('landing-gear')) expect(leg.visible).toBe(false);
   });
 
-  it('closes four gear doors, then shows them shut', () => {
+  it('closes four gear doors in the right order, then shows them shut', () => {
     jet.update(pose());
     const open = all('gear-door').map((d) => box(d).min.y);
     expect(open).toHaveLength(4);
     expect(all('shut-doors')[0]!.visible).toBe(false);
+    // The doors of the main wheels are shut with the gear down too, and open only while the wheels go through.
+    jet.update(pose({ gear: 0.5 }));
+    for (const i of [2, 3]) expect(box(all('gear-door')[i]!).min.y).toBeLessThan(open[i]! - 0.4);
     jet.update(pose({ gear: 0.01 }));
-    all('gear-door').forEach((door, i) => expect(box(door).min.y).toBeGreaterThan(open[i]!));
+    all('gear-door').forEach((door, i) => (i < 2 ? expect(box(door).min.y).toBeGreaterThan(open[i]!) : expect(box(door).min.y).toBeCloseTo(open[i]!, 1)));
     jet.update(pose({ gear: 0 }));
     for (const door of all('gear-door')) expect(door.visible).toBe(false);
     const shut = all('shut-doors')[0]!;

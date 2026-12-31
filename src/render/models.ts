@@ -12,6 +12,7 @@ import { createFlame } from './flames';
 import { RAFALE_FILE, rigRafale } from './rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from './super-hornet';
 import { giveShade } from './sunshade';
+import type { Moving } from './surfaces';
 import { rigTejas, TEJAS_FILE } from './tejas';
 
 const WHEEL_RADIUS = 0.35;
@@ -36,6 +37,8 @@ export interface JetPose {
   /** How far the wheels have rolled, m. */
   rolled: number;
   time: number;
+  /** Where the surfaces really stand, from `Jacks`. The sticks in the cockpit follow the pose itself. */
+  moving?: Moving;
   /** What the crew look at and feel. Without it they hold still. */
   crew?: CrewMotion;
 }

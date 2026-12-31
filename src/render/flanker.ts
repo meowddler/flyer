@@ -10,7 +10,8 @@ import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import { FLANKER_PANEL } from './panels';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addPieces, looseParts, type Piece, plain, split } from './parts';
+import { addPieces, frameRound, hingeOf, looseParts, type Piece, plain, slitCover, split } from './parts';
+import { ease, gearStages, type Moving, movingOf } from './surfaces';
 
 /*
  * Su-30 for the Su-30MKI, combined by the user from models by Immersive3D and HappyMexicano7, both CC BY 4.0. See CREDITS.md.
@@ -28,7 +29,7 @@ const PARKED = 0.11;
 
 /** Fold is about the span; twist lays the main wheels flat as they fold forward. */
 const LEGS = [
-  { name: 'Gear_Nose', side: 0, fold: 1.5, twist: 0 },
+  { name: 'Gear_Nose', side: 0, fold: 1.56, twist: 0 },
   { name: 'Gear_L', side: -1, fold: 1.48, twist: -1.5 },
   { name: 'Gear_R', side: 1, fold: 1.48, twist: 1.5 },
 ] as const;
@@ -36,14 +37,30 @@ const LEGS = [
 const both = (name: string): { name: string; side: number }[] => [{ name: `${name}_L`, side: -1 }, { name: `${name}_R`, side: 1 }];
 
 /** Angle about the hinge, rad. Positive lowers the back edge, or swings a rudder's back edge right. */
-const SURFACES: readonly { parts: { name: string; side: number }[]; axis: 'x' | 'y'; move: (pose: JetPose, side: number) => number }[] = [
-  { parts: both('Flap'), axis: 'x', move: ({ flaps }) => flaps * 0.5 },
-  { parts: both('Aileron'), axis: 'x', move: ({ flaps, roll }, side) => flaps * 0.2 - side * roll * 0.35 },
-  { parts: both('Elevator'), axis: 'x', move: ({ pitch, roll }, side) => -pitch * 0.3 - side * roll * 0.12 },
-  { parts: both('Canard'), axis: 'x', move: ({ pitch }) => pitch * 0.25 },
-  { parts: both('Rudder'), axis: 'y', move: ({ yaw }) => yaw * 0.35 },
+const SURFACES: readonly { parts: { name: string; side: number }[]; axis: 'x' | 'y'; move: (pose: JetPose, side: number, moving: Moving) => number }[] = [
+  { parts: both('Elevator'), axis: 'x', move: (_, side, { pitch, roll }) => -pitch * 0.3 - side * roll * 0.12 },
+  { parts: both('Canard'), axis: 'x', move: (_, __, { pitch }) => pitch * 0.25 },
+  { parts: both('Rudder'), axis: 'y', move: (_, __, { yaw }) => yaw * 0.35 },
   { parts: [{ name: 'AirBrake', side: 0 }], axis: 'x', move: ({ speedBrake }) => -speedBrake * 0.95 },
 ];
+
+/**
+ * The Su-27 family has no separate flaps and ailerons: one flaperon on each wing is both. The file cuts it in two, and hangs the wing's fixed end, which
+ * holds a pylon, on the outer one. It turns about its own slanted front edge, given here on the right side, and ends at `end`.
+ * `flaps` and `roll` are how far it goes, rad; positive lowers the back edge.
+ */
+const FLAPERON = { hinge: [[2.24, 0.11, 4.925], [5.26, 0.13, 5.692]] as [Point, Point], end: 5.28, flaps: 0.33, roll: 0.3 } as const;
+
+/** The front edge of each wing: two panels that the file has loose on the body, by the box they lie in on the right side. How far they go down for the flaps and for a turn, rad. */
+const LEADING: { panels: readonly [Point, Point][]; flaps: number; lead: number } = {
+  panels: [[[1.9, -0.1, -0.35], [5.25, 0.3, 3.1]], [[4.9, 0, 2.75], [6.7, 0.2, 4.45]]], flaps: 0.3, lead: 0.45,
+};
+
+/**
+ * The canopy over both seats is one piece, hinged behind the rear one. The arches in it are cut from the body: all that lies between `from` and `to` along the jet, and above `over`.
+ * The windscreen, whose glass ends before `glass`, stays.
+ */
+const CANOPY = { hinge: [0, 1.12, -2.4] as Point, open: 0.42, glass: -5.7, from: -4.57, to: -2.68, over: 0.98, wide: 0.6, rim: 0.03 } as const;
 
 /** Halves of small fittings that the file leaves on the body, by the box they lie in on the right side. */
 const STRAYS: Record<string, [Point, Point]> = {
@@ -94,9 +111,6 @@ const STRUT = {
   /** Where it hangs from the body, where it holds the leg, and how far it rises into the belly once the wheel is in, rad. */
   foot: [-0.016, -0.515, -1.384], hold: [-0.016, -0.983, -2.569], rise: 0.16,
 } as const;
-/** The wheels are in with this much of the gear's travel left, and then the doors shut. */
-const DOOR_TIME = 0.3;
-
 /** A bracket on the nose door that would stick out through it once it is shut. */
 const DOOR_BRACKET = box([0.2, -0.72, -3.93], [0.38, -0.56, -3.87]);
 
@@ -112,6 +126,8 @@ const HUD_PLATE = box([-0.13, 0.79, -5.9], [0.1, 1.06, -5.64]);
 
 /** Engine pipe ends in the file, and the nozzles fitted there. */
 const NOZZLES: readonly Point[] = [[-1.095, -0.395, 8.6], [1.065, -0.395, 8.6]];
+/** The nozzles of the Su-30MKI swivel up to 15 degrees, each in a plane of its own that leans outwards by 32: both up or down for pitch, one up and one down for roll and yaw. */
+const SWIVEL = { most: 0.26, lean: 0.56 } as const;
 const NOZZLE = { base: 0.57, shut: 0.4, open: 0.53, length: 0.95 };
 
 /** Turn the loaded file into a jet that moves. Throws if a part it needs is missing. */
@@ -208,6 +224,69 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     return { pivot, axis, side, move };
   }));
 
+  const canopyArches = box([-CANOPY.wide, CANOPY.over, CANOPY.from], [CANOPY.wide, 2, CANOPY.to]);
+  const edges = [-1, 1].flatMap((side) => LEADING.panels.map((panel) => sided(side, ...panel)));
+  // Whose each triangle of the body is: a panel of the front edge, the canopy's arches (last), or nobody's (-1). The bolts of the pylons lie by the front edge too, but not along all of it.
+  const whole = looseParts(body.geometry);
+  const owner: number[] = [];
+  const [taken, hullLeft] = split(body.geometry, (triangle, i) => {
+    const part = whole[i]!;
+    let own = part.max.x - part.min.x > 1 ? edges.findIndex((edge) => edge.containsBox(part)) : -1;
+    if (own < 0 && part.max.z - part.min.z > 1 && canopyArches.containsBox(triangle)) own = edges.length;
+    if (own >= 0) owner.push(own);
+    return own >= 0;
+  });
+  body.geometry = hullLeft;
+  const leading = edges.map((_, n) => {
+    const [front] = split(taken, (__, i) => owner[i] === n);
+    if (!front.getAttribute('position').count) throw new Error('The Su-30 file has no front edge on its wing');
+    const { point, axis } = hingeOf([{ geometry: front, material: body.material }], 'x', 1);
+    const pivot = new Group();
+    pivot.name = 'leading-edge';
+    pivot.position.copy(point);
+    const panels = { geometry: front, material: body.material };
+    addPieces(pivot, [panels, slitCover(panels, point, axis, 1, 0.7)], point);
+    frame.add(pivot);
+    return { pivot, axis };
+  });
+
+  const canopy = new Group();
+  canopy.name = 'canopy';
+  canopy.position.set(...CANOPY.hinge);
+  const glass = take('Canopy');
+  glass.geometry.translate(glass.origin.x, glass.origin.y, glass.origin.z);
+  const panes = looseParts(glass.geometry);
+  const [windscreen, bubble] = split(glass.geometry, (_, i) => panes[i]!.max.z < CANOPY.glass);
+  fixed.push({ geometry: windscreen, material: glass.material });
+  const [arch] = split(taken, (_, i) => owner[i] === edges.length);
+  // The file's glass has no frame of its own. Shut, this one lies in the sill. It shows from outside only: from the seat our own frame stands there.
+  const rim = new Group();
+  addPieces(rim, [{ geometry: frameRound(bubble, CANOPY.rim), material: new MeshStandardMaterial({ color: 0x3b4146, roughness: 0.7 }) }], canopy.position);
+  canopy.add(rim);
+  addPieces(canopy, [{ geometry: bubble, material: glass.material }, { geometry: arch, material: body.material }], canopy.position);
+  frame.add(canopy);
+
+  const flaperons = [-1, 1].map((side) => {
+    const letter = side < 0 ? 'L' : 'R';
+    const [inner, outer] = [`Flap_${letter}`, `Aileron_${letter}`].map((name) => {
+      const { geometry, material, origin } = take(name);
+      return { geometry: geometry.translate(origin.x, origin.y, origin.z), material };
+    }) as [Piece, Piece];
+    const loose = looseParts(outer.geometry);
+    const reach = (b: Box3): number => Math.max(side * b.min.x, side * b.max.x);
+    const [rest, tip] = split(outer.geometry, (_, i) => reach(loose[i]!) < FLAPERON.end);
+    fixed.push({ geometry: tip, material: outer.material });
+    const [root, end] = FLAPERON.hinge.map(([x, y, z]) => new Vector3(side * x, y, z)) as [Vector3, Vector3];
+    const pivot = new Group();
+    pivot.name = `Flap_${letter}`;
+    pivot.position.copy(root);
+    const panel = mergeGeometries([inner.geometry, rest]);
+    addPieces(pivot, [{ geometry: panel, material: inner.material }, { geometry: flaperonNose(panel, root, end), material: inner.material }], root);
+    frame.add(pivot);
+    // From left to right on both sides, so that the same turn lowers both.
+    return { pivot, side, axis: end.clone().sub(root).multiplyScalar(side).normalize() };
+  });
+
   const brake = surfaces.find(({ pivot }) => pivot.name === 'AirBrake')!.pivot;
   const ram = createRam(brake);
   frame.add(ram.root);
@@ -260,39 +339,118 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     face.position.set(x, y, z + 0.08);
     const flame = createFlame(0.42, 7);
     flame.root.position.set(x, y, z + NOZZLE.length * 0.75);
-    frame.add(nozzle, face, flame.root);
-    return { nozzle, flame };
+    // It turns in its own leaning plane, about where it meets the pipe.
+    const swivel = new Group();
+    swivel.name = 'nozzle-swivel';
+    swivel.position.set(x, y, z);
+    for (const thing of [nozzle, flame.root]) thing.position.z -= z;
+    for (const thing of [nozzle, flame.root]) thing.position.x = thing.position.y = 0;
+    swivel.add(nozzle, flame.root);
+    frame.add(swivel, face);
+    const side = Math.sign(x);
+    return { nozzle, flame, swivel, side, axis: new Vector3(Math.cos(SWIVEL.lean), side * Math.sin(SWIVEL.lean), 0) };
   });
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), shown], crew, moveCrew, inside, panel: FLANKER_PANEL },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), shown, rim], crew, moveCrew, inside, panel: FLANKER_PANEL },
     update(pose) {
       moveHands(pose);
       moveCrew(pose);
       moveQuadrants(pose);
       const { gear, compression, steer, rolled, afterburner, time } = pose;
-      for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side);
+      const moving = movingOf(pose);
+      for (const { pivot, axis, side, move } of surfaces) pivot.rotation[axis] = move(pose, side, moving);
+      const front = -Math.max(pose.flaps * LEADING.flaps, moving.lead * LEADING.lead);
+      for (const { pivot, axis } of leading) pivot.quaternion.setFromAxisAngle(axis, front);
+      canopy.rotation.x = CANOPY.open * ease(moving.canopy);
+      for (const { pivot, side, axis } of flaperons) pivot.quaternion.setFromAxisAngle(axis, pose.flaps * FLAPERON.flaps - side * moving.roll * FLAPERON.roll);
       ram.update(pose.speedBrake);
-      const up = Math.min(1, (1 - gear) / (1 - DOOR_TIME));
+      const { up, shut: closed } = gearStages(gear);
       legs.forEach(({ pivot, slide, wheel, fold, twist, radius }, i) => {
         pivot.visible = gear > 0;
         pivot.rotation.x = up * fold;
-        slide.rotation.y = up * twist - (i === 0 ? steer * gear : 0);
-        slide.position.y = (compression[i]! - PARKED + (i === 0 ? wheels[0]![1] - wheels[1]![1] : 0)) * gear;
+        slide.rotation.y = up * twist - (i === 0 ? steer * (1 - up) : 0);
+        slide.position.y = (compression[i]! - PARKED + (i === 0 ? wheels[0]![1] - wheels[1]![1] : 0)) * (1 - up);
         wheel.rotation.x = -(rolled / radius) % (2 * Math.PI);
       });
       // The doors wait until the wheels are in.
-      const closed = 1 - Math.min(1, gear / DOOR_TIME);
       strut.update(closed);
       for (const { pivot, axis, shut, open } of doors) pivot.quaternion.setFromAxisAngle(axis, open + (shut - open) * closed);
       hot.emissiveIntensity = 0.08 + afterburner * 1.6;
-      for (const { nozzle, flame } of engines) {
+      for (const { nozzle, flame, swivel, side, axis } of engines) {
+        const { pitch, roll, yaw } = moving.vector;
+        swivel.quaternion.setFromAxisAngle(axis, SWIVEL.most * Math.max(-1, Math.min(1, -pitch - side * (roll * 0.5 + yaw * 0.5))));
         nozzle.morphTargetInfluences![0] = afterburner;
         flame.update(afterburner, time);
       }
     },
   };
+}
+
+/**
+ * The flaperon's round front, inside the wing, which the file does not have: without it there is a slot open to the sky once the flaperon is down.
+ * It is round about the hinge, from the panel's upper front edge to its lower one, and wears the plain paint of the skins.
+ */
+function flaperonNose(panel: BufferGeometry, root: Vector3, end: Vector3): BufferGeometry {
+  const [ALONG, ROUND] = [24, 8];
+  const [position, uv] = [panel.getAttribute('position'), panel.getAttribute('uv')];
+  const way = end.x - root.x;
+  // The corners on the front edge: how far along, and how high over the hinge.
+  const edges: { t: number; high: number }[][] = [[], []];
+  for (let i = 0; i < position.count; i++) {
+    const t = (position.getX(i) - root.x) / way;
+    const high = position.getY(i) - root.y - t * (end.y - root.y);
+    if (position.getZ(i) - root.z - t * (end.z - root.z) < 0.03 && Math.abs(high) > 0.02) edges[high > 0 ? 0 : 1]!.push({ t, high: Math.abs(high) });
+  }
+  if (edges.some((edge) => edge.length < 2)) throw new Error('The Su-30 file has no front edge on its flap');
+  // The middle of the largest triangle above and below: next to the edge the picture is full of seams.
+  const paints = [1, -1].map((up): [number, number] => {
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    const corners = panel.getIndex()!;
+    let [best, found]: [number, [number, number]] = [0, [0, 0]];
+    for (let i = 0; i < corners.count; i += 3) {
+      const at = [0, 1, 2].map((k) => corners.getX(i + k)) as [number, number, number];
+      [a, b, c].forEach((p, k) => p.fromBufferAttribute(position, at[k]!));
+      const size = up * b.sub(a).cross(c.sub(a)).y;
+      if (size > best) [best, found] = [size, [at.reduce((sum, n) => sum + uv.getX(n) / 3, 0), at.reduce((sum, n) => sum + uv.getY(n) / 3, 0)]];
+    }
+    return found;
+  });
+  const nearest = (edge: typeof edges[number], t: number) => edge.reduce((best, p) => (Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best));
+  /** The skin's height there, straight between the highest corners on both sides of the place. */
+  const height = (edge: typeof edges[number], t: number): number => {
+    const side = (from: typeof edge): typeof edge[number] | undefined => {
+      if (!from.length) return undefined;
+      const close = nearest(from, t);
+      return from.filter((p) => Math.abs(p.t - close.t) < 0.01).reduce((a, b) => (b.high > a.high ? b : a));
+    };
+    const [a, b] = [side(edge.filter((p) => p.t <= t)), side(edge.filter((p) => p.t > t))];
+    if (!a || !b) return (a ?? b)!.high;
+    return a.high + ((b.high - a.high) * (t - a.t)) / Math.max(1e-6, b.t - a.t);
+  };
+  const [place, paint, index]: [number[], number[], number[]] = [[], [], []];
+  for (let i = 0; i <= ALONG; i++) {
+    const t = i / ALONG;
+    // A hair inside the skins, so that nothing shows while it is up.
+    const [top, low] = edges.map((edge) => height(edge, t) - 0.004) as [number, number];
+    for (let k = 0; k <= ROUND; k++) {
+      const angle = (k / ROUND) * Math.PI;
+      const far = top + (low - top) * (k / ROUND);
+      place.push(root.x + t * way, root.y + t * (end.y - root.y) + far * Math.cos(angle), root.z + t * (end.z - root.z) - far * Math.sin(angle));
+      paint.push(...paints[k * 2 <= ROUND ? 0 : 1]!);
+      if (i === ALONG || k === ROUND) continue;
+      const a = i * (ROUND + 1) + k;
+      const b = a + ROUND + 1;
+      index.push(...(way > 0 ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1]));
+    }
+  }
+  const nose = new BufferGeometry();
+  nose.setAttribute('position', new Float32BufferAttribute(place, 3));
+  nose.setAttribute('uv', new Float32BufferAttribute(paint, 2));
+  nose.setIndex(index);
+  nose.computeVertexNormals();
+  return plain(nose);
 }
 
 /** The shell over one main wheel's bay between two places along the jet, shut. It wears the paint of the engine's side next to it. */

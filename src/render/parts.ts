@@ -1,5 +1,5 @@
 import {
-  Box3, BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InstancedMesh, type InterleavedBufferAttribute, type Material, Mesh,
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, type Group, type InstancedMesh, type InterleavedBufferAttribute, type Material, Mesh,
   MeshStandardMaterial, type Object3D, Uint32BufferAttribute, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -147,6 +147,39 @@ export function split(source: BufferGeometry, pick: (bounds: Box3, triangle: num
   }) as [BufferGeometry, BufferGeometry];
 }
 
+/** Cut a geometry along a plane, through its triangles. First what lies on the side `normal` points to, `far` along it, then the rest. */
+export function clip(source: BufferGeometry, normal: Vector3, far: number): [BufferGeometry, BufferGeometry] {
+  const index = source.getIndex()!;
+  const names = [['position', 3], ['normal', 3], ['uv', 2]] as const;
+  const halves = [0, 1].map(() => names.map((): number[] => []));
+  const point = new Vector3();
+  for (let i = 0; i < index.count; i += 3) {
+    const corners = [0, 1, 2].map((c) => {
+      const at = index.getX(i + c);
+      const values = names.map(([name, size]) => Array.from({ length: size }, (_, k) => source.getAttribute(name).getComponent(at, k)));
+      return { values, side: point.fromArray(values[0]!).dot(normal) - far };
+    });
+    halves.forEach((half, which) => {
+      const sign = which === 0 ? 1 : -1;
+      const kept: number[][][] = [];
+      corners.forEach((a, c) => {
+        const b = corners[(c + 1) % 3]!;
+        if (a.side * sign >= 0) kept.push(a.values);
+        if (a.side * b.side < 0) {
+          const t = a.side / (a.side - b.side);
+          kept.push(a.values.map((v, n) => v.map((x, k) => x + t * (b.values[n]![k]! - x))));
+        }
+      });
+      for (let k = 2; k < kept.length; k++) for (const corner of [kept[0]!, kept[k - 1]!, kept[k]!]) corner.forEach((v, n) => half[n]!.push(...v));
+    });
+  }
+  return halves.map((half) => {
+    const part = new BufferGeometry();
+    names.forEach(([name, size], n) => part.setAttribute(name, new Float32BufferAttribute(half[n]!, size)));
+    return plain(part);
+  }) as [BufferGeometry, BufferGeometry];
+}
+
 /** Bounds of the connected piece that each triangle belongs to. Corners in the same place are connected. */
 export function looseParts(source: BufferGeometry): Box3[] {
   const index = source.getIndex()!;
@@ -195,6 +228,130 @@ export function hingeOf(pieces: readonly Piece[], along: 'x' | 'y', edge: -1 | 0
     return { point: Math.abs(low.x) < Math.abs(high.x) ? low : high, axis: new Vector3(1, 0, 0) };
   }
   return { point: low, axis: high.sub(low).normalize() };
+}
+
+/**
+ * The hinge of a flap or slat with a round end that turns inside the wing: the middle of that roundness, near both ends of the panel, and not its tip,
+ * or the whole panel would drop and leave a hole. `edge` is the side it is on, `deep` how far in it lies at least, m.
+ */
+export function roundHinge(pieces: readonly Piece[], edge: -1 | 1, deep: number): { point: Vector3; axis: Vector3 } {
+  const { min, max } = boundsOf(pieces);
+  const centre = (x: number): Vector3 => {
+    const cuts: [number, number, number, number][] = [];
+    for (const { geometry } of pieces) {
+      const [position, index] = [geometry.getAttribute('position'), geometry.getIndex()!];
+      for (let i = 0; i < index.count; i += 3) {
+        const ends: number[] = [];
+        for (let k = 0; k < 3; k++) {
+          const [a, b] = [index.getX(i + k), index.getX(i + ((k + 1) % 3))];
+          const [from, to] = [position.getX(a), position.getX(b)];
+          if (from > x === to > x) continue;
+          const t = (x - from) / (to - from);
+          ends.push(position.getZ(a) + t * (position.getZ(b) - position.getZ(a)), position.getY(a) + t * (position.getY(b) - position.getY(a)));
+        }
+        if (ends.length === 4) cuts.push(ends as [number, number, number, number]);
+      }
+    }
+    const tip = Math.max(...cuts.flatMap(([z1, , z2]) => [z1 * edge, z2 * edge]));
+    for (let d = deep; d < 0.6; d += 0.005) {
+      const z = (tip - d) * edge;
+      const heights = cuts.filter(([z1, , z2]) => z1 > z !== z2 > z).map(([z1, y1, z2, y2]) => y1 + ((y2 - y1) * (z - z1)) / (z2 - z1));
+      const [low, high] = [Math.min(...heights), Math.max(...heights)];
+      if (heights.length > 1 && high - low > 0.05 && (high - low) / 2 <= d) return new Vector3(x, (low + high) / 2, z);
+    }
+    throw new Error('A flap has no round edge to turn on');
+  };
+  const [from, to] = [0.08, 0.92].map((k) => centre(min.x + (max.x - min.x) * k)) as [Vector3, Vector3];
+  return { point: from, axis: to.sub(from).normalize() };
+}
+
+/**
+ * What closes the slit behind a front edge, or before a flap, once it goes down: a sheet round the hinge from the panel's upper edge into the wing, `sweep` long, rad.
+ * It wears the paint at that edge. `edge` is the side the hinge is on, as in `hingeOf`.
+ */
+export function slitCover({ geometry, material }: Piece, point: Vector3, axis: Vector3, edge: -1 | 1, sweep: number): Piece {
+  const [ALONG, ROUND] = [24, 5];
+  const [position, uv, index] = [geometry.getAttribute('position'), geometry.getAttribute('uv'), geometry.getIndex()!];
+  const back = new Vector3(0, 0, edge).addScaledVector(axis, -axis.z * edge).normalize();
+  const up = back.clone().cross(axis).normalize();
+  if (up.y < 0) up.negate();
+  const place = new Vector3();
+  // Along the hinge, behind it, over it, and the paint.
+  const corners = Array.from({ length: position.count }, (_, i) => {
+    place.fromBufferAttribute(position, i).sub(point);
+    return [place.dot(axis), place.dot(back), place.dot(up), uv.getX(i), uv.getY(i)] as const;
+  });
+  const [first, last] = [Math.min(...corners.map((c) => c[0])), Math.max(...corners.map((c) => c[0]))];
+  const [places, paints, faces]: [number[], number[], number[]] = [[], [], []];
+  let joined = false;
+  for (let i = 0; i <= ALONG; i++) {
+    const t = first + (last - first) * (0.002 + (0.996 * i) / ALONG);
+    // The panel cut across there: its upper edge at the hinge is the place furthest back that lies over it.
+    let found: number[] | undefined;
+    for (let k = 0; k < index.count; k += 3) {
+      const [a, b, c] = [corners[index.getX(k)]!, corners[index.getX(k + 1)]!, corners[index.getX(k + 2)]!];
+      if (a[0] > t === b[0] > t && b[0] > t === c[0] > t) continue;
+      const ends = ([[a, b], [b, c], [c, a]] as const).filter(([p, q]) => p[0] > t !== q[0] > t)
+        .map(([p, q]) => p.map((v, n) => v + ((q[n]! - v) * (t - p[0])) / (q[0] - p[0]))).sort((p, q) => q[1]! - p[1]!);
+      const [rear, front] = ends as [number[], number[]];
+      const long = rear[1]! - front[1]!;
+      // Only skin that lies flat: the walls at the joint are painted black.
+      if (long < 0.01 || Math.abs(rear[2]! - front[2]!) > long || rear[2]! < 0.008 || rear[2]! > 0.2 || Math.abs(rear[1]!) > 0.15) continue;
+      if (found && rear[1]! <= found[1]!) continue;
+      const inward = Math.min(0.8, 0.05 / long);
+      found = [t, rear[1]!, rear[2]!, rear[3]! + (front[3]! - rear[3]!) * inward, rear[4]! + (front[4]! - rear[4]!) * inward];
+    }
+    if (!found) {
+      joined = false;
+      continue;
+    }
+    // A hair under the skin, so that nothing shows while it is up.
+    const [far, start] = [Math.hypot(found[1]!, found[2]!) - 0.006, Math.atan2(found[2]!, found[1]!)];
+    const row = places.length / 3;
+    for (let k = 0; k <= ROUND; k++) {
+      const angle = start - (sweep * k) / ROUND;
+      place.copy(point).addScaledVector(axis, t).addScaledVector(up, far * Math.sin(angle)).addScaledVector(back, far * Math.cos(angle));
+      places.push(place.x, place.y, place.z);
+      paints.push(found[3]!, found[4]!);
+      if (!joined || k === ROUND) continue;
+      const [a, b] = [row - ROUND - 1 + k, row + k];
+      faces.push(...(edge > 0 ? [a, a + 1, b, b, a + 1, b + 1] : [a, b, a + 1, b, b + 1, a + 1]));
+    }
+    joined = true;
+  }
+  const sheet = new BufferGeometry();
+  sheet.setAttribute('position', new Float32BufferAttribute(places, 3));
+  sheet.setAttribute('uv', new Float32BufferAttribute(paints, 2));
+  sheet.setIndex(faces);
+  sheet.computeVertexNormals();
+  return { geometry: plain(sheet), material };
+}
+
+/** A square bar along the open edges of a sheet, `thick` wide: the frame of a pane of glass. */
+export function frameRound(sheet: BufferGeometry, thick: number): BufferGeometry {
+  const [position, index] = [sheet.getAttribute('position'), sheet.getIndex()!];
+  const key = (i: number): string => [position.getX(i), position.getY(i), position.getZ(i)].map((v) => Math.round(v * 500)).join();
+  const edges = new Map<string, { count: number; from: number; to: number }>();
+  for (let i = 0; i < index.count; i++) {
+    const [from, to] = [index.getX(i), index.getX(i % 3 === 2 ? i - 2 : i + 1)];
+    const name = [key(from), key(to)].sort().join('|');
+    const known = edges.get(name);
+    if (known) known.count++;
+    else edges.set(name, { count: 1, from, to });
+  }
+  const bars: BufferGeometry[] = [];
+  const [a, b] = [new Vector3(), new Vector3()];
+  for (const { count, from, to } of edges.values()) {
+    if (count !== 1) continue;
+    a.fromBufferAttribute(position, from);
+    b.fromBufferAttribute(position, to);
+    const length = a.distanceTo(b);
+    if (length < 0.004) continue;
+    const bar = new BoxGeometry(thick, thick, length + thick * 0.5);
+    bar.lookAt(b.clone().sub(a)).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    bars.push(plain(bar));
+  }
+  return mergeGeometries(bars);
 }
 
 export interface Bay {

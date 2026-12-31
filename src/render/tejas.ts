@@ -12,9 +12,9 @@ export const TEJAS_FILE = 'models/tejas_animated.glb';
 const TEJAS: JetSpec = {
   label: 'Tejas',
   legs: [
-    { name: 'Gear_Nose', hinge: [-0.02, -0.5, -1.78], axis: [1, 0, 0], fold: 1.61, move: [0, 0, 0] },
-    { name: 'Gear_L', hinge: [-0.56, -0.48, 1.68], axis: [0.88, -0.46, -0.1], fold: 2.18, move: [0, 0, 0], with: ['Brace_L'] },
-    { name: 'Gear_R', hinge: [0.56, -0.48, 1.68], axis: [0.88, 0.46, 0.1], fold: 2.18, move: [0, 0, 0], with: ['Brace_R'] },
+    { name: 'Gear_Nose', hinge: [-0.02, -0.5, -1.78], axis: [1, 0, 0], fold: 1.61, move: [0, 0.08, 0] },
+    { name: 'Gear_L', hinge: [-0.56, -0.48, 1.68], axis: [0.881, -0.467, -0.08], fold: 2.301, move: [0.01, 0.04, 0], with: ['Brace_L'] },
+    { name: 'Gear_R', hinge: [0.56, -0.48, 1.68], axis: [0.881, 0.467, 0.08], fold: 2.301, move: [-0.01, 0.04, 0], with: ['Brace_R'] },
   ],
   doors: [
     { name: 'Door_Nose_L', shut: 1.7, leg: 0, stays: true }, { name: 'Door_Nose_R', shut: -1.67, leg: 0, stays: true },
@@ -27,10 +27,10 @@ const TEJAS: JetSpec = {
   surfaces: [
     {
       parts: [...both('Elevon_*_Inner'), ...both('Elevon_*_Outer')],
-      move: ({ pitch, roll, flaps }, side) => flaps * 0.15 - pitch * 0.3 - side * roll * 0.25,
+      move: ({ flaps }, side, { pitch, roll }) => flaps * 0.15 - pitch * 0.3 - side * roll * 0.25,
     },
-    { parts: [...both('Slat_*_Inner'), ...both('Slat_*_Mid'), ...both('Slat_*_Outer')], move: ({ flaps }) => -flaps * 0.3 },
-    { parts: [{ name: 'Rudder', side: 0 }], move: ({ yaw }) => yaw * 0.35 },
+    { parts: [...both('Slat_*_Inner'), ...both('Slat_*_Mid'), ...both('Slat_*_Outer')], move: ({ flaps }, _, { lead }) => -Math.max(flaps, lead) * 0.3 },
+    { parts: [{ name: 'Rudder', side: 0 }], move: (_, __, { yaw }) => yaw * 0.35 },
     { parts: both('AirBrake_*'), move: ({ speedBrake }) => -speedBrake * 0.98 },
   ],
   // The file's own panels stand proud of the body over the main bays, and leave a slot behind the nose doors.
@@ -43,6 +43,7 @@ const TEJAS: JetSpec = {
   ],
   // The file leaves the canopy slightly open. This sets it between the windscreen and the frame behind the seat.
   settle: [{ name: 'Canopy', turn: -0.16, stretch: 1.075, shift: [0, 0.033, 0.145] }],
+  canopy: { name: 'Canopy', hinge: [0.43, 0.4, -2.3], open: 1.15 },
   brakeRods: ['AirBrakeRod_L', 'AirBrakeRod_R'],
   // The file paints the inside like the outside, and has no stick, so from the seat another takes its place.
   cockpit: {
