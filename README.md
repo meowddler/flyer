@@ -1,7 +1,7 @@
 # Flyer
 
 A browser-based 3D jet dogfighting game built with Three.js, TypeScript and Vite.
-It is built in layers. Layers 1 (flight) and 2 (airbase) are ready to fly: four jets, an airbase with two runways and four squadrons, take-off and landing. A second base lies in the snowy mountains across the strait, and every jet has its crew.
+It is built in layers. Flight, the airbases, combat against one enemy and G effects are ready: four jets, an airbase with two runways and four squadrons, take-off and landing, guns, missiles and flares. A second base lies in the snowy mountains across the strait, and every jet has its crew.
 
 ## Run it
 
@@ -101,8 +101,8 @@ the jet is really going. Words such as `GEAR DOWN` or `AIR BRAKE` appear below o
 5 degrees, speed with angle of attack (`α`), Mach and G on the left, and altitude with feet per minute on the right. `HIGH AOA` and `STALL`
 appear in a box under the nose mark. With the wheels down, a yellow line marks the 3 degree glide path.
 
-The speed is indicated airspeed, as in a real cockpit. It reads lower than true speed when you are high, and the jet
-stalls near 125 on it at any height in level flight. A flight computer limits hard pulls to 9 G and stops them short
+The speed is true airspeed, so it moves together with the Mach number. In level flight the jet stalls near 125 knots low down,
+and at a higher reading when you are high. A flight computer limits hard pulls to 9 G and stops them short
 of the stall, so expect a `STALL` warning only when you get slow.
 
 ## Take-off and landing

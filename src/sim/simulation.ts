@@ -32,6 +32,11 @@ export class Simulation {
     this.respawn();
   }
 
+  /** The next step brings it back after a crash. */
+  get returning(): boolean {
+    return this.flight.crashed && this.crashTime + STEP >= RESPAWN_DELAY;
+  }
+
   respawn(): void {
     this.flight = createFlightState(this.spec, this.spawn);
     this.crashTime = 0;

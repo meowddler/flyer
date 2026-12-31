@@ -303,7 +303,9 @@ export class Hud {
     style.rows.forEach((row, i) => say(rows[row][0], -box.outer, lines[i]!, small, 'left', rows[row][1]));
     const climb = Math.round((flight.velocity.y * FEET * 60) / 100) * 100;
     say(`${climb < 0 ? '-' : '+'}${Math.abs(climb)}`, box.outer, lines[0]!, small, 'right');
-    if (feet < 500 && !flight.onGround) say(`R ${feet}`, box.outer, lines[1]!, small, 'right');
+    // Over the land below, not over the airbase.
+    const over = Math.round(Math.max(0, flight.position.y - frame.parkedHeight - (frame.land ?? 0)) * FEET);
+    if (over < 500 && !flight.onGround) say(`R ${over}`, box.outer, lines[1]!, small, 'right');
     // Under the nose mark: with the nose this high the path marker is far below, so the place is free.
     const warning = wingWarning(flight, frame.relaxedAlphaDeg, true);
     const missile = frame.gun?.warning === 'missile' && warning !== 'STALL';

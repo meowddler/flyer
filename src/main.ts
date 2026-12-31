@@ -58,9 +58,9 @@ const SEAT_NEAR = 0.03;
 const HEAD_BOW = 0.15;
 /** The aiming circle shows when the enemy is this near, m. */
 const GUN_REACH = 1400;
-/** Standing on its wheels, as on the apron. */
 /** The barrels are driven until this long after the last round, s: several times the gap between two. */
 const TRIGGER_GAP = 0.05;
+/** Standing on its wheels, as on the apron. */
 const PARKED: JetPose = {
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0,
 };
@@ -89,10 +89,16 @@ function startGame(): void {
   /** The chosen base when it is not the first one, and the middle of either. */
   const outpost = (): Outpost | null => (settings.base === 'mountain' ? HOME_BASE.others?.[0] ?? null : null);
   const baseMiddle = (): { x: number; z: number } => outpost() ?? middleOf(HOME_BASE.runways[0]);
+  /** The starts that are in a shelter: there the canopy is open. The settings may say something else by the time of a respawn. */
+  const sheltered = new WeakSet<Spawn>();
   /** Where a flight in this jet begins: with its squadron, or in the air. */
   const spawnFor = (jet: AircraftSpec): Spawn => {
     const place = placeOf(settings);
-    if (place !== 'air') return startAtBase(HOME_BASE, outpost(), jet.id, place);
+    if (place !== 'air') {
+      const spawn = startAtBase(HOME_BASE, outpost(), jet.id, place);
+      if (place === 'shelter') sheltered.add(spawn);
+      return spawn;
+    }
     const { x, z } = baseMiddle();
     return { ...HOME_BASE.starts.air, position: { x, y: HIGH_START[settings.base], z } };
   };
@@ -566,12 +572,12 @@ function startGame(): void {
   };
   /** Make the jet on show the one being flown. */
   const launch = (next: Jet, spawn = spawnFor(next.spec)): void => {
-    flownFrom = settings.base;
     apron.show(null);
     shown = wanted = null;
     chooser.hide();
     menu.hide();
     if (next !== flown) {
+      flownFrom = settings.base;
       if (flown) {
         flown.model.root.removeFromParent();
         flown.model.cockpit.view.removeFromParent();
@@ -655,9 +661,10 @@ function startGame(): void {
     menu.hide();
     const marks: Mark[] = [];
     if (flown) {
+      const nose = new Vector3(0, 0, -1).applyQuaternion(flown.model.root.quaternion);
       const mark = (kind: Mark['kind'], { position: { x, z }, velocity }: FlightState): Mark => ({ kind, x, z, heading: Math.atan2(velocity.x, -velocity.z) });
       if (combat && !combat.enemy.flight.crashed) marks.push(mark('enemy', combat.enemy.flight));
-      marks.push(simulation.flight.airspeed > 1 ? mark('me', simulation.flight) : { ...mark('me', simulation.flight), heading: simulation.spawn.heading });
+      marks.push(simulation.flight.airspeed > 1 ? mark('me', simulation.flight) : { ...mark('me', simulation.flight), heading: Math.atan2(nose.x, -nose.z) });
     }
     map.show(marks, settings.mode === 'free');
   };
@@ -806,6 +813,8 @@ function startGame(): void {
       if (settings.time !== lit) dissolve(setTime);
       setVolume();
       setMode();
+      // Practice begins in the air, also after a crash in a flight that began on the ground.
+      if (flown && settings.base === flownFrom) simulation.spawn = newSpawn();
       combat?.setLevel(settings.enemy);
       saveSettings(settings);
     },
@@ -985,9 +994,9 @@ function startGame(): void {
     if (simulation.spawnCount !== lastSpawn) {
       lastSpawn = simulation.spawnCount;
       input.reset(simulation.spawn.throttle, flight.gear > 0);
-      gearNote.at = -Infinity;
+      gearNote.at = soundNote = -Infinity;
       rig.snap(orientation);
-      jacks.reset(flight.onGround && parked === 'shelter');
+      jacks.reset(sheltered.has(simulation.spawn));
       // After being shot down, somewhere else. Another base waits for a restart, which has its land ready.
       if (settings.base === flownFrom) simulation.spawn = newSpawn();
       flights++;

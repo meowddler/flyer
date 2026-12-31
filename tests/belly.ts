@@ -59,4 +59,3 @@ export function hangsOut(part: Object3D, belly: Map<string, number>): { depth: n
   worst.share = out / Math.max(1, all);
   return worst;
 }
-export const skinAt = (belly: Map<string, number>, x: number, z: number): number | undefined => belly.get(key(x, z));

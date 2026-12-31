@@ -203,10 +203,20 @@ const highestNear = (field: Airfield | null, x: number, z: number): number =>
 
 /** Anywhere in the circle, pointing anywhere, well above the land. `chance` gives numbers from 0 up to 1. */
 export function placeInArena(middle: { x: number; z: number }, chance: () => number, field: Airfield | null = null): { position: Vec3; heading: number } {
+  return aboveLand(spotInArena(middle, chance), field);
+}
+
+/** The same without a look at the land, which takes long: for trying many places. */
+export function spotInArena(middle: { x: number; z: number }, chance: () => number): { position: Vec3; heading: number } {
   const [way, out] = [chance() * 2 * Math.PI, Math.sqrt(chance()) * ARENA.radius];
   const height = ARENA.low + chance() * (ARENA.high - ARENA.low);
   const [x, z] = [middle.x + Math.sin(way) * out, middle.z - Math.cos(way) * out];
-  return { position: vec3(x, Math.max(height, highestNear(field, x, z) + CLEAR_START), z), heading: chance() * 2 * Math.PI };
+  return { position: vec3(x, height, z), heading: chance() * 2 * Math.PI };
+}
+
+/** The same place, lifted well above the land if it is not. */
+export function aboveLand({ position: { x, y, z }, heading }: { position: Vec3; heading: number }, field: Airfield | null): { position: Vec3; heading: number } {
+  return { position: vec3(x, Math.max(y, highestNear(field, x, z) + CLEAR_START), z), heading };
 }
 
 export const middleOf = ({ minX, maxX, minZ, maxZ }: Area): { x: number; z: number } => ({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 });

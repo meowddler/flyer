@@ -1,6 +1,6 @@
 import { Ace, type Level, SKILLS } from './ace';
 import type { AircraftSpec } from './aircraft';
-import { ARENA, inBuilding, isBuried, isClear, middleOf, placeInArena, surfaceAt } from './airfield';
+import { aboveLand, ARENA, inBuilding, isBuried, isClear, middleOf, spotInArena, surfaceAt } from './airfield';
 import { Drone } from './drone';
 import { type Flare, Flares, type FlareSpec, foolChance } from './flares';
 import type { FlightInputs, FlightState, Spawn } from './flight';
@@ -182,7 +182,8 @@ export class Combat {
     if (player.spawnCount !== me.spawns) this.restart();
     let { enemy } = this;
     const lost = apart(enemy.flight, player.flight) > LOST;
-    if (enemy.flight.crashed || lost) enemy.spawn = this.somewhere(player);
+    // Only when it is about to come back: a search in every step of the wait made the picture stutter after each kill.
+    if (enemy.returning || lost) enemy.spawn = this.somewhere(player);
     if (lost && !enemy.flight.crashed) enemy.respawn();
     const { flight } = player;
     this.aloft = flight.onGround || flight.crashed ? 0 : this.aloft > 0 || flight.position.y > PEACE_HEIGHT ? this.aloft + STEP : 0;
@@ -279,16 +280,16 @@ export class Combat {
     const base = player.field ? middleOf(player.field.runways[0]) : p;
     // A player who has left the airbase behind takes the circle along.
     const middle = Math.hypot(p.x - base.x, p.z - base.z) < ARENA.radius + FARTHEST ? base : p;
-    let best = placeInArena(middle, this.chance, player.field);
+    let best = spotInArena(middle, this.chance);
     const wrong = ({ position: { x, z } }: typeof best): number => {
       const far = Math.hypot(x - p.x, z - p.z);
       return Math.max(0, NEAREST - far, far - FARTHEST);
     };
     for (let i = 0; i < 60 && wrong(best) > 0; i++) {
-      const other = placeInArena(middle, this.chance, player.field);
+      const other = spotInArena(middle, this.chance);
       if (wrong(other) < wrong(best)) best = other;
     }
-    return { ...best, airspeed: 180, throttle: 0.6 };
+    return { ...aboveLand(best, player.field), airspeed: 180, throttle: 0.6 };
   }
 
   private fire(side: Fighter): void {

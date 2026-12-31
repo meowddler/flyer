@@ -56,9 +56,9 @@ function recorder() {
   return { pen, marks, squares, clip: () => clip };
 }
 
-interface Case { pitch?: number; bank?: number; heading?: number; alpha?: number; lookYaw?: number; lookPitch?: number; size?: [number, number]; gear?: number; paused?: boolean; stalled?: boolean; gun?: object }
+interface Case { pitch?: number; bank?: number; heading?: number; alpha?: number; lookYaw?: number; lookPitch?: number; size?: [number, number]; gear?: number; paused?: boolean; stalled?: boolean; gun?: object; height?: number; land?: number }
 
-function draw(id: string, { pitch = 0, bank = 0, heading = 0, alpha = 3, lookYaw = 0, lookPitch = -8, size = [1440, 810], gear = 0, paused = false, stalled = false, gun }: Case) {
+function draw(id: string, { pitch = 0, bank = 0, heading = 0, alpha = 3, lookYaw = 0, lookPitch = -8, size = [1440, 810], gear = 0, paused = false, stalled = false, gun, height = 12800, land }: Case) {
   const spec = AIRCRAFT.find((a) => a.id === id)!;
   const { pen, marks, clip, squares } = recorder();
   const hud = new Hud({ getContext: () => pen, width: 0, height: 0 } as unknown as HTMLCanvasElement);
@@ -70,12 +70,12 @@ function draw(id: string, { pitch = 0, bank = 0, heading = 0, alpha = 3, lookYaw
   const velocity = new Vector3(0, -Math.sin(alpha * RAD), -Math.cos(alpha * RAD)).multiplyScalar(330).applyQuaternion(orientation);
   hud.draw({
     flight: {
-      velocity, airspeed: 330, position: { x: 0, y: 12800, z: 0 }, alpha: alpha * RAD, mach: 1.12, g: -10.5, gear, speedBrake: 1, onGround: false,
+      velocity, airspeed: 330, position: { x: 0, y: height, z: 0 }, alpha: alpha * RAD, mach: 1.12, g: -10.5, gear, speedBrake: 1, onGround: false,
       crashed: false, stalled, touchdown: null, time: 0.3, gLimited: false,
     },
     orientation, camera, throttle: 1, afterburnerThreshold: 0.9, relaxedAlphaDeg: 20, maxG: 9, mouse: null, withJet: true, seated: true,
     glass: spec.hudGlass, style: styleOf(id), paused, steerKey: '', target: null, cameraName: '', parkedHeight: 2, maxSinkRate: 6, gearDown: true, wheelsBraked: false,
-    gearNote: null, stats: null, gun,
+    gearNote: null, stats: null, gun, land,
   } as unknown as HudFrame);
   return { marks, squares, clip: clip(), camera, outline: outlineOf(spec.hudGlass!) };
 }
@@ -158,6 +158,14 @@ describe.each(AIRCRAFT.map((a) => a.id))('the head-up display of the %s', (id) =
       }
     }
     expect(draw(id, { pitch: 2, gear: 1 }).marks.filter(({ kind }) => kind === '3°')).toHaveLength(2);
+  });
+
+  it('counts the last feet over the land below, not over the airbase', () => {
+    const low = (at: Case): string[] => draw(id, at).marks.map(({ kind }) => kind).filter((kind) => kind.startsWith('R '));
+    // 100 m over a valley 1,500 m up, over the airbase, and over a hill's foot far below it.
+    expect(low({ height: 1602, land: 1500 })).toEqual(['R 328']);
+    expect(low({ height: 102 })).toEqual(['R 328']);
+    expect(low({ height: 102, land: -200 })).toEqual([]);
   });
 
   it('leaves the margins free, and letters large enough to read', () => {

@@ -152,6 +152,22 @@ describe('after a fight', () => {
     expect(position.y).toBeGreaterThanOrEqual(ARENA.low - 1);
   });
 
+  it('looks for a place for the next one only once, when it comes in, and not all the while: that made the picture stutter', () => {
+    const { player, combat } = meet();
+    const { enemy } = combat;
+    for (const lap of [0, 1]) {
+      const [before, count] = [enemy.spawn, enemy.spawnCount];
+      enemy.flight.crashed = true;
+      let steps = 0;
+      const places = new Set<unknown>();
+      for (; enemy.spawnCount === count && steps < 4 / STEP; steps++) { places.add(enemy.spawn); player.step(air); combat.step(false); }
+      expect([...places], `${lap}`).toEqual([before]);
+      expect(steps * STEP).toBeCloseTo(3, 1);
+      expect(enemy.spawn).not.toBe(before);
+      expect(enemy.flight.position).toEqual(enemy.spawn.position);
+    }
+  });
+
   it('enemies come in anywhere in the circle round the runway, pointing anywhere, never on top of the player', () => {
     const middle = middleOf(HOME_BASE.runways[0]);
     const sides = new Set<number>();

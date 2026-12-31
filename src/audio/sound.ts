@@ -153,7 +153,7 @@ export class Sound {
   private readonly alert = new WarningTune();
   private warned: { part: WarningPart; source: AudioBufferSourceNode | null } = { part: null, source: null };
   private nextWarning = 0;
-  private before: { ammo: number; enemyAmmo: number; struck: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
+  private before: { time: number; ammo: number; enemyAmmo: number; struck: number; sinceHit: number; crashed: boolean; gear: number; brake: number; burner: number; touchdown: unknown } | null = null;
 
   /** Browsers allow sound only after a click or key press, so this is called from one. */
   wake(): void {
@@ -240,6 +240,8 @@ export class Sound {
     if (enemy) this.aim(this.enemyGun, gunAt(enemy, frame.ear, false), 1, lateness(gap), enemy.barrels);
     else this.ease(this.enemyGun.spin.gain.gain, 0, 0.05);
 
+    // A new flight has nothing to compare with: its gear has not moved.
+    if (this.before && flight.time < this.before.time) this.before = null;
     const { before } = this;
     // The gear and the speed brake are moved by the same kind of motor, the brake by a small one.
     const braking = before !== null && !flight.crashed && flight.speedBrake !== before.brake;
@@ -261,7 +263,7 @@ export class Sound {
     }
     for (const gun of [this.gun, this.enemyGun]) if (gun.burst && ctx.currentTime > gun.last + GUN_HOLD) this.cease(gun);
     this.before = {
-      ammo: frame.ammo, enemyAmmo: enemy?.ammo ?? 0, struck: frame.struck, sinceHit: frame.sinceHit, crashed: flight.crashed, gear: flight.gear,
+      time: flight.time, ammo: frame.ammo, enemyAmmo: enemy?.ammo ?? 0, struck: frame.struck, sinceHit: frame.sinceHit, crashed: flight.crashed, gear: flight.gear,
       brake: flight.speedBrake, burner: flight.afterburner, touchdown: flight.touchdown,
     };
     for (const { kind, position } of frame.events) {
