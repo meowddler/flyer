@@ -1,6 +1,7 @@
 import type { FlightState } from '../sim/flight';
 import type { Warning } from '../sim/combat';
-import { clamp, type Vec3 } from '../sim/math';
+import type { Missile } from '../sim/missile';
+import { clamp, length, normalize, type Quat, rotateInverse, type Vec3, vec3 } from '../sim/math';
 
 /** How loud and how high everything that sounds without a break is, 0 to 1 unless noted. */
 export interface Mix {
@@ -60,6 +61,53 @@ export function outrun(jet: { position: Vec3; velocity: Vec3; mach: number }, ea
   const way = Math.abs(slow) < 0.0001 ? gap ** 2 / (-2 * ahead) : (mach * ahead + Math.sqrt(root)) / slow;
   return Math.min(1, loudnessAt(way) / loudnessAt(gap));
 }
+
+/** Speed of sound, m/s, near enough at any height for the ear. */
+const SOUND = 340;
+
+/** How far to one side a sound straight from there goes. */
+const SIDE = 0.65;
+
+/** Where sounds are heard: the camera. */
+export interface Ear {
+  position: Vec3;
+  facing: Quat;
+}
+
+/** How a missile reaches the ear. */
+export interface Heard {
+  /** 0 to 1. */
+  loud: number;
+  /** Air swallows the high notes on the way: what is left ends here, Hz. */
+  tone: number;
+  /** From the left, -1, to the right, 1. Never all the way, or the other ear hears nothing. */
+  side: number;
+}
+
+/** How something that flies reaches the ear. At `reach`, m, half of it is left. */
+function heardFrom({ position: p, velocity: v }: { position: Vec3; velocity: Vec3 }, { reach, fall }: { reach: number; fall: number }, ear: Ear, riding: boolean): Heard {
+  const away = vec3(p.x - ear.position.x, p.y - ear.position.y, p.z - ear.position.z);
+  const gap = Math.max(0.1, length(away));
+  const way = normalize(rotateInverse(vec3(), ear.facing, away));
+  return {
+    loud: (1 / (1 + (gap / reach) ** fall)) * (riding ? 1 : outrun({ position: p, velocity: v, mach: length(v) / SOUND }, ear.position)),
+    // Close by nothing is lost. What is behind the head is a little dull.
+    tone: (900 + 19000 / (1 + (gap / 320) ** 2)) * (1 - 0.45 * Math.max(0, way.z)),
+    side: way.x * SIDE,
+  };
+}
+
+/** `riding` is the player's own missile heard from the jet or a camera that flies with it: they ride along with its noise, so it does not outrun them. Far louder than a jet, so it carries farther. */
+export const missileAt = (missile: Pick<Missile, 'position' | 'velocity'>, ear: Ear, riding: boolean): Heard => heardFrom(missile, { reach: 260, fall: 1.35 }, ear, riding);
+
+/** A gun, from its muzzle. `riding` is the pilot's own, from the seat. */
+export const gunAt = (gun: { position: Vec3; velocity: Vec3 }, ear: Ear, riding: boolean): Heard => heardFrom(gun, { reach: 130, fall: 1.3 }, ear, riding);
+
+/** How loud the turning barrels are next to the rounds, and how high: `speed` is theirs, 0 still to 1. Under the rounds they step back. */
+export const barrelsAt = (speed: number, firing: boolean): { loud: number; pitch: number } => ({ loud: speed ** 1.4 * (firing ? 1.05 : 2.1), pitch: Math.max(0.06, speed) });
+
+/** How deaf the blast of a missile leaves the pilot so many seconds after it, 0 to 1: at once, and gone within two. */
+export const deafness = (since: number): number => (since < 0 ? 0 : Math.exp(-((since / 0.75) ** 2)));
 
 /** The player's rounds striking the enemy: metal tearing close by, and still just there far away, so that no hit is missed. */
 export const strikeLoudness = (distance: number): number => clamp(loudnessAt(distance) * 2.2, 0.4, 1);

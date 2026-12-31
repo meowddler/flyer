@@ -8,6 +8,7 @@ import { Boot } from './hud/boot';
 import { Chooser } from './hud/chooser';
 import { ControlsList } from './hud/controls-list';
 import { Clicks } from './audio/clicks';
+import { BarrelSpin } from './audio/barrels';
 import { Sound } from './audio/sound';
 import { bearingTo, groundWarning, Hud, type HudFrame, KNOTS } from './hud/hud';
 import { HUD_STYLES } from './hud/hud-styles';
@@ -56,6 +57,8 @@ const HEAD_BOW = 0.15;
 /** The aiming circle shows when the enemy is this near, m. */
 const GUN_REACH = 1400;
 /** Standing on its wheels, as on the apron. */
+/** The barrels are driven until this long after the last round, s: several times the gap between two. */
+const TRIGGER_GAP = 0.05;
 const PARKED: JetPose = {
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 1, flaps: 0, compression: [0.05, 0.11, 0.11], steer: 0, rolled: 0, time: 0,
 };
@@ -144,6 +147,8 @@ function startGame(): void {
   let combat: Combat | null = null;
   let rival: Rival | null = null;
   const rivalPosition = new Vector3();
+  /** How fast the barrels of both sides' guns turn, for the sound. */
+  const [barrels, rivalBarrels] = [new BarrelSpin(), new BarrelSpin()];
   const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
   const vapours = { me: new JetVapour(scene, environment.palette), foe: new JetVapour(scene, environment.palette) };
   const missiles = new Missiles(scene, MISSILE.count);
@@ -975,6 +980,10 @@ function startGame(): void {
     const events = combat?.events.splice(0) ?? [];
     changeRival();
     const foe = combat && rival && combat.enemy.flight;
+    if (!paused) {
+      barrels.update(!flight.crashed && (combat?.me.sinceShot ?? Infinity) < TRIGGER_GAP, dt);
+      rivalBarrels.update(!!foe && !foe.crashed && combat!.foe.sinceShot < TRIGGER_GAP, dt);
+    }
     if (combat && rival && foe) {
       const { enemy } = combat;
       const { root } = rival.model;
@@ -998,7 +1007,7 @@ function startGame(): void {
       ], [
         { position: muzzleOf(spec, position, orientation), facing: orientation, sinceShot: flight.crashed ? Infinity : combat.me.sinceShot },
         { position: muzzleOf(enemy.spec, rivalPosition, root.quaternion), facing: root.quaternion, sinceShot: foe.crashed ? Infinity : combat.foe.sinceShot },
-      ], rig.camera.quaternion);
+      ], rig.camera.quaternion, environment.palette.uNight.value);
     } else contacts.length = landmarks.length;
     const target = tracking === 'runway' ? landmark : tracking === 'enemy' && foe ? rivalPosition : null;
 
@@ -1022,13 +1031,16 @@ function startGame(): void {
     // It is drawn on level ground only: that of an airbase.
     if (land !== 0 && land !== SECOND_BASE.height) environment.airbase.jetShade.mesh.visible = false;
     const seated = rig.mode === 'cockpit';
+    // The fly-by camera stands still, the others fly along.
+    const riding = rig.mode !== 'flyby';
     if (!paused) {
       sound.update({
-        jet: spec.id, flight, shaking: buffet, seated, ear: rig.camera.position, events, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
+        jet: spec.id, flight, shaking: buffet, seated, events,
+        ear: { position: rig.camera.position, facing: rig.camera.quaternion }, riding, ammo: combat?.me.ammo ?? 0, struck: combat?.me.struck ?? 0,
         sinceHit: combat?.foe.sinceHurt ?? Infinity, warning: combat?.warning ?? null,
-        missiles: combat?.missilesLeft ?? 0, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
-        enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, velocity: foe.velocity, mach: foe.mach, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo } : null,
-        awake: simulation.body.out === 0,
+        missiles: { mine: combat?.mine.missiles ?? [], theirs: combat?.theirs.missiles ?? [] }, lock: combat && combat.missilesLeft > 0 ? combat.lock.progress : 0,
+        enemy: combat && foe && !foe.crashed ? { jet: combat.enemy.spec.id, position: rivalPosition, velocity: foe.velocity, mach: foe.mach, power: foe.power, afterburner: foe.afterburner, ammo: combat.foe.ammo, barrels: rivalBarrels.speed } : null,
+        awake: simulation.body.out === 0, muzzle: muzzleOf(spec, position, orientation), barrels: barrels.speed,
         ground: groundWarning(flight, { parkedHeight: standing, maxSinkRate: spec.gear.maxSinkRate, gearDown: controls.gear, land, impact }),
       });
     }
@@ -1092,10 +1104,10 @@ function startGame(): void {
       gearNote: Math.abs(flight.time - soundNote) < 1.5 ? (settings.muted ? 'SOUND OFF' : 'SOUND ON') : flight.time - gearNote.at < 2.5 ? gearNote.text : null,
       withJet: rig.mode !== 'flyby',
       glass: seated && jet.cockpit.panel ? spec.hudGlass : null,
+      style: jet.cockpit.panel && HUD_STYLES[jet.cockpit.panel.look],
       paused,
       seated,
       steerKey: keyName(settings.keys.mouseSteer[0]!),
-      style: jet.cockpit.panel && HUD_STYLES[jet.cockpit.panel.look],
       target: target && !(target === rivalPosition && foe?.crashed)
         ? { name: target === landmark ? 'RUNWAY' : 'ENEMY', position: target, distance: target.distanceTo(position) } : null,
       gun: combat && foe ? gunFrame(combat, position, orientation) : null,

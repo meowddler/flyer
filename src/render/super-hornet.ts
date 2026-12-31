@@ -1,5 +1,5 @@
 import {
-  Box3, type BufferGeometry, CircleGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
+  Box3, type BufferGeometry, CircleGeometry, CylinderGeometry, Group, type Material, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
 import { glassOf } from './cockpits';
@@ -8,7 +8,7 @@ import { createFlame } from './flames';
 import { buildHornetCockpit } from './hornet-cockpit';
 import type { JetModel, JetPose } from './models';
 import { HORNET_PANEL } from './panels';
-import { addPieces, boundsOf, hingeOf, type Piece, plain, split } from './parts';
+import { addPieces, boundsOf, hingeOf, Kit, type Piece, plain, split } from './parts';
 
 /*
  * Boeing F/A-18E "Super Hornet" by KOG_THORNS, CC Attribution, via Sketchfab. See CREDITS.md.
@@ -63,6 +63,8 @@ const DEFLECTION: Record<Kind, (pose: JetPose, side: number) => number> = {
 
 /** The pilot's eye, m, and the box that the file's own cockpit and canopy lie in. */
 const EYE: Point = [0, 0.7, -5.65];
+/** The mouth of the gun's barrel, well inside the opening on top of the nose. */
+const BARREL: Point = [0, -0.14, -9.175];
 const FILE_COCKPIT = new Box3(new Vector3(-0.5, -0.3, -7.6), new Vector3(0.5, 1, -3.9));
 const FILE_BOW = new Box3(new Vector3(-0.5, 0.3, -6.6), new Vector3(0.5, 1, -6.1));
 
@@ -150,6 +152,15 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
   seat.position.copy(eye);
   root.add(seat);
   const { crew, move: moveCrew } = seatCrew(root, seat, HORNET_CREW);
+
+  // One plain barrel in the opening on the nose, which the file leaves empty. It never sticks out, and only the sound turns.
+  const barrel = new Kit();
+  barrel.add(new CylinderGeometry(0.021, 0.021, 0.06, 20).rotateX(Math.PI / 2).translate(0, 0, 0.03), 0x34393c);
+  barrel.add(new CylinderGeometry(0.013, 0.013, 0.001, 20).rotateX(Math.PI / 2).translate(0, 0, -0.0004), 0x050606);
+  const gun = barrel.mesh();
+  gun.name = 'gun-barrel';
+  gun.position.set(...BARREL);
+  root.add(gun);
 
   const frame = placement(wheels);
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });

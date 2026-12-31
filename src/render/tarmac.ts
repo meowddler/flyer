@@ -37,7 +37,6 @@ const signedArea = (shape: readonly Spot[]): number => shape.reduce((sum, [x, z]
   const next = shape[(i + 1) % shape.length]!;
   return sum + x * next[1] - next[0] * z;
 }, 0);
-export const middleOfShape = (shape: readonly Spot[]): Spot => [0, 1].map((k) => shape.reduce((sum, p) => sum + p[k]!, 0) / shape.length) as [number, number];
 /** Seen from above, all go round the same way. */
 const wound = (shape: readonly Spot[]): readonly Spot[] => (signedArea(shape) < 0 ? shape : [...shape].reverse());
 

@@ -102,11 +102,9 @@ The author does not endorse this game.
 
 ## Sounds
 
-All in `public/sounds`. Except for the last two in this list, the recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
+All in `public/sounds`. Except for the voices, the missile warning, the flares and what is made in code, the recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
 required, and it is given with thanks. They were taken from the site's MP3 previews, cut, evened out and made into loops.
 
-- `gun.mp3`, `gun-end.mp3`: "M61A2 Minigun" by Seidhepriest, https://freesound.org/s/611449/. Short cracks cut from it, 75 a second, each with a
-  deep thump made in code; the end of the burst is made in code too, apart from its last crack.
 - `engine.mp3`: "F16 fighter jet start up" by ikbenraar, https://freesound.org/s/322178/
 - `engine-big.mp3`: "Idle F-22 Jet Plane" by qubodup, https://freesound.org/s/187734/, from a video by a US Government agency
 - `howl.mp3`: "Su-57 Howl" by FighterJet_Lover, https://freesound.org/s/682533/
@@ -128,6 +126,9 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
 - `missilelock.mp3` (the enemy's missile warning) and `flare.mp3`: added by the project's owner, from Zedge. **Not Creative Commons:** their makers and licences are not known,
   so they are not free to reuse from here. Pages: https://www.zedge.net/ringtones/74d2536b-b0f8-45be-ae35-84962dd5326a (missile lock) and
   https://www.zedge.net/notification-sounds/2c1c5a79-40e7-4293-822d-c992e5bfc160 (flare).
+- `missile.mp3` (a missile being fired): made in code for this game, with the crack and jet of "Launching Anti-Tank Missiles.flac" by qubodup, https://freesound.org/s/184274/, from a video by a
+  US Government agency (Creative Commons Zero).
+- `gun.mp3`, `gun-end.mp3` and `gun-spin.mp3`: made in code for this game (`tools/gun.py`), from two sounds of its own (`tools/gun`, made by `tools/sounds.py`). Their timing follows a recording that the project's owner supplied; nothing of that recording is in them.
 
 Every other sound is made in code (`src/audio/sound.ts`).
 

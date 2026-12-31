@@ -117,7 +117,8 @@ describe('the F/A-18E model', () => {
       meshes++;
       triangles += (o.geometry.index?.count ?? 0) / 3;
     });
-    expect(meshes).toBeLessThan(50);
+    // One of them is the gun's barrel.
+    expect(meshes).toBeLessThan(51);
     expect(triangles).toBeGreaterThan(77840 - 473);
   });
 

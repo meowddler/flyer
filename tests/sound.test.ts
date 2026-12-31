@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { alarmOf, lateness, loudnessAt, mixOf, outrun, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
+import { BarrelSpin } from '../src/audio/barrels';
+import { alarmOf, barrelsAt, deafness, type Ear, gunAt, lateness, loudnessAt, missileAt, mixOf, outrun, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
 import { ENGINES, engineOf } from '../src/audio/engines';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { groundWarning } from '../src/hud/hud';
 import { defaultBindings, readBindings } from '../src/input/bindings';
 import type { Warning } from '../src/sim/combat';
-import { vec3 } from '../src/sim/math';
+import { quat, vec3 } from '../src/sim/math';
+import { Ace } from '../src/sim/ace';
+import { aimPoint, Combat } from '../src/sim/combat';
+import { Simulation, STEP } from '../src/sim/simulation';
+import { createMissile, parseMissile, stepMissile } from '../src/sim/missile';
+import missileFile from '../src/data/weapons/missile.json';
 
 const jet = { power: 0.5, afterburner: 0, airspeed: 200, speedBrake: 0, onGround: false, gear: 0, crashed: false };
 
@@ -131,5 +137,124 @@ describe('the missile warning', () => {
     // A hard turn, in which it finds and loses the player over and over: one steady alarm.
     expect(names(Array.from({ length: 12 }, () => [['locking', 0.6], [null, 1.5]] as const).flat())).toEqual(['slow']);
     expect(names([['locking', 0.2], [null, 6]])).toEqual(['slow', 'quiet']);
+  });
+});
+
+describe('a missile being fired', () => {
+  const spec = parseMissile(missileFile);
+  /** What the pilot hears each tenth of a second of a missile that leaves the right wing, flying north at 250 m/s. */
+  const flight = (): ReturnType<typeof missileAt>[] => {
+    const missile = Object.assign(createMissile(), { live: true, position: vec3(4, 1000, 0), velocity: vec3(0, 0, -250) });
+    const ear: Ear = { position: vec3(0, 1000, 0), facing: quat() };
+    return Array.from({ length: 30 }, () => {
+      const heard = missileAt(missile, ear, true);
+      for (let i = 0; i < 12; i++) {
+        stepMissile(missile, { position: vec3(0, 1000, -9000), velocity: vec3() }, spec, 1 / 120);
+        ear.position.z -= 250 / 120;
+      }
+      return heard;
+    });
+  };
+
+  it('is loudest at once, then goes away ahead: quieter and duller', () => {
+    const heard = flight();
+    expect(heard[0]!.loud).toBeGreaterThan(0.95);
+    for (let i = 1; i < heard.length; i++) expect(heard[i]!.loud).toBeLessThan(heard[i - 1]!.loud);
+    expect(heard[29]!.tone).toBeLessThan(heard[0]!.tone / 2);
+  });
+
+  it('comes from the wing it left, then from straight ahead', () => {
+    const heard = flight();
+    expect(heard[0]!.side).toBeGreaterThan(0.6);
+    expect(heard[20]!.side).toBeLessThan(0.05);
+  });
+
+  it('is duller behind a pilot who looks back, and on the right of one who looks left', () => {
+    const missile = { position: vec3(0, 0, -100), velocity: vec3(0, 0, -300) };
+    const way = (yaw: number) => missileAt(missile, { position: vec3(), facing: quat(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)) }, true);
+    expect(way(Math.PI).tone).toBeLessThan(way(0).tone * 0.7);
+    expect(way(Math.PI / 2).side).toBeGreaterThan(0.6);
+    expect(way(-Math.PI / 2).side).toBeLessThan(-0.6);
+  });
+
+  it('deafens the pilot only for a moment', () => {
+    expect([deafness(-1), deafness(0)]).toEqual([0, 1]);
+    expect(deafness(0.3)).toBeGreaterThan(0.8);
+    expect(deafness(2)).toBeLessThan(0.01);
+    expect(deafness(Infinity)).toBe(0);
+  });
+
+  it('never gives the speakers a number they cannot play, in real fights with missiles from both sides', () => {
+    let [heard, shots] = [0, 0];
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const player = new Simulation(AIRCRAFT[seed % AIRCRAFT.length]!, { position: vec3(0, 2500, 0), heading: 0.4, airspeed: 220, throttle: 0.8 }, null);
+      const combat = new Combat(player, AIRCRAFT[(seed + 1) % AIRCRAFT.length]!, 'hard', spec, seed);
+      const pilot = new Ace('hard', player.spec, aimPoint);
+      const flying = new Set<unknown>();
+      for (let i = 0; i < 90 / STEP; i++) {
+        player.step(pilot.next(player.flight, combat.enemy.flight, STEP, null, null, player.body.load));
+        combat.step(pilot.firing, false, combat.lock.locked && i % 240 < 5);
+        for (const missile of [...combat.mine.missiles, ...combat.theirs.missiles]) {
+          if (!missile.live) {
+            flying.delete(missile);
+            continue;
+          }
+          if (!flying.has(missile)) shots++;
+          flying.add(missile);
+          const { position, orientation } = player.flight;
+          for (const riding of [true, false]) {
+            const { loud, tone, side } = missileAt(missile, { position, facing: orientation }, riding);
+            heard++;
+            if (![loud, tone, side].every(Number.isFinite) || loud < 0 || loud > 1) throw new Error(JSON.stringify({ seed, i, loud, tone, side, missile }));
+          }
+        }
+      }
+    }
+    expect(shots).toBeGreaterThan(8);
+    expect(heard).toBeGreaterThan(5000);
+  }, 30000);
+});
+
+describe('the rotary gun', () => {
+  const run = (spin: BarrelSpin, firing: boolean, seconds: number, dt = 1 / 60): number[] => {
+    const speeds: number[] = [];
+    for (let t = 0; t < seconds - 1e-9; t += dt) {
+      spin.update(firing, dt);
+      speeds.push(spin.speed);
+    }
+    return speeds;
+  };
+
+  it('gathers speed, holds it, and runs down slowly, never in a jump', () => {
+    const spin = new BarrelSpin();
+    const up = run(spin, true, 1);
+    expect(up[0]).toBeLessThan(0.1);
+    expect(up[15]).toBeGreaterThan(0.5);
+    expect(up.slice(30).every((v) => v === 1)).toBe(true);
+    const down = run(spin, false, 3);
+    expect(down[0]).toBeGreaterThan(0.95);
+    expect(down[60]).toBeGreaterThan(0.1);
+    expect(down.every((v, i) => i === 0 || v <= down[i - 1]!)).toBe(true);
+    expect(down.at(-1)).toBe(0);
+  });
+
+  it('sounds with the barrels: silent when they stand, higher as they turn faster, and behind the rounds', () => {
+    expect(barrelsAt(0, false).loud).toBe(0);
+    expect(barrelsAt(1, false).pitch).toBe(1);
+    expect(barrelsAt(0.5, false).pitch).toBeLessThan(barrelsAt(0.8, false).pitch);
+    expect(barrelsAt(1, true).loud).toBeLessThan(barrelsAt(1, false).loud);
+  });
+
+  it('is full from the seat, and fades, dulls and moves aside with the camera', () => {
+    const ear = (z: number, yaw = 0): Ear => ({ position: vec3(0, 0, z), facing: quat(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)) });
+    const gun = { position: vec3(), velocity: vec3(0, 0, -10) };
+    const [near, mid, far] = [2, 150, 900].map((z) => gunAt(gun, ear(z), true)) as [ReturnType<typeof gunAt>, ReturnType<typeof gunAt>, ReturnType<typeof gunAt>];
+    expect(near.loud).toBeGreaterThan(0.98);
+    expect(near.loud).toBeGreaterThan(mid.loud);
+    expect(mid.loud).toBeGreaterThan(3 * far.loud);
+    expect(near.tone).toBeGreaterThan(mid.tone);
+    expect(mid.tone).toBeGreaterThan(far.tone);
+    expect(gunAt(gun, ear(100, 1), true).side).toBeGreaterThan(0.3);
+    expect(gunAt(gun, ear(100, -1), true).side).toBeLessThan(-0.3);
   });
 });

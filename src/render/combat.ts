@@ -13,8 +13,8 @@ const PUFFS = 10000;
 const [SOOT, WHITE] = [new Color(0x55514d), new Color(0xd9d6d0)];
 /** Metres between the puffs a flare leaves. */
 const FLARE_PUFFS = 1.3;
-/** Glows at the guns: two for each of two jets. */
-const FLASHES = 4;
+/** Glows at the guns: two for each of two jets, and the glow round them in the dark. */
+const FLASHES = 6;
 /** How long a flash lasts after a round, s. */
 const FLASH_TIME = 0.06;
 /** Length of the streak a round leaves, m. */
@@ -81,8 +81,8 @@ export class CombatEffects {
     this.streaks.count = this.smoke.count = this.fire.count = 0;
   }
 
-  /** `late` is how far this frame lags the latest step, s. `smoking` is where damaged jets trail smoke. */
-  update(combat: Combat, events: readonly CombatEvent[], late: number, dt: number, smoking: readonly Vector3[], muzzles: readonly Muzzle[], camera: Quaternion): void {
+  /** `late` is how far this frame lags the latest step, s. `smoking` is where damaged jets trail smoke. `night` is 0 by day and 1 when the lamps are on. */
+  update(combat: Combat, events: readonly CombatEvent[], late: number, dt: number, smoking: readonly Vector3[], muzzles: readonly Muzzle[], camera: Quaternion, night: number): void {
     for (const { kind, position } of events) {
       if (kind === 'flare') continue;
       if (kind === 'down') this.explode(position);
@@ -159,11 +159,15 @@ export class CombatEffects {
     }
     for (const { position, facing, sinceShot } of muzzles) {
       if (sinceShot > FLASH_TIME) continue;
-      // It flickers with every round.
+      // It flickers with every round. Above 1 the middle is white hot.
       const strength = 1 - 0.6 * sinceShot / FLASH_TIME;
-      for (const [ahead, size] of [[0.15, 0.32], [0.75, 0.2]] as const) {
+      // The same flash looks far brighter to an eye used to the dark, and lights up the air round it.
+      const power = strength * (1.2 + 0.8 * night);
+      const spread = 1 + 0.3 * night;
+      for (const [ahead, size, r, g, b] of [[0.15, 0.36 * spread, 1, 0.75, 0.36], [0.75, 0.23 * spread, 1, 0.75, 0.36], [0.45, 1.15 * night, 0.2, 0.1, 0.035]] as const) {
+        if (!size) continue;
         this.at.copy(AHEAD).applyQuaternion(facing).multiplyScalar(ahead).add(position);
-        this.fire.setColorAt(bright, this.heat.setRGB(strength, 0.7 * strength, 0.3 * strength));
+        this.fire.setColorAt(bright, this.heat.setRGB(r * power, g * power, b * power));
         this.fire.setMatrixAt(bright++, this.matrix.compose(this.at, camera, this.size.setScalar(size * strength)));
       }
     }
