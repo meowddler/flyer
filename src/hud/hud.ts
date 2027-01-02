@@ -16,7 +16,7 @@ const GLOW = 'rgba(70, 255, 150, 0.2)';
 const FINE_SHADE = 'rgba(2, 22, 14, 0.62)';
 
 export const KNOTS = 1.943844;
-export const FEET = 3.28084;
+const FEET = 3.28084;
 const DEG = 180 / Math.PI;
 
 export interface HudFrame {

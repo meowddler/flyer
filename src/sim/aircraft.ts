@@ -127,7 +127,7 @@ export interface AircraftSpec {
 /** [right, up, back] from the aircraft origin, m. */
 export type Point = readonly [number, number, number];
 
-export interface WheelSpec {
+interface WheelSpec {
   /** Bottom of the tyre with the strut fully extended. */
   position: Point;
   /** N/m */
@@ -139,7 +139,7 @@ export interface WheelSpec {
 }
 
 /** Friction as a fraction of the weight on a wheel. */
-export interface SurfaceGrip {
+interface SurfaceGrip {
   rollingDrag: number;
   brakeGrip: number;
   /** Most the tyre can hold in any direction. */

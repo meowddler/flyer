@@ -127,8 +127,7 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
   so it is not free to reuse from here. Page: https://www.zedge.net/ringtones/74d2536b-b0f8-45be-ae35-84962dd5326a
 - `flare.mp3` (the tone in the cockpit) and `flare-in-*.mp3`, `flare-out-*.mp3` (each flare leaving, from the seat and from outside): made in code for this game (`tools/flare.py`). Its tones and low end are plain maths; the thud (`tools/flare`) was worked out by earshot,
   https://github.com/Leonxlnx/earshot, from public domain recordings, and is free to use.
-- `missile.mp3` (a missile being fired): made in code for this game, with the crack and jet of "Launching Anti-Tank Missiles.flac" by qubodup, https://freesound.org/s/184274/, from a video by a
-  US Government agency (Creative Commons Zero).
+- `missile.mp3` (a missile being fired): made in code for this game (`tools/missile.py`) from the physics of a rocket. No recording is in it.
 - `gun.mp3`, `gun-end.mp3` and `gun-spin.mp3`: made in code for this game (`tools/gun.py`), from two sounds of its own (`tools/gun`, made by `tools/sounds.py`). Their timing follows a recording that the project's owner supplied; nothing of that recording is in them.
 
 Every other sound is made in code (`src/audio/sound.ts`).

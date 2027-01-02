@@ -31,14 +31,14 @@ const LETTERS: Record<string, Line[]> = {
 const STROKE = 0.24;
 
 /** A strip along part of a line. */
-export function bar(a: Spot, b: Spot, width: number): Spot[] {
+function bar(a: Spot, b: Spot, width: number): Spot[] {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   const [x, z] = [((b[1] - a[1]) / length) * (width / 2), (-(b[0] - a[0]) / length) * (width / 2)];
   return [[a[0] + x, a[1] + z], [b[0] + x, b[1] + z], [b[0] - x, b[1] - z], [a[0] - x, a[1] - z]];
 }
 
 /** Writing on the ground: the middle of its foot is at `foot`, its top points along `up` (one long). `height` in m. */
-export function writing(text: string, foot: Spot, up: Spot, height: number): Spot[][] {
+function writing(text: string, foot: Spot, up: Spot, height: number): Spot[][] {
   const unit = height / 3;
   const right: Spot = [-up[1], up[0]];
   const pitch = 1.45;

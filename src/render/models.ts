@@ -237,7 +237,7 @@ export function buildDelta(wheels: readonly Point[]): JetModel {
 }
 
 /** Dashboard and canopy frame, seen only from the pilot's eye at `eye`. */
-export function plainCockpit(): Cockpit {
+function plainCockpit(): Cockpit {
   const cockpit = new Group();
   cockpit.position.set(EYE.x, EYE.y, EYE.z);
   const frame = new MeshStandardMaterial({ color: 0x1b2024, roughness: 0.8, side: DoubleSide });

@@ -105,7 +105,7 @@ describe('the enemy pilot', () => {
         copyVec(flight.velocity, v);
         const [x, y, z] = [e.x - flight.position.x, e.y - flight.position.y, e.z - flight.position.z];
         setFromHeadingPitchRoll(flight.orientation, Math.atan2(x, -z), Math.atan2(y, Math.hypot(x, z)), 0);
-        combat.step(false, false, homing);
+        combat.step(false, homing);
       };
       // Below a jet that climbs steeply there is not always room for the whole distance.
       const ready = (): boolean => {
@@ -155,7 +155,7 @@ describe('the enemy pilot', () => {
         const { locked } = combat.lock;
         const left = combat.missilesLeft;
         before = combat.kills;
-        combat.step(false, false, locked && i % 2 === 0 && !combat.missiles.some((m) => m.live));
+        combat.step(false, locked && i % 2 === 0 && !combat.missiles.some((m) => m.live));
         if (locked && !was) locks++;
         was = locked;
         if (combat.missilesLeft < left) sent++;

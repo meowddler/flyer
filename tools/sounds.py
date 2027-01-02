@@ -1,3 +1,4 @@
+# The missile of this file is the old one: today's is made by missile.py.
 # Makes missile.mp3, gun.mp3 and gun-end.mp3: our own, full range and stereo, on the timing measured in the user's recording.
 # python tools/sounds.py <Freesound 184274 as mp3> <out folder>. Needs numpy, scipy, miniaudio and lameenc.
 import sys, numpy as np, lameenc; from scipy.signal import butter,sosfilt,sosfiltfilt; import miniaudio

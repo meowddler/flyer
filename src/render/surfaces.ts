@@ -30,7 +30,7 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 export const ease = (t: number): number => { const k = clamp01(t); return k * k * (3 - 2 * k); };
 
 /** How much of the gear's travel, near "up", belongs to the doors. */
-export const DOOR_SHARE = 0.3;
+const DOOR_SHARE = 0.3;
 /** The order of a real gear: up go the legs, and only then the doors shut. The other way round when it comes down. */
 export function gearStages(gear: number): { up: number; shut: number } {
   return { up: ease((1 - gear) / (1 - DOOR_SHARE)), shut: 1 - ease(gear / DOOR_SHARE) };

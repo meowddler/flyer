@@ -5,11 +5,10 @@ import {
 import { type Combat, type CombatEvent, GUN } from '../sim/combat';
 import type { MissileSpec } from '../sim/missile';
 import type { Vec3 } from '../sim/math';
-import { ROCKET } from '../sim/rockets';
 import { sendUsed } from './parts';
 
 const PUFFS = 10000;
-/** Smoke of burning jets and rockets, and the white smoke of flares. */
+/** Smoke of burning jets, and the white smoke of flares. */
 const [SOOT, WHITE] = [new Color(0x55514d), new Color(0xd9d6d0)];
 /** Metres between the puffs a flare leaves. */
 const FLARE_PUFFS = 1.3;
@@ -108,15 +107,6 @@ export class CombatEffects {
     this.smokeTrail += dt;
     const smokes = this.smokeTrail > 0.011;
     if (smokes) this.smokeTrail = 0;
-    for (const { live, age, position, velocity, way } of combat.rockets) {
-      if (!live) continue;
-      const burning = age < ROCKET.burn;
-      this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);
-      if (smokes && dt > 0) this.puff(this.at, burning ? 1.1 : 0.5, burning ? 1.5 : 0.7, false, 1.2, this.next);
-      this.turn.setFromUnitVectors(AHEAD, this.way.copy(way));
-      this.streaks.setColorAt(count, burning ? this.flame : this.ours);
-      this.streaks.setMatrixAt(count++, this.matrix.compose(this.at, this.turn, this.size.set(burning ? 4 : 2, burning ? 4 : 2, burning ? 0.32 : 0.16)));
-    }
     for (const { live, age, position, velocity } of [...combat.mine.missiles, ...combat.theirs.missiles]) {
       if (!live) continue;
       this.at.copy(position).addScaledVector(this.way.copy(velocity), -late);

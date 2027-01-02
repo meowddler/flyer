@@ -4,11 +4,11 @@ import type { Spawn } from './flight';
 import { vec3 } from './math';
 
 /** How high a flight from the map begins above the land, m, and how fast, m/s. */
-export const DROP_HEIGHTS = { low: 130, medium: 1500, high: 5000 } as const;
+const DROP_HEIGHTS = { low: 130, medium: 1500, high: 5000 } as const;
 export type DropHeight = keyof typeof DROP_HEIGHTS;
 const SPEED: Record<DropHeight, number> = { low: 170, medium: 230, high: 250 };
 /** A low start this near a canyon goes into it, m: on the map one is only a few pixels wide. */
-export const SNAP = 650;
+const SNAP = 650;
 
 export interface Drop {
   spawn: Spawn;

@@ -15,7 +15,7 @@ export interface Area {
 export type Spot = readonly [x: number, z: number];
 
 /** A paved strip along a line that may bend. */
-export interface Taxiway {
+interface Taxiway {
   name?: string;
   points: readonly Spot[];
   width: number;
@@ -49,7 +49,7 @@ export interface Building {
 }
 
 /** A squadron's own corner of the base, at one end of a runway. */
-export interface Squadron {
+interface Squadron {
   name: string;
   /** The ids of the jets that live here. */
   jets: readonly string[];

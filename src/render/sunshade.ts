@@ -25,7 +25,7 @@ const CLOSE = 500;
 /** Up to here a jet's own parts shade each other in the picture, m from the eye. */
 const OWN_SEEN = 450;
 /** How much of the light on level ground is the sun's: as dark as the painted shade of the buildings. */
-export const SUN_SHARE = 0.61;
+const SUN_SHARE = 0.61;
 
 /** Shared by every material that shows shade. */
 const uniforms = {

@@ -10,7 +10,7 @@ import type { Steps } from './steps';
  * turquoise paint, two displays side by side on the left and one on the right, six dials between them, a white line down the middle, a keypad unit under the
  * head-up display and a hood over both shoulders. It is shown only from the seat; from outside, the jet's own shows. Measures are from the pilot's eye, m.
  */
-export const PAINT = 0x56999b;
+const PAINT = 0x56999b;
 const DEEP = 0x437b7e;
 const HOOD = 0x23302f;
 const BLACK = 0x14181a;

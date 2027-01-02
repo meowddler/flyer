@@ -52,7 +52,7 @@ const STRIKE = ['hit-1', 'hit-2', 'hit-3', 'hit-4'] as const;
 /** One flare kicked out of its tube, from outside and through the jet. */
 const POP = { out: ['flare-out-1', 'flare-out-2', 'flare-out-3', 'flare-out-4'], in: ['flare-in-1', 'flare-in-2', 'flare-in-3', 'flare-in-4'] } as const;
 /** How loud: the tone in the pilot's ears from the seat and from outside, and each flare. */
-const FLARE = { tone: { seated: 1.25, outside: 0.55 }, pop: { seated: 0.62, outside: 0.85 } } as const;
+const FLARE = { tone: { seated: 1.7, outside: 0.55 }, pop: { seated: 0.62, outside: 0.85 } } as const;
 /** What an unconscious pilot still hears. */
 const FAR_AWAY = 0.12;
 /** The recordings in `public/sounds`, all free to use: see `CREDITS.md`. */
@@ -79,8 +79,8 @@ const HULL_LATE = 0.02;
 const JUST_FIRED = 0.3;
 /** Every flare is heard this long after it has left, so that their beat is even, s. */
 const POP_LATE = 0.02;
-/** How loud a launch is, from the seat and from outside. */
-const WHOOSH = { seated: 1.35, outside: 1.55 } as const;
+/** How loud a launch is, from the seat and from outside. Never much louder: it must be safe with headphones on. */
+const WHOOSH = { seated: 0.54, outside: 0.62 } as const;
 /** What the canopy leaves of the pilot's own weapons: high notes up to here, Hz, while the bass comes through the airframe, dB. A little dull, never like a bad recording. */
 const CANOPY = { tone: 3400, bass: 4 } as const;
 /** A sound with a place. */

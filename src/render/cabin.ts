@@ -12,7 +12,7 @@ import { Kit } from './parts';
 type Pen = CanvasRenderingContext2D;
 type Span = readonly [number, number];
 /** Little light gets down to the floor. */
-export const shade = (_: number, y: number): number => MathUtils.lerp(0.3, 1, MathUtils.smoothstep(y, -1, -0.45));
+const shade = (_: number, y: number): number => MathUtils.lerp(0.3, 1, MathUtils.smoothstep(y, -1, -0.45));
 
 export type Add = (color: number, shape: BufferGeometry) => void;
 export interface Builder {
@@ -30,7 +30,7 @@ export function builderOf(kit: Kit): Builder {
 }
 
 /** A picture drawn in the browser. On Node there is none. */
-export function picture(width: number, height: number, draw: (pen: Pen) => void): CanvasTexture | null {
+function picture(width: number, height: number, draw: (pen: Pen) => void): CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [Math.round(width), Math.round(height)];
@@ -51,7 +51,7 @@ function dice(seed: number): () => number {
 }
 
 /** Uneven, slightly worn paint: cloudy patches, grain and fine scratches. `strong` is for a surface close to the eye. */
-export function wear(pen: Pen, w: number, h: number, strong: number): void {
+function wear(pen: Pen, w: number, h: number, strong: number): void {
   const next = dice(7);
   for (let i = 0; i < 60; i++) {
     const [x, y, r] = [next() * w, next() * h, (0.05 + next() * 0.16) * w];

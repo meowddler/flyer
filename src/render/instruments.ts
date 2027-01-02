@@ -88,7 +88,7 @@ interface Style extends Look {
   keys: 'long' | 'square' | 'round' | 'touch';
   key: number;
 }
-export const STYLES: Record<LookName, Style> = {
+const STYLES: Record<LookName, Style> = {
   sukhoi: { pages: SUKHOI_PAGES, glaze, paint: '#4b888b', edge: 0x3d7073, bezel: 0x2a3234, rim: 0x3a4547, keys: 'long', key: 0x4b5759 },
   hornet: { pages: HORNET_PAGES, glaze, paint: '#24292b', edge: 0x15191b, bezel: 0x1c2022, rim: 0x33393c, keys: 'square', key: 0xaeb4b0 },
   tejas: { pages: TEJAS_PAGES, glaze, font: TEJAS_FONT, paint: '#2a2e30', edge: 0x1a1d1f, bezel: 0x191c1e, rim: 0x2e3335, keys: 'round', key: 0xc3c7c2 },

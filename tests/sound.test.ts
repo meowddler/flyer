@@ -193,7 +193,7 @@ describe('a missile being fired', () => {
       const flying = new Set<unknown>();
       for (let i = 0; i < 90 / STEP; i++) {
         player.step(pilot.next(player.flight, combat.enemy.flight, STEP, null, null, player.body.load));
-        combat.step(pilot.firing, false, combat.lock.locked && i % 240 < 5);
+        combat.step(pilot.firing, combat.lock.locked && i % 240 < 5);
         for (const missile of [...combat.mine.missiles, ...combat.theirs.missiles]) {
           if (!missile.live) {
             flying.delete(missile);

@@ -28,7 +28,7 @@ export const DIVES: readonly DiveRun[] = [
 
 /** One end of the camera's way: `bearing` is from the nose towards the inside of the turn, where the tops of the wings and their cloud face. */
 interface View { bearing: number; height: number; far: number }
-export const LOOKS: readonly { from: View; to: View }[] = [
+const LOOKS: readonly { from: View; to: View }[] = [
   // The jet comes at the camera and tears past it.
   { from: { bearing: 0.3, height: 5, far: 2 }, to: { bearing: 2.35, height: 4, far: 1.15 } },
   // Close beside it, with the cloud bursting over the wings.

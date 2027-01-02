@@ -87,7 +87,7 @@ const BASIN: readonly (readonly [number, number])[] = [
   [-260, 7700], [-600, 6600], [-640, 2700], [-1080, 1400], [-1140, 500], [-1200, 150], [-1200, -300], [-1140, -700], [-1080, -1400], [-640, -2700], [-600, -6600], [-260, -7700],
 ];
 /** Shelves cut into the slopes round it for the missiles that guard it, in the same way: place and height, m. */
-export const LEDGES = [{ x: -1420, z: -1950, height: 330 }, { x: 1080, z: -1500, height: 400 }, { x: -1420, z: 1750, height: 400 }, { x: 1110, z: 1560, height: 500 }] as const;
+const LEDGES = [{ x: -1420, z: -1950, height: 330 }, { x: 1080, z: -1500, height: 400 }, { x: -1420, z: 1750, height: 400 }, { x: 1110, z: 1560, height: 500 }] as const;
 /** Snow lies down to the valley floor within `near` m of here, and only high up beyond `far`. */
 export const COLD = { x: 26_000, z: -7000, near: 4000, far: 9500 } as const;
 /** The dry countries of the canyons: middle and half their size, km. They are drawn in sandstone. */

@@ -39,7 +39,7 @@ const signedArea = (shape: readonly Spot[]): number => shape.reduce((sum, [x, z]
 const wound = (shape: readonly Spot[]): readonly Spot[] => (signedArea(shape) < 0 ? shape : [...shape].reverse());
 
 /** The smallest convex shape round some spots. */
-export function hull(spots: readonly Spot[]): Spot[] {
+function hull(spots: readonly Spot[]): Spot[] {
   const sorted = [...spots].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const half = (list: readonly Spot[]): Spot[] => {
     const out: Spot[] = [];

@@ -154,7 +154,7 @@ export function stepMissile(missile: Missile, target: Moving, spec: MissileSpec,
 }
 
 /** What a lock takes at a distance: how near the nose, degrees, and how long, s. Harder the farther away. */
-export function lockAt(spec: MissileSpec, distance: number): { angle: number; time: number } {
+function lockAt(spec: MissileSpec, distance: number): { angle: number; time: number } {
   const t = clamp((distance - spec.lockNear) / (spec.lockRange - spec.lockNear), 0, 1);
   return { angle: spec.lockAngle + (spec.lockAngleFar - spec.lockAngle) * t, time: spec.lockTime + (spec.lockTimeFar - spec.lockTime) * t };
 }

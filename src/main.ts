@@ -27,6 +27,7 @@ import { CameraRig, NECK, PLAIN_VIEW } from './render/cameras';
 import { addDaylight, Environment } from './render/environment';
 import { Apron } from './render/apron';
 import { buildDelta, disposeJet, type JetModel, type JetPose, loadJetModel, showInside } from './render/models';
+import { runLoop } from './render/pace';
 import { Sight } from './hud/sight';
 import { Seeker } from './hud/seeker';
 import { JetVapour } from './render/vapour';
@@ -44,7 +45,6 @@ import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
 import { CombatEffects } from './render/combat';
 import { aimPoint, Combat, MOST_ROUNDS } from './sim/combat';
-import { ROCKET } from './sim/rockets';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs, FlightState, Spawn } from './sim/flight';
 import { parkedHeight, steerAngle, tooFastForGear, wheelsBraked } from './sim/gear';
@@ -157,7 +157,7 @@ function startGame(): void {
   const rivalPosition = new Vector3();
   /** How fast the barrels of both sides' guns turn, for the sound. */
   const [barrels, rivalBarrels] = [new BarrelSpin(), new BarrelSpin()];
-  const effects = new CombatEffects(scene, MOST_ROUNDS + ROCKET.count, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
+  const effects = new CombatEffects(scene, MOST_ROUNDS, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
   const vapours = { me: new JetVapour(scene, environment.palette), foe: new JetVapour(scene, environment.palette) };
   const sunShade = new SunShade(renderer, (x, z) => surfaceAt(HOME_BASE, x, z), environment.scenery);
   /** Draw the shade of the player's jet, and the enemy's, for a picture from this camera. */
@@ -918,7 +918,7 @@ function startGame(): void {
   /** Where a jet's gun opens, as the jet is drawn. */
   const muzzleOf = ({ gunPort }: AircraftSpec, at: Vector3, facing: Quaternion): Vector3 => new Vector3(...gunPort).applyQuaternion(facing).add(at);
 
-  renderer.setAnimationLoop((now: number) => {
+  const draw = (now: number): void => {
     const elapsed = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
     smoothedFrame += (elapsed - smoothedFrame) * 0.05;
@@ -932,7 +932,7 @@ function startGame(): void {
       simulation.body.on = settings.gEffects;
       for (let n = clock.advance(elapsed); n > 0; n--) {
         simulation.step(controls);
-        combat?.step(input.firing, false, input.homing, input.flaring);
+        combat?.step(input.firing, input.homing, input.flaring);
       }
       // The simulation has begun to raise it, so the handle goes up too: it must not come down again by itself.
       if (simulation.spawnCount === lastSpawn && input.gear && tooFastForGear(simulation.flight, spec)) {
@@ -1172,7 +1172,9 @@ function startGame(): void {
         ? `${Math.round(1 / smoothedFrame)} FPS  ${(smoothedFrame * 1000).toFixed(1)} MS  ${renderer.info.render.calls} DRAWS  ${Math.round(renderer.info.render.triangles / 1000)}K TRIS  ${input.mouse.filter.jumps} MOUSE JUMPS`
         : null,
     });
-  });
+  };
+  // A window that nobody sees must not keep the graphics card busy.
+  runLoop(renderer.getContext() as WebGL2RenderingContext, draw, () => flown !== null && !paused && opening === null && !chooser.open && !document.hidden);
 
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {

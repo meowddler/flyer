@@ -71,7 +71,7 @@ const fly = (player: Simulation, combat: Combat, seconds: number, off = 0, homin
   for (let i = 0; i < Math.round(seconds / STEP); i++) {
     player.step(air);
     face(player, combat, off);
-    combat.step(false, false, homing);
+    combat.step(false, homing);
   }
 };
 const flying = (combat: Combat) => combat.missiles.filter((m) => m.live).length;
@@ -185,7 +185,7 @@ const duel = (ahead: number, heading: number, late: number) => {
     },
   };
   combat.lock.hold = 1;
-  combat.step(false, false, true);
+  combat.step(false, true);
   expect(missile.live).toBe(true);
   const kinds: string[] = [];
   let peak = 0;

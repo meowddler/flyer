@@ -21,7 +21,7 @@ const hunted = (seed: number, behind = 1000, level: Level = 'practice') => {
   const run = (seconds: number, flaring: (time: number) => boolean = () => false): void => {
     for (let i = 0; i < seconds / STEP; i++) {
       player.step(straight);
-      combat.step(false, false, false, flaring(i * STEP));
+      combat.step(false, false, flaring(i * STEP));
     }
   };
   return { player, combat, missile, run };

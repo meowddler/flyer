@@ -194,7 +194,7 @@ function figure(pen: Pen, w: number, h: number, name: string, value: string, col
 }
 
 /** Pages that look much the same in every jet. */
-export const PAGES: Partial<Record<Page, Draw>> = {
+const PAGES: Partial<Record<Page, Draw>> = {
   speed: (pen, w, h, reading) =>
     figure(pen, w, h, 'KT', String(Math.round(reading.knots)), speedColor(reading), `M${reading.mach.toFixed(2)}`),
   height: (pen, w, h, { feet, feetPerMinute }) =>

@@ -103,7 +103,7 @@ describe('G in the jets', () => {
     player.body.out = 2;
     for (let i = 0; i < 60; i++) {
       player.step(inputs);
-      combat.step(true, false, true);
+      combat.step(true, true);
     }
     expect([combat.me.ammo, combat.missilesLeft, player.hands!.pitch]).toEqual([1500, MISSILE.count, 0]);
     player.body.on = false;
