@@ -4,7 +4,7 @@ import type { Flare } from '../sim/flares';
 import type { Missile } from '../sim/missile';
 import type { Vec3 } from '../sim/math';
 import { engineOf, type EngineVoice } from './engines';
-import { alarmOf, barrelsAt, beepGap, deafness, type Ear, flybyPitch, gunAt, type Heard, lateness, loudnessAt, missileAt, mixOf, outrun, strikeLoudness, type WarningPart, WarningTune } from './mix';
+import { alarmOf, barrelsAt, beepGap, deafness, type Ear, gunAt, type Heard, lateness, loudnessAt, missileAt, mixOf, outrun, strikeLoudness, type WarningPart, WarningTune } from './mix';
 
 export interface SoundFrame {
   /** Which jet, for its engines. */
@@ -55,16 +55,16 @@ const POP = { out: ['flare-out-1', 'flare-out-2', 'flare-out-3', 'flare-out-4'],
 const FLARE = { tone: { seated: 1.25, outside: 0.55 }, pop: { seated: 0.62, outside: 0.85 } } as const;
 /** What an unconscious pilot still hears. */
 const FAR_AWAY = 0.12;
-/** The files in `public/sounds`, all made for this game: see `CREDITS.md`. */
-const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-start', 'gun-end', 'gun-spin', 'voice-pullup', 'voice-stall', 'voice-gear', 'warning', 'flare', 'missile', 'missile-in', ...POP.out, ...POP.in, ...HULL, ...STRIKE] as const;
+/** The recordings in `public/sounds`, all free to use: see `CREDITS.md`. */
+const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-end', 'gun-spin', 'voice-pullup', 'voice-stall', 'voice-gear', 'missilelock', 'flare', 'missile', ...POP.out, ...POP.in, ...HULL, ...STRIKE] as const;
 type File = (typeof FILES)[number];
 /** Where the loops repeat, s. Each file has a little more of itself at both ends, so that the join cannot be heard. */
 const LOOP_FROM = 0.1;
 const LOOP_LENGTH = { engine: 9, 'engine-big': 9, howl: 3, burner: 7, gear: 1.5, cabin: 8, rattle: 8, gun: 6, 'gun-spin': 216 / 71 } as const;
-/** The missile warning is one file with all its parts, each from here to there, s (`tools/sounds.py`). It is quiet, so it is turned up. */
-const WARNING = { slow: [0.1, 2.66], fast: [2.9, 4.82], over: [5, 6] } as const;
+/** The missile warning is one recording with all its parts, each from here to there, s. It is quiet, so it is turned up. */
+const WARNING = { slow: [2.7, 8.03093], fast: [9.2, 14.46354], over: [15.5, 16.5] } as const;
 const WARNING_LOUD = 4;
-/** Without the file, plain beeps take its place: Hz, and seconds from one to the next. */
+/** Without the recording, plain beeps take its place: Hz, and seconds from one to the next. */
 const WARNING_BEEPS = { slow: [700, 0.45], fast: [900, 0.16], over: [420, 0.4] } as const;
 /** The gun counts as firing until this long after its last round, s. */
 const GUN_HOLD = 0.12;
@@ -80,7 +80,7 @@ const JUST_FIRED = 0.3;
 /** Every flare is heard this long after it has left, so that their beat is even, s. */
 const POP_LATE = 0.02;
 /** How loud a launch is, from the seat and from outside. */
-const WHOOSH = { seated: 0.58, outside: 0.95 } as const;
+const WHOOSH = { seated: 1.35, outside: 1.55 } as const;
 /** What the canopy leaves of the pilot's own weapons: high notes up to here, Hz, while the bass comes through the airframe, dB. A little dull, never like a bad recording. */
 const CANOPY = { tone: 3400, bass: 4 } as const;
 /** A sound with a place. */
@@ -95,8 +95,6 @@ interface Whoosh extends Placed {
   source: AudioBufferSourceNode;
   /** The missile's age when last heard: a younger one is another shot from the same place in the list. */
   age: number;
-  /** How far away it was then, m. */
-  gap: number;
 }
 
 /** One gun: an unbroken burst for as long as it fires, and the barrels, which turn on after it. */
@@ -116,7 +114,7 @@ interface Engines {
   parts: Record<'engine' | 'burner' | 'howl', { source: AudioBufferSourceNode; gain: GainNode }>;
 }
 
-/** Every sound of the game: files of our own, made by the scripts in `tools`, and noise and tones for the rest. */
+/** Every sound of the game: recordings for the engine, the gun and the voice, and noise and tones for the rest. */
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -237,7 +235,7 @@ export class Sound {
     const after = this.gun.burst || flight.crashed ? 0 : frame.barrels;
     this.ease(this.world.gain, heard * (frame.seated ? 0.75 : 1) * (this.gun.burst ? 0.4 : 1 - 0.4 * after) * (1 - 0.35 * mix.rattle) * hears, 0.03);
     this.ease(this.airframe.gain, heard * own * (this.gun.burst ? 0.5 : 1 - 0.35 * after) * (1 - 0.3 * mix.rattle) * hears, 0.03);
-    this.ease(this.guns.gain, heard * (frame.seated ? 0.3 : 0.4) * (1 - 0.4 * deaf), 0.05);
+    this.ease(this.guns.gain, heard * (frame.seated ? 0.34 : 0.46) * (1 - 0.4 * deaf), 0.05);
     this.ease(this.gunCanopy.frequency, frame.seated ? CANOPY.tone : 20000, 0.05);
     this.ease(this.canopy.frequency, frame.seated ? 1100 - 750 * deaf : 16000, 0.05);
     this.engines = this.tune(this.engines, frame.jet);
@@ -476,7 +474,7 @@ export class Sound {
       this.warned.source?.stop(now + 0.02);
       this.warned = { part, source: null };
       this.nextWarning = now;
-      const clip = this.clips.get('warning');
+      const clip = this.clips.get('missilelock');
       if (part && clip) {
         const [from, to] = WARNING[part];
         const source = this.ctx!.createBufferSource();
@@ -518,7 +516,6 @@ export class Sound {
     // A few thousandths of a second, so that it does not click.
     gain.gain.setTargetAtTime(1, now + gun.late, 0.002);
     const source = this.play('gun', gain, 1, gun.late);
-    this.play('gun-start', gun.in, 1, gun.late);
     if (source) gun.burst = { source, gain };
     else gain.disconnect();
   }
@@ -628,19 +625,17 @@ export class Sound {
         // The browser throws at a direction that is no number, and sound must never stop the game.
         if (!Number.isFinite(heard.side + heard.tone + heard.loud)) continue;
         const loud = heard.loud * (along ? own : 1);
-        const gap = distance(missile.position, ear.position);
         let whoosh = this.whooshes.get(missile);
         if (missile.age < JUST_FIRED && (!whoosh || missile.age < whoosh.age)) {
-          const wait = along ? 0 : lateness(gap);
+          const wait = along ? 0 : lateness(distance(missile.position, ear.position));
           const place = this.place(heard, this.rockets);
           place.in.gain.value = loud;
-          // The player's own, from the seat, comes through the airframe: the rail lets go under the wing.
-          const source = this.play(seated && side === mine ? 'missile-in' : 'missile', place.in, seated ? WHOOSH.seated : WHOOSH.outside, wait);
+          const source = this.play('missile', place.in, seated ? WHOOSH.seated : WHOOSH.outside, wait);
           if (!source) {
             this.remove(place);
             continue;
           }
-          const next = whoosh = { ...place, source, age: missile.age, gap };
+          const next = whoosh = { ...place, source, age: missile.age };
           this.whooshes.set(missile, next);
           source.addEventListener('ended', () => {
             this.remove(next);
@@ -649,11 +644,7 @@ export class Sound {
           if (side === mine) this.fired = this.ctx!.currentTime + wait;
         }
         if (!whoosh) continue;
-        const passed = missile.age - whoosh.age;
-        // A camera that jumps elsewhere is no speed.
-        if (passed > 0 && Math.abs(gap - whoosh.gap) < 1500 * passed) this.ease(whoosh.source.playbackRate, flybyPitch((gap - whoosh.gap) / passed), 0.12);
         whoosh.age = missile.age;
-        whoosh.gap = gap;
         this.ease(whoosh.in.gain, loud, 0.05);
         this.ease(whoosh.tone.frequency, heard.tone, 0.05);
         this.ease(whoosh.panner.pan, heard.side, 0.04);
