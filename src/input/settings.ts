@@ -29,7 +29,7 @@ export interface Settings {
   keys: Bindings;
 }
 
-export const GRAPHICS = ['low', 'high'] as const;
+export const GRAPHICS = ['low', 'medium', 'high'] as const;
 export type Graphics = (typeof GRAPHICS)[number];
 export const MODES = ['free', 'practice'] as const;
 export type Mode = (typeof MODES)[number];

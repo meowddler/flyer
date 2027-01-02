@@ -4,9 +4,10 @@ import {
 import { type Airfield, DOORWAY, fromOutpost, HOLE_EDGE, inOutline } from '../sim/airfield';
 import { COLD, DRY, MAP, SEA } from '../sim/terrain';
 import { CHANCE_GLSL, chanceTable } from './chance';
-import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
+import { HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
 import { FINEST, isSunk, type Patch, patchCorners, patchIndex, SQUARES, STEEPEST } from './patch';
 import { standStill } from './parts';
+import { SHADED_GLSL, SUN_GLSL, sunUniforms } from './sunlight';
 import { JET_SHADE_GLSL, shadeUniforms } from './sunshade';
 import { groundTexture } from './tarmac';
 
@@ -126,9 +127,9 @@ export class Land {
     const base = baseMask(field);
     const hollows = this.hollows = hollowsOf(field);
     const uniforms = {
-      ...shadeUniforms,
+      ...shadeUniforms, ...sunUniforms,
       uHollows: { value: hollows.map((h) => h.at) }, uHollowSizes: { value: hollows.map((h) => h.size) },
-      ...palette, uOffset: { value: this.offset }, uEye: { value: this.eye }, uTime: this.time, uFogDensity: { value: FOG_DENSITY },
+      ...palette, uOffset: { value: this.offset }, uEye: { value: this.eye }, uTime: this.time,
       uGrass: { value: groundTexture('grass') }, uChance: { value: chanceTable(renderer) }, uBase: { value: base.map }, uBox: { value: base.box },
     };
     this.materials = Array.from({ length: LEVELS }, (_, level) => landMaterials(uniforms, level, hollows.length));
@@ -284,6 +285,12 @@ function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): Shad
       varying float vHeight;
       varying vec2 vSlope;
       varying vec3 vTo;
+      // The haze changes so little from one corner to the next that pixels need not work it out. The shade of mountains and clouds is known every 60 m only.
+      varying vec3 vClear;
+      varying vec3 vAir;
+      varying float vLit;
+      ${HORIZON_GLSL}
+      ${SUN_GLSL}
       void main() {
         vec2 from = modelMatrix[3].xz;
         vec2 on = corner * uSquare;
@@ -294,6 +301,9 @@ function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): Shad
         vHeight = at.y;
         vPlane = on + (from - uOffset);
         vTo = (modelMatrix * vec4(at, 1.0)).xyz - cameraPosition;
+        vClear = clearness(vTo);
+        vAir = horizon(vTo) * (1.0 - vClear);
+        vLit = sunAt(vTo + cameraPosition);
         vec4 view = modelViewMatrix * vec4(at, 1.0);
         vDepth = -view.z;
         gl_Position = projectionMatrix * view;
@@ -304,11 +314,14 @@ function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): Shad
       uniform sampler2D uBase;
       uniform vec4 uBox;
       uniform vec3 uTint;
+      uniform vec3 uSun;
+      varying vec3 vClear;
+      varying vec3 vAir;
+      varying float vLit;
       ${hollows ? `uniform vec4 uHollows[${hollows}];
       uniform vec3 uHollowSizes[${hollows}];` : ''}
-      ${HORIZON_GLSL}
+      ${SHADED_GLSL}
       ${JET_SHADE_GLSL}
-      uniform float uFogDensity;
       varying vec2 vPlane;
       varying float vDepth;
       varying float vHeight;
@@ -445,8 +458,10 @@ function landMaterial(uniforms: Uniforms, hollows: number, edged: boolean): Shad
           color *= mix(vec3(1.0), tufts, 0.7 * grown * exp(-vDepth / 450.0));
           if (vDepth < 420.0) color *= mix(vec3(1.0), textureGrad(uGrass, vPlane / 2.5, dx / 2.5, dy / 2.5).rgb / mean, 0.75 * grown * exp(-vDepth / 60.0));
         }
-        float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-        gl_FragColor = vec4(mix(color * uTint * lightOn(n) * jetGround(vTo, n, uSun), horizon(vTo), fog), edge);
+        // In the shade of a mountain or a cloud only the sky lights a slope, much the same whichever way it faces.
+        float lit = clamp(vLit, 0.0, 1.0);
+        vec3 light = shaded(lit) * mix(0.8 + 0.2 * n.y, lightOn(n) * jetGround(vTo, n, uSun), lit);
+        gl_FragColor = vec4(color * uTint * light * vClear + vAir, edge);
         #include <colorspace_fragment>
       }`,
   });
@@ -476,10 +491,10 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      uniform float uFogDensity;
-      uniform vec3 uZenith;
+      uniform vec3 uGlow;
       uniform vec3 uTint;
       ${HORIZON_GLSL}
+      ${SUN_GLSL}
       ${JET_SHADE_GLSL}
       ${NOISE_GLSL}
       varying vec2 vPlane;
@@ -514,16 +529,16 @@ function createSea(uniforms: Uniforms): Mesh<BufferGeometry, ShaderMaterial> {
         float mirror = 0.03 + 0.97 * pow(1.0 - facing, 5.0);
         vec3 back = reflect(way, n);
         back.y = abs(back.y);
-        vec3 sky = mix(horizon(back), uZenith, pow(back.y, 0.55));
+        vec3 sky = skyAt(back.y, dot(back, uSun));
         float patchy = noise(vPlane / 900.0) * 0.6 + noise(vPlane / 260.0) * 0.4;
         vec3 deep = mix(vec3(0.008, 0.045, 0.075), vec3(0.014, 0.075, 0.1), patchy) * uTint;
         vec3 color = mix(deep, sky, min(mirror, 0.75));
         float glint = pow(max(dot(back, uSun), 0.0), 180.0);
-        color += uGlow * glint * 1.6;
+        float lit = sunAt(vTo + cameraPosition);
+        color += uGlow * glint * 1.6 * lit;
         // Water takes a shade only as far as the light comes back out of it.
-        color *= 0.55 + 0.45 * jetSun(vTo);
-        float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-        gl_FragColor = vec4(mix(color, horizon(vTo), fog), 1.0);
+        color *= 0.55 + 0.45 * jetSun(vTo) * lit;
+        gl_FragColor = vec4(throughAir(color, vTo), 1.0);
         #include <colorspace_fragment>
       }`,
   }));

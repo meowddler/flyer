@@ -3,6 +3,7 @@ import {
   type PerspectiveCamera, type Quaternion, RGFormat, Scene, ShaderChunk, ShaderMaterial, Sphere, Vector3, Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { type Airfield, inBuilding, surfaceAt } from '../sim/airfield';
+import { ownCompile, SUN_GLSL, sunUniforms } from './sunlight';
 
 /*
  * The shade that jets throw. Each jet is drawn as the sun sees it into a small picture of its own: how much of the light it stops, and how near to
@@ -131,13 +132,14 @@ export function takeShade<T extends Material>(material: T): T {
   const key = Object.hasOwn(material, 'customProgramCacheKey') ? material.customProgramCacheKey() : own.toString();
   material.onBeforeCompile = (shader, renderer) => {
     own.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, sunUniforms);
     if (!ShaderChunk.lights_fragment_begin.includes(LIT)) throw new Error('This version of three lights its materials in another way');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `#define JET_SHADE\n${JET_SHADE_GLSL}\nvoid main() {`)
+      .replace('void main() {', `#define JET_SHADE\n${JET_SHADE_GLSL}\n${SUN_GLSL}\nvoid main() {`)
       .replace('#include <lights_fragment_begin>', `
         // Moved out along the surface's normal, or it would shade itself.
-        float jetLight = jetSun((-vViewPosition + normalize(normal) * 0.05) * mat3(viewMatrix));
+        vec3 jetPlace = (-vViewPosition + normalize(normal) * 0.05) * mat3(viewMatrix);
+        float jetLight = jetSun(jetPlace) * sunAt(cameraPosition + jetPlace);
         ${ShaderChunk.lights_fragment_begin.replace(LIT, `${LIT}\n\t\tdirectLight.color *= jetLight;`)}`);
   };
   material.customProgramCacheKey = () => `${key} shade`;
@@ -158,7 +160,8 @@ function twinOf(material: Material): Material {
     (twin as ShaderMaterial).defines = { ...material.defines, JET_SHADE: '' };
   } else {
     twin = material.clone();
-    twin.onBeforeCompile = material.onBeforeCompile;
+    // `takeShade` asks for mountains and clouds itself.
+    twin.onBeforeCompile = ownCompile(material);
     if (Object.hasOwn(material, 'customProgramCacheKey')) twin.customProgramCacheKey = material.customProgramCacheKey;
     takeShade(twin);
   }

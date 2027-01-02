@@ -117,16 +117,19 @@ function startGame(): void {
   const film = new Film(renderer, settings.graphics);
   const scene = new Scene();
   const environment = new Environment(renderer, scene, HOME_BASE);
+  environment.graphics = settings.graphics;
   const apron = new Apron(scene);
   const title = new TitleView();
   /** From the seat, the jet is drawn over the world in a pass of its own, so that things near the eye are not cut off. */
   const seatScene = new Scene();
   const lightSeat = addDaylight(seatScene, true);
+  seatScene.environmentIntensity = 0;
   let lit: DayTime | null = null;
   const setTime = (): void => {
     lit = settings.time;
     environment.setTime(settings.time);
     lightSeat(settings.time);
+    seatScene.environment = scene.environment;
   };
   setTime();
   const rig = new CameraRig();
@@ -163,13 +166,21 @@ function startGame(): void {
   const effects = new CombatEffects(scene, environment.palette, (x, z) => surfaceAt(HOME_BASE, x, z), MOST_ROUNDS, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
   const vapours = { me: new JetVapour(scene, environment.palette), foe: new JetVapour(scene, environment.palette) };
   const sunShade = new SunShade(renderer, (x, z) => surfaceAt(HOME_BASE, x, z), environment.scenery);
-  /** Draw the shade of the player's jet, and the enemy's, for a picture from this camera. */
+  const sunSpot = new Vector3();
+  /** Draw the shade of the player's jet, and the enemy's, and the clouds, for a picture from this camera. */
   const castShade = (own: { spec: AircraftSpec; model: JetModel } | null, camera: PerspectiveCamera, enemy: Rival | null = null): void => {
     sunShade.update([own, enemy].map((jet) => {
       if (!jet) return null;
       const { position: at, quaternion: orientation } = jet.model.root;
       return { root: jet.model.root, position: at, orientation, span: jet.spec.wingSpan, covered: roofOver(HOME_BASE, at, new Vector3(0, 0, -1).applyQuaternion(orientation)) };
     }), environment.palette.uSun.value, camera, window.innerHeight);
+    environment.drawClouds(camera);
+    // The seat asks for the same shaders, but shows no reflections.
+    seatScene.environment = scene.environment;
+    // Under a roof less of the sky shows in the paint.
+    scene.environmentIntensity = own ? 1 - 0.75 * roofOver(HOME_BASE, own.model.root.position, sunSpot.set(0, 0, -1).applyQuaternion(own.model.root.quaternion)) : 1;
+    film.sun = sunSpot.copy(camera.position).addScaledVector(environment.palette.uSun.value, 1000).applyMatrix4(camera.matrixWorldInverse).z < 0
+      ? sunSpot.applyMatrix4(camera.projectionMatrix).multiplyScalar(0.5).addScalar(0.5).clone() : null;
   };
   const missiles = new Missiles(scene, MISSILE.count);
   void missiles.load();
@@ -832,7 +843,7 @@ function startGame(): void {
       else if (!drop && !map.open) openMap();
       moveScene();
       if (settings.time !== lit) dissolve(setTime);
-      if (settings.graphics && settings.graphics !== film.graphics) film.graphics = settings.graphics;
+      if (settings.graphics && settings.graphics !== film.graphics) film.graphics = environment.graphics = settings.graphics;
       setVolume();
       setMode();
       // Practice begins in the air, also after a crash in a flight that began on the ground.
@@ -1133,6 +1144,9 @@ function startGame(): void {
     else renderer.render(scene, rig.camera);
     if (seated) {
       sunShade.inSeat(true);
+      // The whole cockpit is in the sun or out of it.
+      lightSeat(settings.time, environment.sunlight.reaches(position));
+      environment.sunlight.hold(true);
       const { camera } = rig;
       const { near } = camera;
       camera.near = SEAT_NEAR;
@@ -1140,6 +1154,7 @@ function startGame(): void {
       renderer.autoClear = false;
       renderer.clearDepth();
       renderer.render(seatScene, camera);
+      environment.sunlight.hold(false);
       renderer.autoClear = true;
       camera.near = near;
       camera.updateProjectionMatrix();

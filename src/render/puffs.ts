@@ -2,7 +2,7 @@ import {
   DataTexture, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry, RepeatWrapping, ShaderMaterial, Vector3,
 } from 'three';
 
-import { FOG_DENSITY, HORIZON_GLSL, type Palette } from './haze';
+import { HORIZON_GLSL, type Palette } from './haze';
 
 /** The most puffs at one time. */
 const MOST = 16_000;
@@ -89,7 +89,7 @@ export class Puffs {
     geometry.setAttribute('position', square.getAttribute('position'));
     for (const [name, a] of Object.entries({ born: this.born, motion: this.motion, look: this.look, air: this.air })) geometry.setAttribute(name, a.setUsage(DynamicDrawUsage));
     geometry.instanceCount = 0;
-    this.uniforms = { ...palette, uNow: { value: 0 }, uSheet: { value: puffSheet() }, uFogDensity: { value: FOG_DENSITY } };
+    this.uniforms = { ...palette, uNow: { value: 0 }, uSheet: { value: puffSheet() } };
     this.mesh = new Mesh(geometry, new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false,
       vertexShader: /* glsl */ `
@@ -137,7 +137,8 @@ export class Puffs {
         uniform sampler2D uSheet;
         uniform vec3 uZenith;
         uniform float uNight;
-        uniform float uFogDensity;
+        uniform vec3 uHorizon;
+        uniform vec3 uGlow;
         ${HORIZON_GLSL}
         varying vec2 vSheet;
         varying vec3 vToSun;
@@ -165,8 +166,7 @@ export class Puffs {
             float heat = clamp(vLook.y * (1.3 - 2.3 * vAge) - (0.45 + 1.3 * vAge) * (1.0 - billow) - 0.3 * (1.0 - puff.r), 0.0, 1.3);
             color += vec3(7.5, 2.3, 0.42) * pow(heat, 2.2) + vec3(0.0, 1.6, 1.5) * pow(heat, 7.0);
           }
-          float away = length(vTo) * uFogDensity;
-          gl_FragColor = vec4(mix(horizon(vTo), color, exp(-away * away)), a);
+          gl_FragColor = vec4(throughAir(color, vTo), a);
           #include <colorspace_fragment>
         }`,
     }));

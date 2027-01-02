@@ -74,11 +74,14 @@ export class Film {
   private readonly develop = sheet(/* glsl */ `
       uniform sampler2D uPicture;
       uniform sampler2D uGlow;
+      uniform sampler2D uRays;
+      uniform float uRaysOn;
       varying vec2 vAt;
       ${LIGHT_GLSL}
       const float KNEE = 0.56;
       void main() {
         vec3 c = light(texture2D(uPicture, vAt).rgb) + texture2D(uGlow, vAt).rgb * 0.16;
+        if (uRaysOn > 0.0) c += texture2D(uRays, vAt).rgb * uRaysOn;
         // Up to the knee nothing changes. Above it the brightest colour nears white without reaching it, and a very bright one loses its colour, as on film.
         float top = max(c.r, max(c.g, c.b));
         if (top > KNEE) {
@@ -90,7 +93,24 @@ export class Film {
         c = mix(c, c * c * (3.0 - 2.0 * c), 0.12);
         float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         gl_FragColor = vec4(c + (grain - 0.5) / 255.0, 1.0);
-      }`, { uPicture: { value: null }, uGlow: { value: null } });
+      }`, { uPicture: { value: null }, uGlow: { value: null }, uRays: { value: null }, uRaysOn: { value: 0 } });
+  /** Light drawn out away from the sun, with gaps where a peak, a cloud or the jet is in its way. */
+  private readonly beams = sheet(/* glsl */ `
+      uniform sampler2D uFrom;
+      uniform vec2 uPixel;
+      uniform vec2 uSunAt;
+      uniform float uReach;
+      varying vec2 vAt;
+      void main() {
+        vec2 step = (uSunAt - vAt) * uReach / 12.0;
+        vec2 at = vAt;
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 12; i++) { sum += min(textureLod(uFrom, at, 0.0).rgb, 3.0); at += step; }
+        gl_FragColor = vec4(sum / 12.0, 1.0);
+      }`, { uFrom: { value: null }, uPixel: { value: new Vector2() }, uSunAt: { value: new Vector2() }, uReach: { value: 1 } });
+  private rays: WebGLRenderTarget[] = [];
+  /** Where the sun is in the picture, 0 to 1 each way, or null when it is not in front. */
+  sun: { x: number; y: number } | null = null;
 
   constructor(private readonly renderer: WebGLRenderer, private level: Graphics) {
     this.screen = new Mesh(new PlaneGeometry(2, 2), this.develop);
@@ -116,8 +136,9 @@ export class Film {
   }
 
   private build(width: number, height: number): void {
-    for (const old of [this.target, ...this.glow]) old?.dispose();
-    const high = this.level === 'high';
+    for (const old of [this.target, ...this.rays, ...this.glow]) old?.dispose();
+    this.rays = [];
+    const high = this.level !== 'low';
     this.target = new WebGLRenderTarget(width, height, { samples: 4, type: high ? HalfFloatType : UnsignedByteType, colorSpace: SRGBColorSpace, resolveDepthBuffer: false });
     // Without this the card would turn the colours of Low back into light by itself.
     if (!high) this.target.texture.internalFormat = 'RGBA8';
@@ -127,6 +148,7 @@ export class Film {
     if (high) for (let i = 1; i <= HALVES; i++) {
       this.glow.push(new WebGLRenderTarget(Math.max(1, width >> i), Math.max(1, height >> i), { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
     }
+    if (high) this.rays = [0, 1].map(() => new WebGLRenderTarget(Math.max(1, width >> 2), Math.max(1, height >> 2), { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
     // It stays the renderer's target all the time: every shader that is made ahead is then made for it.
     this.renderer.setRenderTarget(this.target);
   }
@@ -161,6 +183,20 @@ export class Film {
     this.pass(this.bright, glow[0]!, target);
     for (let i = 1; i < glow.length; i++) this.pass(this.smaller, glow[i]!, glow[i - 1]!);
     for (let i = glow.length - 1; i > 0; i--) this.pass(this.wider, glow[i - 1]!, glow[i]!);
+    // Out of the picture they fade away with the distance of the sun from it.
+    const off = this.sun ? Math.max(Math.abs(this.sun.x - 0.5), Math.abs(this.sun.y - 0.5)) : 9;
+    const rays = Math.max(0, Math.min(1, (0.75 - off) / 0.25));
+    this.develop.uniforms['uRaysOn']!.value = rays * 0.26;
+    if (rays > 0) {
+      (this.beams.uniforms['uSunAt']!.value as Vector2).copy(this.sun as Vector2);
+      // Twelve long steps, and then twelve short ones between them: as smooth as 144.
+      const [long, whole] = this.rays as [WebGLRenderTarget, WebGLRenderTarget];
+      this.beams.uniforms['uReach']!.value = 0.9;
+      this.pass(this.beams, long, glow[1]!);
+      this.beams.uniforms['uReach']!.value = 0.9 / 12;
+      this.pass(this.beams, whole, long);
+      this.develop.uniforms['uRays']!.value = whole.texture;
+    }
     this.develop.uniforms['uGlow']!.value = glow[0]!.texture;
     this.develop.uniforms['uPicture']!.value = target.texture;
     this.pass(this.develop, null);

@@ -3,7 +3,8 @@ import {
   SrcAlphaFactor, type Texture, TextureLoader, Vector2, Vector3, ZeroFactor,
 } from 'three';
 import { ARCH_BOARD, type Airfield, type Building, floorOf, middleOf, pavementOf, roadsOf, SHOULDER, type Spot } from '../sim/airfield';
-import { FOG_DENSITY, HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
+import { HORIZON_GLSL, NOISE_GLSL, type Palette } from './haze';
+import { SHADED_GLSL, SUN_GLSL, sunUniforms } from './sunlight';
 import { JET_SHADE_GLSL, shadeUniforms } from './sunshade';
 import { markingsOf } from './markings';
 import { weld } from './parts';
@@ -122,7 +123,7 @@ export class Tarmac {
       // Blended without being "transparent", which would put it after the jets.
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
       uniforms: {
-        ...palette, ...shadeUniforms, uFogDensity: { value: FOG_DENSITY }, uAsphalt: { value: groundTexture('asphalt') }, uConcrete: { value: groundTexture('concrete') },
+        ...palette, ...shadeUniforms, ...sunUniforms, uAsphalt: { value: groundTexture('asphalt') }, uConcrete: { value: groundTexture('concrete') },
         uStrips: { value: [strip(0), strip(1)] }, uSnow: { value: field.snowy ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
@@ -145,10 +146,11 @@ export class Tarmac {
         uniform sampler2D uConcrete;
         uniform vec3 uTint;
         uniform vec3 uStrips[2];
-        uniform float uFogDensity;
         uniform float uNight;
         uniform float uSnow;
         ${HORIZON_GLSL}
+        ${SUN_GLSL}
+        ${SHADED_GLSL}
         ${JET_SHADE_GLSL}
         ${NOISE_GLSL}
         varying vec2 vAt;
@@ -246,9 +248,9 @@ export class Tarmac {
             else if (kind < 3) color = mix(color, white, uSnow * (kind == 1 ? 0.1 : 0.22) * smoothstep(0.5, 0.85, broad * 0.6 + noise(vAt / vec2(3.0, 9.0)) * 0.5));
           }
           if (kind == 1 || kind == 3) color = mix(color, vec3(0.012), rubber());
-          float fog = 1.0 - exp(-pow(vDepth * uFogDensity, 2.0));
-          vec3 lit = kind == 7 ? color : color * uTint * 1.12 * jet;
-          gl_FragColor = vec4(mix(lit, horizon(vTo), fog), alpha * (kind >= 6 ? 1.0 - fog : 1.0));
+          float clear = clearness(vTo).g;
+          vec3 lit = kind == 7 ? color : color * uTint * 1.12 * jet * shaded(sunAt(vTo + cameraPosition));
+          gl_FragColor = vec4(throughAir(lit, vTo), alpha * (kind >= 6 ? clear : 1.0));
           #include <colorspace_fragment>
         }`,
     });

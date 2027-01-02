@@ -70,3 +70,11 @@ After each phase: pictures next to the old ones, timings, the game in the browse
 - Graphics setting: Low and High; weak cards start with Low. Medium comes with the clouds.
 - Cost on the GTX 1660 Ti: 0.2 ms for the film; the scenes took 1.6 to 3.4 ms (before 1.7 to 3.7, so no difference beyond the noise). Ten blasts round the player in 5 s: 286 pictures a second at 1280x720, slowest 1% 6 ms. Intel UHD on Low: the same pictures a second as before.
 - Not done: heat shimmer, and the tail lit by the flame. Both need extra work in every picture or every jet material.
+### Phase 2, 2027-01-02 (approved)
+- `air.ts`: the sky from scattering of light by air, mist and ozone, one table for each time of day. `haze.ts`: the haze over land, sea and everything Three.js draws comes from the same table; far land turns blue.
+- `sky-worker.ts`, `sky-maps.ts`: where mountains keep the sun away (1024 x 1024, for each of the three suns) and the shapes of the clouds, worked out in two background workers in about 5 s; then they come in softly.
+- `sunlight.ts`: one `sunAt` for mountains and clouds, asked by land, sea, pavement, buildings, trees and jets; `reaches` for the cockpit. `clouds.ts`: volumetric fair-weather clouds between 2,300 and 3,900 m.
+- Jets reflect the sky (High and Medium). Sun rays in `film.ts`. Graphics setting: Low (no clouds, no reflections), Medium, High.
+- Cost at 1920x1080: clouds at most 1.6 ms on High and 0.6 ms on Medium on the GTX 1660 Ti; the scenes themselves 1.4 to 3.2 ms. Intel UHD on Low: about 1 ms more than before (up to 2.3 at the mountain base), 0 to 4 pictures a second fewer, and the first seconds after loading are slower while the workers run.
+- Loading takes about 2 s longer on a first visit (new shaders).
+- Clouds are for show: the enemy and the locks see through them.
