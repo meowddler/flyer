@@ -169,6 +169,16 @@ function twinOf(material: Material): Material {
   return twin;
 }
 
+/** Build a shader of ours anew with other `#define`s, and its twin with it. */
+export function define(material: ShaderMaterial, defines: Record<string, string>): void {
+  const twin = twins.get(material) as ShaderMaterial | undefined;
+  material.defines = defines;
+  material.needsUpdate = true;
+  if (!twin) return;
+  twin.defines = { ...defines, JET_SHADE: '' };
+  twin.needsUpdate = true;
+}
+
 /**
  * The scenery that can show shade. A weak graphics card takes a sixth longer for a picture when every pixel only has the sums for it, so each piece
  * has them only while the shade of a jet touches it.

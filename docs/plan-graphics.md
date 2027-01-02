@@ -78,3 +78,11 @@ After each phase: pictures next to the old ones, timings, the game in the browse
 - Cost at 1920x1080: clouds at most 1.6 ms on High and 0.6 ms on Medium on the GTX 1660 Ti; the scenes themselves 1.4 to 3.2 ms. Intel UHD on Low: about 1 ms more than before (up to 2.3 at the mountain base), 0 to 4 pictures a second fewer, and the first seconds after loading are slower while the workers run.
 - Loading takes about 2 s longer on a first visit (new shaders).
 - Clouds are for show: the enemy and the locks see through them.
+### Phase 3, 2027-01-02 (approved)
+- The land's heights are untouched. `relief.ts`: gullies, ribs and streams, painted once into a picture of the whole map (4096 x 4096, about 85 MB) from the heights that `sky-worker.ts` works out, a piece in each picture of the game.
+- `land.ts`: rock and stony ground from two CC0 photos that hold only relief and brightness (`tools/ground.py`, 1.2 MB together), in several sizes that give way to each other with distance. Farmland in crooked strips and plots with hedges, lanes and rows. Scree, bushes where water runs, snow that stays in gullies.
+- `waves.ts`: 56 waves in one picture, laid over the sea in three sizes. Waves too small to be seen spread the sun's light, which makes its track. Shallow water shows its bottom, drawn by the land's own patches down to 9 m, with surf.
+- Sun rays now come from above the horizon only, or the sun's track threw a pale band over the land.
+- Low has a smaller shader of its own (`RICH` is not defined): no gullies or stony ground, one size of rock, plain fields, two sizes of waves.
+- Cost at 1920x1080: GTX 1660 Ti 1.8 to 3.7 ms for the scenes, on average 0.1 ms more than before the upgrade. Intel UHD on Low: five views -1.7 to +1.7 ms against phase 2, the same on average. The way into a flight is as smooth as before.
+- Not done: the pictures on the menu's tiles still show the old land.

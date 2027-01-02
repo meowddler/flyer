@@ -106,7 +106,8 @@ export class Sunlight {
   private here = 0;
   clouds = true;
 
-  constructor(suns: Record<string, Vector3>) {
+  /** `ground` takes the heights of the land and where water gathers on it, worked out along with the shade. */
+  constructor(suns: Record<string, Vector3>, ground: (heights: Uint16Array<ArrayBuffer>, water: Uint8Array<ArrayBuffer>) => void) {
     const tell = ({ data }: MessageEvent<SkyMaps>): void => {
       if ('weather' in data) {
         this.sky = data.weather;
@@ -119,6 +120,7 @@ export class Sunlight {
         fill(cloudShapes.uWisps.value, { data: data.wisps, width: WISPS, height: WISPS, depth: WISPS }, true);
         return;
       }
+      if ('water' in data) return ground(data.heights, data.water);
       const map = texture(new DataTexture(data.shade, HILLS, HILLS, RGFormat, HalfFloatType));
       map.needsUpdate = true;
       this.hills.set(data.name, map);
@@ -126,7 +128,7 @@ export class Sunlight {
     };
     // One for the clouds and one for the mountains, and both are gone when they are done.
     const ways = Object.fromEntries(Object.entries(suns).map(([name, { x, y, z }]) => [name, { x, y, z }]));
-    for (const [job, parts] of [[null, 1], [ways, Object.keys(ways).length]] as const) {
+    for (const [job, parts] of [[null, 1], [ways, Object.keys(ways).length + 1]] as const) {
       const worker = new Worker(new URL('./sky-worker.ts', import.meta.url), { type: 'module' });
       let left: number = parts;
       worker.onmessage = (event: MessageEvent<SkyMaps>) => {

@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, HalfFloatType, LinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, Scene, ShaderChunk, ShaderMaterial, SRGBColorSpace, UnsignedByteType, Vector2, WebGLRenderTarget,
+  AdditiveBlending, type Camera, HalfFloatType, LinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, Scene, ShaderChunk, ShaderMaterial, SRGBColorSpace, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
 
@@ -100,17 +100,25 @@ export class Film {
       uniform vec2 uPixel;
       uniform vec2 uSunAt;
       uniform float uReach;
+      uniform vec3 uSky;
       varying vec2 vAt;
       void main() {
         vec2 step = (uSunAt - vAt) * uReach / 12.0;
         vec2 at = vAt;
         vec3 sum = vec3(0.0);
-        for (int i = 0; i < 12; i++) { sum += min(textureLod(uFrom, at, 0.0).rgb, 3.0); at += step; }
+        for (int i = 0; i < 12; i++) { sum += min(textureLod(uFrom, at, 0.0).rgb, 3.0) * smoothstep(-0.01, 0.01, dot(uSky, vec3(at, 1.0))); at += step; }
         gl_FragColor = vec4(sum / 12.0, 1.0);
-      }`, { uFrom: { value: null }, uPixel: { value: new Vector2() }, uSunAt: { value: new Vector2() }, uReach: { value: 1 } });
+      }`, { uFrom: { value: null }, uPixel: { value: new Vector2() }, uSunAt: { value: new Vector2() }, uReach: { value: 1 }, uSky: { value: new Vector3() } });
   private rays: WebGLRenderTarget[] = [];
   /** Where the sun is in the picture, 0 to 1 each way, or null when it is not in front. */
   sun: { x: number; y: number } | null = null;
+  /** How far above the horizon a place in the picture looks: these times its x and y, 0 to 1, and 1. Rays come from the sky only, not from its light on the sea. */
+  readonly sky = new Vector3(0, 0, 1);
+  /** Where the horizon is for this camera. */
+  horizon({ matrixWorld: { elements: m }, projectionMatrix: { elements: p } }: Camera): void {
+    const [x, y] = [m[1]! / p[0]!, m[5]! / p[5]!];
+    this.sky.set(2 * x, 2 * y, -x - y - m[9]!);
+  }
 
   constructor(private readonly renderer: WebGLRenderer, private level: Graphics) {
     this.screen = new Mesh(new PlaneGeometry(2, 2), this.develop);
@@ -189,10 +197,14 @@ export class Film {
     this.develop.uniforms['uRaysOn']!.value = rays * 0.26;
     if (rays > 0) {
       (this.beams.uniforms['uSunAt']!.value as Vector2).copy(this.sun as Vector2);
+      const sky = this.beams.uniforms['uSky']!.value as Vector3;
+      sky.copy(this.sky);
       // Twelve long steps, and then twelve short ones between them: as smooth as 144.
       const [long, whole] = this.rays as [WebGLRenderTarget, WebGLRenderTarget];
       this.beams.uniforms['uReach']!.value = 0.9;
       this.pass(this.beams, long, glow[1]!);
+      // The second time the light has been sorted out already.
+      sky.set(0, 0, 1);
       this.beams.uniforms['uReach']!.value = 0.9 / 12;
       this.pass(this.beams, whole, long);
       this.develop.uniforms['uRays']!.value = whole.texture;

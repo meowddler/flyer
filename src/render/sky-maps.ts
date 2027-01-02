@@ -51,6 +51,36 @@ export function hillShade(heights: Float32Array, sun: { x: number; y: number; z:
   return out;
 }
 
+/**
+ * Where water gathers on the land, 0 to 255: each spot hands what has come down to it to the lowest one next to it, from the top of the highest mountain to the sea.
+ * A spot's own rain is next to nothing; a stream that drains some square km is the most.
+ */
+export function water(heights: Float32Array): Uint8Array<ArrayBuffer> {
+  const n = HILLS;
+  const flow = new Float32Array(n * n).fill(1);
+  const order = Uint32Array.from(heights, (_, i) => i).sort((a, b) => heights[b]! - heights[a]!);
+  const round = [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1];
+  for (const at of order) {
+    const [i, j] = [at % n, Math.floor(at / n)];
+    if (i === 0 || j === 0 || i === n - 1 || j === n - 1 || heights[at]! <= SEA) continue;
+    let [to, most] = [-1, 0];
+    round.forEach((off, k) => {
+      const fall = (heights[at]! - heights[at + off]!) * (k < 4 ? 1 : Math.SQRT1_2);
+      if (fall > most) [to, most] = [at + off, fall];
+    });
+    if (to >= 0) flow[to]! += flow[at]!;
+  }
+  const out = new Uint8Array(n * n);
+  // Softened, or a stream would be a row of squares.
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const at = j * n + i;
+    const much = (k: number): number => Math.log2(flow[k]!);
+    const mean = (4 * much(at) + 2 * (much(at - 1) + much(at + 1) + much(at - n) + much(at + n)) + much(at - n - 1) + much(at - n + 1) + much(at + n - 1) + much(at + n + 1)) / 16;
+    out[at] = Math.min(255, Math.max(0, (mean - 0.8) / 12) * 255);
+  }
+  return out;
+}
+
 /** Numbers as the graphics card takes them, two bytes each. Here, because two million of them would hold up the picture. */
 export function halves(values: Float32Array): Uint16Array<ArrayBuffer> {
   const bits = new Uint32Array(values.buffer, values.byteOffset, values.length);

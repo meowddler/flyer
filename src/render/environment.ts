@@ -213,7 +213,7 @@ export class Environment {
   readonly airbase: Airbase;
   private readonly bases: readonly Airbase[];
   private readonly light: (time: DayTime) => void;
-  readonly sunlight = new Sunlight(Object.fromEntries(Object.entries(LIGHT).map(([time, { sun }]) => [time, sun])));
+  readonly sunlight = new Sunlight(Object.fromEntries(Object.entries(LIGHT).map(([time, { sun }]) => [time, sun])), (heights, water) => this.land.relief.take(heights, water));
   readonly clouds = new Clouds(this.palette);
   /** What smooth paint, metal and glass show of the sky and the land, one picture for each time of day. */
   private readonly airs = new Map<DayTime, Air>();
@@ -246,6 +246,7 @@ export class Environment {
     this.level = level;
     this.clouds.quality = level === 'low' ? null : level;
     this.sunlight.clouds = level !== 'low';
+    this.land.rich = level !== 'low';
     this.mirror();
   }
 

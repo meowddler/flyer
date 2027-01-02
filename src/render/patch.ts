@@ -68,5 +68,7 @@ export function patchIndex(): Uint16Array {
   return index;
 }
 
-/** All of it lies under the sea, where nobody sees it. */
-export const isSunk = ({ highest }: Pick<Patch, 'highest'>): boolean => highest < SEA;
+/** Water is so clear that its bottom is seen down to here, m. */
+export const CLEAR = 9;
+/** All of it lies so deep under the sea that nobody sees it. */
+export const isSunk = ({ highest }: Pick<Patch, 'highest'>): boolean => highest < SEA - CLEAR;

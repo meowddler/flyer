@@ -24,10 +24,11 @@ const KIND = { concrete: 0, runway: 1, road: 2, white: 3, yellow: 4, dirt: 5, sh
 type Kind = keyof typeof KIND;
 
 /** CC0 photographs from Poly Haven, see `CREDITS.md`. */
-export function groundTexture(name: 'asphalt' | 'concrete' | 'grass'): Texture {
+/** `cliff` and `stony` hold no colours but relief and brightness (`tools/ground.py`). */
+export function groundTexture(name: 'asphalt' | 'concrete' | 'grass' | 'cliff' | 'stony'): Texture {
   const texture = new TextureLoader().load(`${import.meta.env.BASE_URL}textures/${name}.jpg`);
   texture.wrapS = texture.wrapT = RepeatWrapping;
-  texture.colorSpace = SRGBColorSpace;
+  if (name !== 'cliff' && name !== 'stony') texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;
 }

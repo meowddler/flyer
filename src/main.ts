@@ -179,6 +179,7 @@ function startGame(): void {
     seatScene.environment = scene.environment;
     // Under a roof less of the sky shows in the paint.
     scene.environmentIntensity = own ? 1 - 0.75 * roofOver(HOME_BASE, own.model.root.position, sunSpot.set(0, 0, -1).applyQuaternion(own.model.root.quaternion)) : 1;
+    film.horizon(camera);
     film.sun = sunSpot.copy(camera.position).addScaledVector(environment.palette.uSun.value, 1000).applyMatrix4(camera.matrixWorldInverse).z < 0
       ? sunSpot.applyMatrix4(camera.projectionMatrix).multiplyScalar(0.5).addScalar(0.5).clone() : null;
   };
