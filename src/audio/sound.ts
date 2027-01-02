@@ -1,5 +1,6 @@
 import type { CombatEvent, Warning } from '../sim/combat';
 import type { FlightState } from '../sim/flight';
+import type { Flare } from '../sim/flares';
 import type { Missile } from '../sim/missile';
 import type { Vec3 } from '../sim/math';
 import { engineOf, type EngineVoice } from './engines';
@@ -33,6 +34,7 @@ export interface SoundFrame {
   warning: Warning;
   /** Both sides' missiles. */
   missiles: { mine: readonly Missile[]; theirs: readonly Missile[] };
+  flares: { mine: readonly Flare[]; theirs: readonly Flare[] };
   /** How far the sight has locked on: 0 not at all, 1 locked. */
   lock: number;
 }
@@ -47,10 +49,14 @@ const VOICE = { 'pull up': 'voice-pullup', gear: 'voice-gear', stall: 'voice-sta
 /** Rounds going through metal: the player's own jet, heard from inside, and the enemy's. Several of each, so that a burst never repeats itself. */
 const HULL = ['hull-1', 'hull-2', 'hull-3', 'hull-4'] as const;
 const STRIKE = ['hit-1', 'hit-2', 'hit-3', 'hit-4'] as const;
+/** One flare kicked out of its tube, from outside and through the jet. */
+const POP = { out: ['flare-out-1', 'flare-out-2', 'flare-out-3', 'flare-out-4'], in: ['flare-in-1', 'flare-in-2', 'flare-in-3', 'flare-in-4'] } as const;
+/** How loud: the tone in the pilot's ears from the seat and from outside, and each flare. */
+const FLARE = { tone: { seated: 1.25, outside: 0.55 }, pop: { seated: 0.62, outside: 0.85 } } as const;
 /** What an unconscious pilot still hears. */
 const FAR_AWAY = 0.12;
 /** The recordings in `public/sounds`, all free to use: see `CREDITS.md`. */
-const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-end', 'gun-spin', 'voice-pullup', 'voice-stall', 'voice-gear', 'missilelock', 'flare', 'missile', ...HULL, ...STRIKE] as const;
+const FILES = ['engine', 'engine-big', 'howl', 'burner', 'gear', 'cabin', 'rattle', 'gun', 'gun-end', 'gun-spin', 'voice-pullup', 'voice-stall', 'voice-gear', 'missilelock', 'flare', 'missile', ...POP.out, ...POP.in, ...HULL, ...STRIKE] as const;
 type File = (typeof FILES)[number];
 /** Where the loops repeat, s. Each file has a little more of itself at both ends, so that the join cannot be heard. */
 const LOOP_FROM = 0.1;
@@ -71,6 +77,8 @@ const HULL_LATE = 0.02;
 
 /** A missile younger than this has just been fired; an older one was already flying when the sound came back, s. */
 const JUST_FIRED = 0.3;
+/** Every flare is heard this long after it has left, so that their beat is even, s. */
+const POP_LATE = 0.02;
 /** How loud a launch is, from the seat and from outside. */
 const WHOOSH = { seated: 1.35, outside: 1.55 } as const;
 /** What the canopy leaves of the pilot's own weapons: high notes up to here, Hz, while the bass comes through the airframe, dB. A little dull, never like a bad recording. */
@@ -129,6 +137,9 @@ export class Sound {
   /** The bass of the weapons, which the jet itself carries to the seat. */
   private hull!: BiquadFilterNode;
   private readonly whooshes = new Map<Missile, Whoosh>();
+  /** How old each flare was when last seen: a younger one is another flare from the same place in the list. */
+  private readonly flareAges = new WeakMap<Flare, number>();
+  private nextPop = 0;
   /** When the player's last missile was fired. */
   private fired = -Infinity;
   private lastStrike: File | null = null;
@@ -207,6 +218,7 @@ export class Sound {
     this.ease(this.alarms.gain, heard, heard < 1 ? 0.3 : 0.05);
     this.ease(this.strikes.gain, heard, heard < 1 ? 0.3 : 0.05);
     this.launches(frame, own);
+    this.flares(frame, own);
     // The blast deafens the pilot for a moment: engine, wind and gun sink away and come back. Voices and warnings stay.
     const deaf = deafness(ctx.currentTime - this.fired) * (frame.seated ? 1 : 0.45);
     const hears = 1 - 0.85 * deaf;
@@ -269,9 +281,8 @@ export class Sound {
     for (const { kind, position } of frame.events) {
       const far = distance(position, ear);
       if (kind === 'flare') {
-        // The player's own leave right under the seat.
-        const mine = distance(position, flight.position) < 40;
-        this.play('flare', mine ? this.airframe : this.world, mine ? 1.3 : 1.3 * loudnessAt(far), mine ? 0 : lateness(far));
+        // The cockpit's own tone, so the player's flares only. Past the limiter, or the engine holds it down. As late as the flares: its low note falls on the second one.
+        if (distance(position, flight.position) < 40) this.play('flare', this.strikes, frame.seated ? FLARE.tone.seated : FLARE.tone.outside, POP_LATE);
       }
       if (kind === 'blast') this.boom(0.8 * Math.max(0.3, loudnessAt(far)), lateness(far));
       // The player's own end has just been heard.
@@ -632,6 +643,26 @@ export class Sound {
         this.ease(whoosh.in.gain, loud, 0.05);
         this.ease(whoosh.tone.frequency, heard.tone, 0.05);
         this.ease(whoosh.panner.pan, heard.side, 0.04);
+      }
+    }
+  }
+
+  /** A short, hard knock for every flare at the moment it leaves. From the seat the player's own come through the jet. */
+  private flares({ flares, ear, seated, riding }: SoundFrame, own: number): void {
+    for (const side of ['mine', 'theirs'] as const) {
+      for (const flare of flares[side]) {
+        if (!flare.live) continue;
+        const last = this.flareAges.get(flare) ?? Infinity;
+        this.flareAges.set(flare, flare.age);
+        if (flare.age >= last || flare.age > JUST_FIRED) continue;
+        const [mine, far] = [side === 'mine', distance(flare.position, ear.position)];
+        const along = mine && riding;
+        const loud = mine && seated ? FLARE.pop.seated : FLARE.pop.outside * (along ? own : loudnessAt(far));
+        if (!Number.isFinite(loud) || loud < 0.01) continue;
+        const pops = mine && seated ? POP.in : POP.out;
+        // Pictures come at their own pace, flares do not: each waits until it is just as late as the others.
+        const wait = Math.max(0, POP_LATE - flare.age) + (along ? 0 : lateness(far));
+        this.play(pops[this.nextPop++ % pops.length]!, this.strikes, loud * (0.85 + 0.3 * Math.random()), wait);
       }
     }
   }

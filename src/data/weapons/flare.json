@@ -1,7 +1,7 @@
 {
   "bursts": 6,
   "perBurst": 12,
-  "gap": 0.1,
+  "gap": 0.075,
   "wait": 1.5,
   "life": 3.5,
   "eject": 20,

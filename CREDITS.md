@@ -102,7 +102,7 @@ The author does not endorse this game.
 
 ## Sounds
 
-All in `public/sounds`. Except for the voices, the missile warning, the flares and what is made in code, the recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
+All in `public/sounds`. Except for the voices, the missile warning and what is made in code, the recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
 required, and it is given with thanks. They were taken from the site's MP3 previews, cut, evened out and made into loops.
 
 - `engine.mp3`: "F16 fighter jet start up" by ikbenraar, https://freesound.org/s/322178/
@@ -123,9 +123,10 @@ required, and it is given with thanks. They were taken from the site's MP3 previ
   The `hull` ones are pitched down, dulled and cut short, each behind a sharp crack and a deep punch made in code.
 - `voice-*.mp3`: computer speech made for this game with Piper and its voice "kristin", trained on public domain LibriVox recordings:
   https://huggingface.co/rhasspy/piper-voices. Not a recording of any aircraft's warning system.
-- `missilelock.mp3` (the enemy's missile warning) and `flare.mp3`: added by the project's owner, from Zedge. **Not Creative Commons:** their makers and licences are not known,
-  so they are not free to reuse from here. Pages: https://www.zedge.net/ringtones/74d2536b-b0f8-45be-ae35-84962dd5326a (missile lock) and
-  https://www.zedge.net/notification-sounds/2c1c5a79-40e7-4293-822d-c992e5bfc160 (flare).
+- `missilelock.mp3` (the enemy's missile warning): added by the project's owner, from Zedge. **Not Creative Commons:** its maker and licence are not known,
+  so it is not free to reuse from here. Page: https://www.zedge.net/ringtones/74d2536b-b0f8-45be-ae35-84962dd5326a
+- `flare.mp3` (the tone in the cockpit) and `flare-in-*.mp3`, `flare-out-*.mp3` (each flare leaving, from the seat and from outside): made in code for this game (`tools/flare.py`). Its tones and low end are plain maths; the thud (`tools/flare`) was worked out by earshot,
+  https://github.com/Leonxlnx/earshot, from public domain recordings, and is free to use.
 - `missile.mp3` (a missile being fired): made in code for this game, with the crack and jet of "Launching Anti-Tank Missiles.flac" by qubodup, https://freesound.org/s/184274/, from a video by a
   US Government agency (Creative Commons Zero).
 - `gun.mp3`, `gun-end.mp3` and `gun-spin.mp3`: made in code for this game (`tools/gun.py`), from two sounds of its own (`tools/gun`, made by `tools/sounds.py`). Their timing follows a recording that the project's owner supplied; nothing of that recording is in them.
