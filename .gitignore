@@ -1,9 +1,19 @@
+# Made by the tools, and made again by them
 node_modules/
 dist/
+.vite/
+coverage/
+test-results/
+playwright-report/
+.playwright-mcp/
+__pycache__/
+*.pyc
+.venv/
+*.tsbuildinfo
 *.local
 *.log
-.DS_Store
-.vite/
+*.tmp
+*.bak
 
 # Secrets
 .env
@@ -11,11 +21,25 @@ dist/
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
 
-# Local tooling
-.claude/settings.local.json
-.playwright-mcp/
-test-results/
+# One computer's own: Claude Code, editors, Windows, macOS
+.claude/
+CLAUDE.local.md
+skills-lock.json
+.mcp.json
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
 
-# Models stay out of the repo until their licence is confirmed
+# Raw material stays out: recordings, film clips, and models whose licence is not confirmed
 assets-unlicensed/
+*.wav
+*.mp4
+*.mov
+*.blend
+*.blend1
+*.psd
