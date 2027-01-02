@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summaryOf } from '../src/hud/menu';
+import { planOfTile } from '../src/hud/menu';
 import { Logbook, type LogFrame, rankOf, readLog } from '../src/input/logbook';
 import { readSettings } from '../src/input/settings';
 
@@ -57,10 +57,10 @@ describe('flight plan', () => {
     expect(readSettings('{"base":"moon"}').base).toBe('home');
   });
 
-  it('is said in one line', () => {
-    const plan = { mode: 'free', base: 'mountain', start: 'shelter', time: 'evening', enemy: 'easy' } as const;
-    expect(summaryOf(plan)).toBe('Free flight, from the shelter. Mountain base, evening.');
-    expect(summaryOf({ ...plan, start: 'map' })).toBe('Free flight, from your place on the map. Evening.');
-    expect(summaryOf({ ...plan, mode: 'practice' })).toBe('Practice over the mountain base. Evening, easy enemy.');
+  it('is said on its tile', () => {
+    const plan = { base: 'mountain', start: 'shelter', time: 'evening', enemy: 'normal' } as const;
+    expect(planOfTile('practice', plan)).toBe('medium enemy, evening, mountain base');
+    expect(planOfTile('free', plan)).toBe('Mountain base');
+    expect(planOfTile('free', { ...plan, start: 'map' })).toBe('from the map');
   });
 });

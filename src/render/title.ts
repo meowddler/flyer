@@ -34,6 +34,28 @@ const UP = new Vector3(0, 1, 0);
 /** The free part of the window, in pixels. */
 export interface Stage { x: number; y: number; width: number; height: number }
 
+/** The free part of the window glides to where it is wanted next, like something with weight: never a jerk. */
+export class Glide {
+  now: Stage = { x: 0, y: 0, width: 0, height: 0 };
+  private readonly speed: Stage = { x: 0, y: 0, width: 0, height: 0 };
+  private window = '';
+
+  to(goal: Stage, dt: number): void {
+    const size = `${innerWidth}x${innerHeight}`;
+    if (size !== this.window) {
+      // The first time, or another window.
+      this.window = size;
+      this.now = { ...goal };
+      return;
+    }
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      this.speed[key] += (QUICK * QUICK * (goal[key] - this.now[key]) - 2 * QUICK * this.speed[key]) * dt;
+      this.now[key] += this.speed[key] * dt;
+    }
+  }
+}
+const QUICK = 7;
+
 /** Slow at both ends. */
 export const ease = (t: number): number => {
   const k = Math.max(0, Math.min(1, t));

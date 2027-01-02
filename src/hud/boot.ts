@@ -28,13 +28,13 @@ export class Boot {
     root.dataset['going'] = 'yes';
     this.reach(1);
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const [title, place] = [root.querySelector('b')!, document.getElementById('menu-title')!];
+      const [title, place] = [root.querySelector('b')!, document.querySelector('#menu-title svg')!];
       const [from, to] = [title.getBoundingClientRect(), place.getBoundingClientRect()];
-      // The menu's panel slides in from now on, not unseen while everything loads.
+      // The menu's tiles rise from now on, not unseen while everything loads.
       document.documentElement.classList.remove('booting');
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const how = { duration: TURN, easing: 'cubic-bezier(0.3, 0, 0.2, 1)', fill: 'forwards' } as const;
-      if (!still) title.animate({ translate: `${to.left - from.left}px ${to.top - from.top}px` }, how);
+      if (!still) title.animate({ translate: `${to.left - from.left}px ${to.top - from.top}px`, scale: String(to.width / from.width) }, how);
       // Until now the menu's own title was under the loading screen: painting it for the first time takes up to half a second. The moving one stands in for it.
       document.documentElement.classList.add('melting');
       root.classList.add('going');

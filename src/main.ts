@@ -36,7 +36,7 @@ import { Dive, DIVES } from './render/dive';
 import { Patrol } from './render/patrol';
 import { Jacks } from './render/surfaces';
 import { roofOver, SunShade } from './render/sunshade';
-import { SHOTS, SWING_TIME, TitleView } from './render/title';
+import { Glide, SHOTS, SWING_TIME, TitleView } from './render/title';
 import type { AircraftSpec } from './sim/aircraft';
 import { middleOf, type Outpost, placeInArena, startAtBase, surfaceAt, timeToImpact } from './sim/airfield';
 import { indicatedAirspeed } from './sim/atmosphere';
@@ -860,7 +860,7 @@ function startGame(): void {
     saveSettings(settings);
   }, () => {
     clicks.play('back');
-    menu.turnTo('main');
+    menu.turnTo('settings');
   });
   // Only when another window is really in front: the browser sends this for less.
   window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) pause(); }, 0));
@@ -889,7 +889,7 @@ function startGame(): void {
   let [turning, lastCourse] = [0, 0];
   let smoothedFrame = 1 / 60;
   /** Where the menu's panel ends, in pixels. */
-  let side = 480;
+  const stage = new Glide();
 
   /** The nearest of the enemy's missiles that is after the player, or null. */
   const nearestMissile = ({ missiles: flying }: Combat['theirs'], from: Vector3): { position: { x: number; y: number; z: number }; distance: number } | null =>
@@ -977,10 +977,9 @@ function startGame(): void {
       shotAge += still;
       // Not while the player is on another page, looking at what they have changed.
       if (diving ? dive.done && !dimmed && opening === null : shotAge > SHOT_TIME && opening === null && menu.page === 'main' && shown) cutTo((shot + 1) % shots.length);
-      // The jet stands clear of the panel, and moves over when the panel grows. The panel leans, so its middle counts.
-      if (opening === null && menu.page) side = Math.min(menu.edge - 48, width * 0.6);
-      const stage = width < 800 ? { x: 0, y: 0, width, height: height * 0.36 } : { x: side, y: 0, width: width - side, height: height * 0.92 };
-      title.update(still, at, rig.camera, swing, stage, width, height, diving ? dive.heading : aloft ? patrol.heading : ramp.heading, {
+      // The jet stands clear of the tiles, and glides over when another page opens.
+      if (opening === null && menu.page) stage.to(menu.stage, step);
+      title.update(still, at, rig.camera, swing, stage.now, width, height, diving ? dive.heading : aloft ? patrol.heading : ramp.heading, {
         shot: diving ? dive.shot : shots[shot % shots.length]!, ground: aloft ? 0 : surfaceAt(HOME_BASE, at.x, at.z), aloft, walled: parked === 'shelter' && base === 'mountain',
       });
       if (next && !diving && step > 0) {

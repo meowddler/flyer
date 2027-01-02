@@ -52,7 +52,7 @@ describe('the loading screen', () => {
     const [style, body, script] = [page.indexOf('<style>'), page.indexOf('<body>'), page.indexOf('<script')];
     expect(style).toBeGreaterThan(0);
     expect(style).toBeLessThan(body);
-    expect(page.slice(style, body)).toMatch(/html, body \{[^}]*background: #070d16/);
+    expect(page.slice(style, body)).toMatch(/html, body \{[^}]*background: #0b0b0b/);
     expect(page.slice(body, body + 60)).toContain('id="boot"');
     expect(body).toBeLessThan(script);
     expect(page).toContain('<meta name="color-scheme" content="dark" />');

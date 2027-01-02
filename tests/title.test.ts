@@ -1,12 +1,12 @@
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { HOME_BASE } from '../src/data/airfields';
-import { onEscape, type Place, stepTo } from '../src/hud/pages';
+import { nearestTo, onEscape, type Place, stepTo } from '../src/hud/pages';
 import { Simulation } from '../src/sim/simulation';
 import { CameraRig, PLAIN_VIEW } from '../src/render/cameras';
 import { Patrol, PATROL_RADIUS } from '../src/render/patrol';
-import { SHOTS, TitleView } from '../src/render/title';
+import { Glide, SHOTS, TitleView } from '../src/render/title';
 
 const JET = new Vector3(0, 1.9, -60);
 const [WIDTH, HEIGHT] = [1440, 810];
@@ -186,5 +186,40 @@ describe('menu pages', () => {
     expect(stepTo(-1, 4, 'ArrowUp')).toBe(3);
     expect(stepTo(1, 4, 'Enter')).toBeNull();
     expect(stepTo(0, 0, 'ArrowDown')).toBeNull();
+  });
+
+  it('goes from tile to tile the way the arrow points', () => {
+    const box = (left: number, top: number, width: number, height: number) => ({ left, top, right: left + width, bottom: top + height });
+    // A line of pages above; then a big tile, and two small ones on its right.
+    const boxes = [box(200, 20, 50, 30), box(300, 20, 50, 30), box(50, 350, 360, 250), box(420, 350, 230, 120), box(420, 480, 230, 120)];
+    expect(nearestTo(0, boxes, 'ArrowRight')).toBe(1);
+    expect(nearestTo(2, boxes, 'ArrowRight')).toBe(3);
+    expect(nearestTo(3, boxes, 'ArrowDown')).toBe(4);
+    expect(nearestTo(4, boxes, 'ArrowUp')).toBe(3);
+    expect(nearestTo(4, boxes, 'ArrowLeft')).toBe(2);
+    expect(nearestTo(2, boxes, 'ArrowUp')).toBe(0);
+    expect(nearestTo(4, boxes, 'ArrowDown')).toBeNull();
+    expect(nearestTo(2, boxes, 'Enter')).toBeNull();
+  });
+});
+
+describe('the free part of the window', () => {
+  it('glides to its new place without a jerk, and never past it', () => {
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 720);
+    const glide = new Glide();
+    glide.to({ x: 0, y: 70, width: 1280, height: 250 }, 1 / 60);
+    expect(glide.now.width).toBe(1280);
+    let [last, fastest] = [0, 0];
+    for (let t = 0; t < 2; t += 1 / 60) {
+      glide.to({ x: 460, y: 0, width: 820, height: 660 }, 1 / 60);
+      expect(glide.now.x).toBeGreaterThanOrEqual(last);
+      expect(glide.now.x).toBeLessThanOrEqual(460);
+      fastest = Math.max(fastest, glide.now.x - last);
+      last = glide.now.x;
+    }
+    expect(last).toBeGreaterThan(459);
+    expect(fastest).toBeLessThan(30);
+    vi.unstubAllGlobals();
   });
 });

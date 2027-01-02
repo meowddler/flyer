@@ -1,7 +1,8 @@
 import { type Log, rankOf } from '../input/logbook';
 import { BASES, type BaseName, DAY_TIMES, MODES, PLACES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
 import { LEVELS } from '../sim/ace';
-import { type MenuPage, stepTo } from './pages';
+import type { Stage } from '../render/title';
+import { type MenuPage, nearestTo, stepTo } from './pages';
 
 export interface MenuActions {
   /** Fly from the main screen, or resume from a pause. */
@@ -21,13 +22,13 @@ export interface MenuActions {
 const PAGES: Record<MenuPage, string> = { main: 'menu-main', plan: 'menu-plan', log: 'menu-log', settings: 'menu-settings', keys: 'menu-keys' };
 export const BASE_NAMES: Record<BaseName, string> = { home: 'Main airbase', mountain: 'Mountain base' };
 const LEVEL_NAMES = { practice: 'harmless', easy: 'easy', normal: 'medium', hard: 'hard' } as const;
-const PLACE_NAMES = { runway: 'on the runway', shelter: 'from the shelter', air: 'in the air', map: 'from your place on the map' } as const;
 
-/** The flight that is set up, in a line. */
-export function summaryOf({ mode, base, start, time, enemy }: Pick<Settings, 'mode' | 'base' | 'start' | 'time' | 'enemy'>): string {
-  if (mode === 'practice') return `Practice over the ${BASE_NAMES[base].toLowerCase()}. ${time[0]!.toUpperCase()}${time.slice(1)}, ${LEVEL_NAMES[enemy]} enemy.`;
-  return `Free flight, ${PLACE_NAMES[start]}. ${start === 'map' ? '' : `${BASE_NAMES[base]}, `}${start === 'map' ? time[0]!.toUpperCase() + time.slice(1) : time}.`;
+/** What a tile of the first page says about its flight. */
+export function planOfTile(mode: Settings['mode'], { base, start, time, enemy }: Pick<Settings, 'base' | 'start' | 'time' | 'enemy'>): string {
+  if (mode === 'free') return start === 'map' ? 'from the map' : BASE_NAMES[base];
+  return `${LEVEL_NAMES[enemy]} enemy, ${time}, ${BASE_NAMES[base].toLowerCase()}`;
 }
+const capital = (text: string): string => text[0]!.toUpperCase() + text.slice(1);
 
 /** Hours and minutes. */
 const span = (s: number): string => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min`);
@@ -36,11 +37,11 @@ const span = (s: number): string => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Ma
 export class Menu {
   private readonly root = element('menu');
   private readonly slab = element('slab');
-  private readonly title = element('menu-title');
-  private readonly hint = element('menu-hint');
-  private readonly go = element<HTMLButtonElement>('start');
+  private readonly top = element('top');
+  private readonly deck = element('deck');
+  private readonly resume = element<HTMLButtonElement>('resume');
   private readonly restart = element<HTMLButtonElement>('restart');
-  private readonly jetButton = element<HTMLButtonElement>('change-jet');
+  private readonly tiles = [...document.querySelectorAll<HTMLElement>('.tile[data-mode]')];
   private readonly leave = element<HTMLButtonElement>('main-menu');
   private readonly planFly = element<HTMLButtonElement>('plan-fly');
   private readonly jet = element('menu-jet');
@@ -64,11 +65,23 @@ export class Menu {
       on.sound(sound);
       act();
     });
-    press(this.go, 'go', on.go);
+    press(this.resume, 'go', on.go);
+    for (const tile of this.tiles) {
+      const mode = tile.dataset['mode'] as Settings['mode'];
+      press(tile.querySelector('.name')!, 'pick', () => {
+        this.fly(mode);
+        if (this.page) this.turnTo('plan');
+      });
+      press(tile.querySelector('.fly')!, 'go', () => {
+        this.fly(mode);
+        // It may have asked for a place on the map first.
+        if (this.page) on.go();
+      });
+    }
     press(this.restart, 'go', on.restart);
     press(this.planFly, 'go', () => (this.paused ? on.restart() : on.go()));
-    press(this.jetButton, 'pick', on.choose);
-    press(element('open-map'), 'pick', on.map);
+    press(element('change-jet'), 'pick', on.choose);
+    for (const id of ['open-map', 'pause-map']) press(element(id), 'pick', on.map);
     press(this.leave, 'back', on.leave);
     press(this.retry, 'pick', on.retry);
     for (const page of ['plan', 'log', 'settings', 'keys'] as const) press(element(`open-${page}`), 'pick', () => this.turnTo(page));
@@ -101,21 +114,23 @@ export class Menu {
       if ((e.target as HTMLInputElement).type === 'radio') on.sound('pick');
       changed();
     });
-    // Up and down walk the page. Left and right still work the choices and the slider.
+    // The arrows go from tile to tile on the first page, and up and down the others, where left and right work the choices and the slider.
     this.root.addEventListener('keydown', (e) => {
       const items = this.items();
-      const next = stepTo(items.indexOf(document.activeElement as HTMLElement), items.length, e.key);
+      const now = items.indexOf(document.activeElement as HTMLElement);
+      const next = this.at === 'main' && now >= 0 ? this.beside(items, now, e.key) : stepTo(now, items.length, e.key);
       if (next === null) return;
       e.preventDefault();
       items[next]!.focus();
     });
     // One item is lit at a time, whether the mouse or the keys got there last.
     const main = element(PAGES.main);
-    main.addEventListener('pointerover', (e) => (e.target as HTMLElement).closest<HTMLElement>('.item')?.focus());
-    main.addEventListener('focusin', (e) => {
-      this.explain(e.target as HTMLElement);
-      on.sound('move');
+    main.addEventListener('pointermove', (e) => {
+      // A mouse at rest where a button comes up has not chosen it.
+      const item = e.movementX || e.movementY ? (e.target as HTMLElement).closest<HTMLElement>('button') : null;
+      if (item && item !== document.activeElement) item.focus();
     });
+    main.addEventListener('focusin', () => on.sound('move'));
     this.refresh();
   }
 
@@ -128,28 +143,43 @@ export class Menu {
     return this.root.hidden || this.leaving ? null : this.at;
   }
 
-  /** How much of the window the panel covers from the left, in pixels. It moves as the pages change. */
-  get edge(): number {
-    return this.slab.getBoundingClientRect().right;
+  /** The part of the window that is free for the jet: above the tiles, or beside the panel of another page. */
+  get stage(): Stage {
+    const { innerWidth: width, innerHeight: height } = window;
+    if (this.at !== 'main') return width < 800 ? { x: 0, y: 0, width, height: height * 0.36 } : { x: this.slab.offsetWidth, y: 0, width: width - this.slab.offsetWidth, height: height * 0.92 };
+    const [top, low] = [this.top.offsetHeight, this.deck.offsetTop];
+    return { x: 0, y: top, width, height: Math.max(height * 0.3, low - top) };
+  }
+
+  /** Take up this way to fly. */
+  private fly(mode: Settings['mode']): void {
+    if (mode === this.settings.mode) return;
+    this.settings.mode = mode;
+    this.refresh();
+    this.on.change();
   }
 
   /** The main screen before a flight, or the pause menu during one. */
   show(kind: 'title' | 'pause', page: MenuPage = 'main'): void {
     const paused = kind === 'pause';
     this.root.dataset['kind'] = kind;
-    this.title.textContent = paused ? 'Paused' : 'Flyer';
-    this.go.textContent = paused ? 'Resume' : 'Fly';
+    element('here').textContent = paused ? 'Flight' : 'Play';
     this.planFly.textContent = paused ? 'Restart with this plan' : 'Fly';
-    this.jetButton.textContent = paused ? 'Change jet' : 'Choose jet';
-    this.restart.hidden = this.leave.hidden = !paused;
+    element('solo').hidden = element('crowd').hidden = paused;
+    element('halt').hidden = element('modes').hidden = !paused;
     this.stay();
     this.root.hidden = false;
     this.refresh();
     this.turnTo(page);
-    if (page === 'main') this.go.focus();
+    if (page === 'main') this.first.focus();
   }
 
-  /** The panel slides off. It takes no more clicks or keys from now on. */
+  /** What is lit when the first page opens: the way to fly that was used last. */
+  private get first(): HTMLElement {
+    return this.paused ? this.resume : this.deck.querySelector<HTMLElement>('.now .fly')!;
+  }
+
+  /** The red tag is pulled and the tiles drop away. They take no more clicks or keys from now on. */
   hide(): void {
     (document.activeElement as HTMLElement | null)?.blur();
     if (this.root.hidden || this.leaving) return;
@@ -158,7 +188,7 @@ export class Menu {
     this.leaving = window.setTimeout(() => {
       this.stay();
       this.root.hidden = true;
-    }, 340);
+    }, 620);
   }
 
   private stay(): void {
@@ -173,11 +203,12 @@ export class Menu {
     this.at = page;
     this.root.dataset['page'] = page;
     for (const [name, id] of Object.entries(PAGES)) element(id).hidden = name !== page;
+    element('plan-title').textContent = this.paused ? 'Flight plan' : this.settings.mode === 'free' ? 'Free flight' : 'Practice';
     this.clear.classList.remove('sure');
     this.clear.textContent = 'Clear logbook';
     this.on.turned(page);
     if (page !== 'main') element(page === 'plan' ? 'plan-fly' : `close-${page}`).focus();
-    else if (from !== 'main') element(`open-${from}`).focus();
+    else if (from !== 'main') (from === 'log' || from === 'settings' ? element(`open-${from}`) : this.paused ? element('open-plan') : this.first).focus();
   }
 
   /** `done` runs from 0 to 1, or is null when the size is unknown. `flying` once the player has asked to fly. */
@@ -235,16 +266,19 @@ export class Menu {
     return [...this.root.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)];
   }
 
+  /** The item an arrow key goes to on the first page. */
+  private beside(items: HTMLElement[], now: number, key: string): number | null {
+    const tile = (item: HTMLElement): Element | null => item.closest('.tile');
+    const across = key === 'ArrowLeft' || key === 'ArrowRight';
+    // Left and right go to another tile, not to the other button of the same one.
+    const open = items.filter((item, i) => i === now || !across || !tile(item) || tile(item) !== tile(items[now]!));
+    const next = nearestTo(open.indexOf(items[now]!), open.map((item) => item.getBoundingClientRect()), key);
+    return next === null ? null : items.indexOf(open[next]!);
+  }
+
   private items(): HTMLElement[] {
     return [...element(PAGES[this.at]).querySelectorAll<HTMLElement>('button, input')]
       .filter((item) => item.offsetParent !== null && !(item instanceof HTMLInputElement && item.type === 'radio' && !item.checked));
-  }
-
-  /** Say what the lit item does. */
-  private explain(item: HTMLElement): void {
-    const { mode } = this.settings;
-    this.hint.textContent = item === this.go ? (this.paused ? 'Back to your flight.' : summaryOf(this.settings))
-      : item.id === 'open-map' ? (mode === 'free' ? 'The whole land. Click anywhere to fly from there.' : 'The whole land from above.') : item.dataset['hint'] ?? '';
   }
 
   /** Show the settings as they are now. */
@@ -256,6 +290,11 @@ export class Menu {
     check('day-time', settings.time);
     check('mode', settings.mode);
     check('enemy', settings.enemy);
+    for (const tile of this.tiles) {
+      const mode = tile.dataset['mode'] as Settings['mode'];
+      tile.classList.toggle('now', mode === settings.mode);
+      tile.querySelector('.name small')!.textContent = capital(planOfTile(mode, settings));
+    }
     element('start-from').hidden = settings.mode !== 'free';
     element('enemy').hidden = settings.mode === 'free';
     this.mouse.checked = settings.mouseStick;

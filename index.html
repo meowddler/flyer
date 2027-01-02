@@ -4,27 +4,28 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#070d16" />
+    <meta name="theme-color" content="#0b0b0b" />
     <title>Flyer</title>
     <!-- The loading screen's own look. It must stay in this file: the game's styles come with its script, and until then the window would be white. -->
     <style>
-      html, body { margin: 0; overflow: hidden; background: #070d16; }
-      /* The title stands about where the menu will have it: over seven lines and a hint, all of it centred. */
-      #boot { --title: clamp(64px, min(10vw, 19vh), 160px); position: fixed; inset: 0; z-index: 10; display: grid; align-content: start; padding-top: max(20px, calc(50vh - 0.43 * var(--title) - 19.1vh - 58px)); background: linear-gradient(100deg, #070d16 38%, #0f1d2b); }
-      #boot b { justify-self: start; margin-left: calc(clamp(24px, 4.5vw, 88px) + 6px); font: 700 var(--title)/0.86 Bahnschrift, 'DIN Alternate', 'Roboto Condensed', system-ui, sans-serif; font-stretch: 75%; letter-spacing: -0.02em; white-space: nowrap; color: #fff; }
-      #boot b span { display: block; transform: skewX(-9deg); transform-origin: 0 100%; }
-      #boot i { width: clamp(200px, 24vw, 360px); height: 3px; margin: 26px 0 0 calc(clamp(24px, 4.5vw, 88px) + 8px); overflow: hidden; background: rgb(255 255 255 / 12%); transform: skewX(-9deg); }
-      #boot i::after { content: ''; display: block; height: 100%; background: linear-gradient(90deg, #e2743a, #ffc861); transform: scaleX(var(--done, 0.04)); transform-origin: 0 0; transition: transform 500ms ease-out; }
-      #boot.going { background: none; pointer-events: none; }
-      #boot::before { content: ''; position: absolute; inset: 0; z-index: -1; background: inherit; }
-      #boot.going::before { background: linear-gradient(100deg, #070d16 38%, #0f1d2b); opacity: 0; transition: opacity 480ms ease-in-out; }
+      html, body { margin: 0; overflow: hidden; background: #0b0b0b; }
+      /* The title is drawn, not written: no font has arrived yet. Under it a red ribbon runs out as the game loads. */
+      #boot { position: fixed; inset: 0; z-index: 10; display: grid; align-content: center; justify-items: start; padding-left: clamp(24px, 4vw, 72px); }
+      #boot b { display: block; width: min(62vw, 110vh); color: #eeebe4; transform-origin: 0 0; }
+      #boot b svg { display: block; width: 100%; }
+      #boot i { width: min(62vw, 110vh); height: clamp(8px, 1.6vh, 14px); margin-top: clamp(14px, 3vh, 28px); overflow: hidden; }
+      #boot i::after { content: ''; display: block; height: 100%; background: #c8102e; transform: scaleX(var(--done, 0.04)); transform-origin: 0 0; transition: transform 500ms ease-out; }
+      #boot::before { content: ''; position: absolute; inset: 0; z-index: -1; background: #0b0b0b; }
+      #boot.going { pointer-events: none; }
+      #boot.going::before { opacity: 0; transition: opacity 480ms ease-in-out; }
       #boot.going i { opacity: 0; transition: opacity 160ms; }
       @media (prefers-reduced-motion: reduce) { #boot *, #boot *::after { transition: none !important; } }
     </style>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%232f6cae' d='M16 1l3 12 11 9v3l-11-3-1 6 3 2v1H11v-1l3-2-1-6-11 3v-3l11-9z'/></svg>" />
+    <link rel="preload" href="/fonts/sofia-sans-extra-condensed.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23c8102e' d='M16 1l3 12 11 9v3l-11-3-1 6 3 2v1H11v-1l3-2-1-6-11 3v-3l11-9z'/></svg>" />
   </head>
   <body>
-    <div id="boot" role="status" aria-label="Loading Flyer"><b><span>FLYER</span></b><i></i></div>
+    <div id="boot" role="status" aria-label="Loading Flyer"><b><svg viewBox="34 0 1990 655" aria-hidden="true"><path fill="currentColor" d="M45 655Q34 655 34 642V13Q34 0 45 0H356Q367 0 367 13V118Q367 131 356 131H182V271H330Q342 271 342 285V387Q342 400 330 400H182V642Q182 655 172 655ZM441 655Q429 655 429 642V13Q429 0 441 0H565Q577 0 577 13V524H733Q745 524 745 537V642Q745 655 734 655ZM884 655Q873 655 873 642V429L727 16Q721 0 736 0H875Q886 0 887 9L924 176Q930 205 936 234Q942 264 947 293H949Q954 264 960 235Q965 206 971 177L1009 9Q1010 0 1020 0H1158Q1172 0 1166 16L1021 428V642Q1021 655 1011 655ZM1221 655Q1210 655 1210 642V13Q1210 0 1221 0H1532Q1543 0 1543 13V118Q1543 131 1532 131H1358V262H1515Q1526 262 1526 275V374Q1526 387 1515 387H1358V524H1532Q1543 524 1543 537V642Q1543 655 1532 655ZM1622 655Q1611 655 1611 642V13Q1611 0 1622 0H1786Q1894 0 1944 47Q1994 95 1994 200Q1994 271 1975 315Q1957 359 1917 380L1916 381L2020 639Q2025 655 2012 655H1875Q1864 655 1861 647L1779 408H1759V642Q1759 655 1748 655ZM1759 286H1787Q1818 286 1832 267Q1846 247 1846 207Q1846 168 1831 150Q1817 131 1786 131H1759Z" /></svg></b><i></i></div>
     <canvas id="view"></canvas>
     <canvas id="last" aria-hidden="true" hidden></canvas>
     <canvas id="hud" aria-hidden="true"></canvas>
@@ -35,23 +36,55 @@
     <main id="menu">
       <div id="slab"></div>
       <div id="menu-main" class="page">
-        <h1 id="menu-title">Flyer</h1>
-        <nav id="menu-items">
-          <button id="start" type="button" class="item">Fly</button>
-          <button id="restart" type="button" class="item" data-hint="Begin this flight again." hidden>Restart</button>
-          <button id="open-plan" type="button" class="item" data-hint="Airbase, start, enemy and time of day.">Flight plan</button>
-          <button id="change-jet" type="button" class="item" data-hint="Look round the four jets and pick one.">Choose jet</button>
-          <button id="open-map" type="button" class="item">Map</button>
-          <button id="open-log" type="button" class="item" data-hint="Your rank, kills, landings and records.">Logbook</button>
-          <button id="open-settings" type="button" class="item" data-hint="Mouse, sound and G effects.">Settings</button>
-          <button id="open-keys" type="button" class="item" data-hint="See and change every key.">Controls</button>
-          <button id="main-menu" type="button" class="item" data-hint="Give up this flight." hidden>Main menu</button>
-        </nav>
-        <p id="menu-hint"></p>
+        <header id="top">
+          <h1 id="menu-title" aria-label="Flyer"><svg viewBox="34 0 1990 655" aria-hidden="true"><path fill="currentColor" d="M45 655Q34 655 34 642V13Q34 0 45 0H356Q367 0 367 13V118Q367 131 356 131H182V271H330Q342 271 342 285V387Q342 400 330 400H182V642Q182 655 172 655ZM441 655Q429 655 429 642V13Q429 0 441 0H565Q577 0 577 13V524H733Q745 524 745 537V642Q745 655 734 655ZM884 655Q873 655 873 642V429L727 16Q721 0 736 0H875Q886 0 887 9L924 176Q930 205 936 234Q942 264 947 293H949Q954 264 960 235Q965 206 971 177L1009 9Q1010 0 1020 0H1158Q1172 0 1166 16L1021 428V642Q1021 655 1011 655ZM1221 655Q1210 655 1210 642V13Q1210 0 1221 0H1532Q1543 0 1543 13V118Q1543 131 1532 131H1358V262H1515Q1526 262 1526 275V374Q1526 387 1515 387H1358V524H1532Q1543 524 1543 537V642Q1543 655 1532 655ZM1622 655Q1611 655 1611 642V13Q1611 0 1622 0H1786Q1894 0 1944 47Q1994 95 1994 200Q1994 271 1975 315Q1957 359 1917 380L1916 381L2020 639Q2025 655 2012 655H1875Q1864 655 1861 647L1779 408H1759V642Q1759 655 1748 655ZM1759 286H1787Q1818 286 1832 267Q1846 247 1846 207Q1846 168 1831 150Q1817 131 1786 131H1759Z" /></svg></h1>
+          <nav aria-label="Menu">
+            <span id="here" aria-current="page">Play</span>
+            <button id="change-jet" type="button">Hangar</button>
+            <button id="open-log" type="button">Logbook</button>
+            <button id="open-settings" type="button">Settings</button>
+          </nav>
+        </header>
+        <div id="deck">
+          <section id="solo" aria-labelledby="solo-title">
+            <h2 id="solo-title">Single player</h2>
+            <div class="squares">
+              <div class="tile big" data-mode="practice">
+                <img src="/menu/practice.webp" alt="" />
+                <button type="button" class="name" aria-describedby="practice-plan"><b>Practice</b><small id="practice-plan"></small></button>
+                <button type="button" class="fly" aria-label="Fly practice"><b>Fly</b><small aria-hidden="true">Remove before flight</small></button>
+              </div>
+              <div class="tile" data-mode="free">
+                <img src="/menu/free.webp" alt="" />
+                <button type="button" class="name" aria-describedby="free-plan"><b>Free flight</b><small id="free-plan"></small></button>
+                <button type="button" class="fly" aria-label="Fly free flight"><b>Fly</b><small aria-hidden="true">Remove before flight</small></button>
+              </div>
+              <div class="tile"><img src="/menu/map.webp" alt="" /><button id="open-map" type="button" class="name"><b>Map</b><small>Start anywhere</small></button></div>
+            </div>
+          </section>
+          <section id="crowd" aria-labelledby="crowd-title">
+            <h2 id="crowd-title">Multiplayer <small>Coming soon</small></h2>
+            <div class="squares">
+            <div class="tile soon" id="tile-duel"><img src="/menu/duel.webp" alt="" /><p class="name"><b>1v1</b><small>You against one player</small></p></div>
+            <div class="tile soon" id="tile-pairs"><img src="/menu/pairs.webp" alt="" /><p class="name"><b>2v2</b><small>Two teams of two</small></p></div>
+            <div class="tile soon" id="tile-crew"><img src="/menu/crew.webp" alt="" /><p class="name"><b>Co-op</b><small>Two players, one Su-30</small></p></div>
+            </div>
+          </section>
+          <section id="halt" aria-labelledby="halt-title" hidden>
+            <h2 id="halt-title">Paused</h2>
+            <div class="squares">
+              <div class="tile"><button id="resume" type="button" class="name"><b>Resume</b><small>Back to your flight</small></button></div>
+              <div class="tile"><button id="restart" type="button" class="name"><b>Restart</b><small>Begin this flight again</small></button></div>
+              <div class="tile"><button id="open-plan" type="button" class="name"><b>Flight plan</b><small>Enemy, airbase and time</small></button></div>
+              <div class="tile"><button id="pause-map" type="button" class="name"><b>Map</b><small>The whole land from above</small></button></div>
+              <div class="tile"><button id="main-menu" type="button" class="name"><b>Main menu</b><small>Give up this flight</small></button></div>
+            </div>
+          </section>
+        </div>
       </div>
       <section id="menu-plan" class="page" aria-labelledby="plan-title" hidden>
         <h2 id="plan-title">Flight plan</h2>
-        <fieldset>
+        <fieldset id="modes">
           <legend>Mode</legend>
           <div class="tiles">
             <label><input type="radio" name="mode" value="free" /><span class="face"><b>Free flight</b><small>No enemy. The sky is yours.</small></span></label>
@@ -124,7 +157,10 @@
           <span>Sound <output id="volume-value"></output></span>
           <input id="volume" type="range" min="0" max="1" step="0.05" />
         </label>
-        <div class="row"><button id="close-settings" type="button">Done</button></div>
+        <div class="row">
+          <button id="open-keys" type="button" class="quiet">Controls</button>
+          <button id="close-settings" type="button">Done</button>
+        </div>
       </section>
       <section id="menu-keys" class="page" aria-label="Controls" hidden>
         <h2>Controls</h2>

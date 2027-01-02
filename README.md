@@ -12,16 +12,17 @@ npm install
 npm run dev
 ```
 
-Open the address it prints, normally http://localhost:5173, and press **Fly**. The menu works with the mouse, or with the arrow keys, Enter and Escape.
+Open the address it prints, normally http://localhost:5173, and press **Fly**, the red tag. The menu works with the mouse, or with the arrow keys, Enter and Escape.
 
 | Menu | What it is for |
 | --- | --- |
-| **Fly** | Straight into the flight that is set up. The line under the list says which one |
-| **Flight plan** | Mode, airbase, start, enemy and time of day. The picture behind shows the place you pick |
-| **Choose jet** | Look round the jets and pick one. In a flight: **Change jet**, which starts a new flight |
+| **Practice** | The red **Fly** tag goes straight into the fight that is set up. Click the rest of the tile for the enemy, airbase and time of day |
+| **Free flight** | The same, with no enemy: also choose whether to start on the runway, in a shelter, in the air or from the map |
 | **Map** | The whole land. In Free flight, click where you want to fly from |
+| **1v1**, **2v2**, **Co-op** | Multiplayer: coming soon |
+| **Hangar** | Look round the jets and pick one. In a flight, this starts a new one |
 | **Logbook** | Your rank, kills, landings, records and time in each jet, kept in the browser |
-| **Settings**, **Controls** | Mouse, sound and G effects; every key |
+| **Settings** | Mouse, sound and G effects, and every key under **Controls** |
 
 | Command | What it does |
 | --- | --- |
@@ -31,7 +32,7 @@ Open the address it prints, normally http://localhost:5173, and press **Fly**. T
 
 ## Modes
 
-Chosen under **Flight plan**, on the main screen or during a paused flight:
+Chosen on the main screen, or under **Flight plan** during a paused flight:
 
 - **Free flight**: no enemy and no weapons, just flying.
 - **Practice**: one enemy, on the level you choose.
@@ -89,7 +90,7 @@ From outside, a jet near the speed of sound goes quiet for a camera ahead of it,
 | P or Esc | Pause and settings (flight plan, jet, map, logbook, settings, keys) |
 | F3 | Frame rate |
 
-These are the defaults. To change a key, open the menu and press **Controls**. Your keys are saved in the browser.
+These are the defaults. To change a key, open **Settings** and press **Controls**. Your keys are saved in the browser.
 
 ## Reading the HUD
 

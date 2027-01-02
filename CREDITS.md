@@ -140,3 +140,9 @@ In `public/textures`, from Poly Haven, all CC0 1.0 (public domain). Used for the
 - `asphalt.jpg`: "Aerial Asphalt 01", https://polyhaven.com/a/aerial_asphalt_01
 - `concrete.jpg`: "Concrete Floor Worn 001", https://polyhaven.com/a/concrete_floor_worn_001
 - `grass.jpg`: "Leafy Grass", https://polyhaven.com/a/leafy_grass
+
+## Menu font
+
+`public/fonts/sofia-sans-extra-condensed.woff2` is Sofia Sans Extra Condensed, copyright 2019 The Sofia Sans Project Authors (https://github.com/lettersoup/Sofia-Sans), under the SIL Open Font License 1.1. The licence is in `public/fonts/OFL.txt`. The name FLYER on the loading screen and the menu is drawn from the same letters.
+
+The pictures on the menu's tiles (`public/menu`) were taken in the game itself. They show the models credited above.

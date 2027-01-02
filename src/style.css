@@ -1,8 +1,8 @@
 :root {
   color-scheme: dark;
   font: 15px/1.45 system-ui, sans-serif;
-  color: #e6eef2;
-  background: #0c1419;
+  color: #eeebe4;
+  background: #0d0d0d;
 }
 
 * { box-sizing: border-box; }
@@ -31,7 +31,7 @@ body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]
   padding: 10px 14px;
   border-radius: 6px;
   font-size: 13px;
-  background: rgb(8 16 22 / 62%);
+  background: rgb(11 11 11 / 62%);
   pointer-events: none;
 }
 
@@ -46,46 +46,29 @@ body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]
   #controls kbd { min-width: 16px; padding: 0 4px; font-size: 9px; }
 }
 
-/* ---- The menu: a slanted panel over the live airbase, amber on night blue, as on the flight display. ---- */
-:root { --amber: #ffc861; --ink: #1c1204; --night: 7 13 22; --pale: #b9c8d2; --display: Bahnschrift, 'DIN Alternate', 'Roboto Condensed', system-ui, sans-serif; }
+/* ---- The menu: black, off-white and the one red of a "Remove before flight" tag, over the live picture. ---- */
+@font-face { font-family: 'Sofia Sans Extra Condensed'; src: url('/fonts/sofia-sans-extra-condensed.woff2') format('woff2'); font-weight: 1 1000; font-display: block; }
+
+:root { --red: #c8102e; --lit: #eeebe4; --ink: #0d0d0d; --night: 11 11 11; --pale: #bdbab3; --display: 'Sofia Sans Extra Condensed', Bahnschrift, 'Roboto Condensed', system-ui, sans-serif; }
 
 :is(#menu, #choose, #map) :is(h1, h2, h3, button, legend, .strip, .tiles b) { font-family: var(--display); }
 
-#menu { --side: clamp(24px, 4.5vw, 88px); position: fixed; inset: 0; overflow: hidden; }
+#menu { --side: clamp(20px, 4vw, 72px); position: fixed; inset: 0; overflow: hidden; }
 
 #menu[hidden], #menu [hidden], #choose[hidden], #choose [hidden] { display: none; }
 
-#slab {
-  --width: clamp(400px, 38vw, 560px);
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--width);
-  background: linear-gradient(100deg, rgb(var(--night) / 94%), rgb(var(--night) / 80%));
-  clip-path: polygon(0 0, 100% 0, calc(100% - 96px) 100%, 0 100%);
-  transition: width 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
+/* Behind the pages that are not tiles. */
+#slab { --width: clamp(380px, 36vw, 540px); position: absolute; inset: 0 auto 0 0; width: var(--width); background: rgb(var(--night) / 93%); transition: translate 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 
-/* The bright edge of the panel. */
-#slab::after { content: ''; position: absolute; inset: 0; background: linear-gradient(var(--amber), #e2743a); clip-path: polygon(calc(100% - 5px) 0, 100% 0, calc(100% - 96px) 100%, calc(100% - 101px) 100%); }
+#menu[data-page="main"] #slab { translate: -101% 0; }
 
-#menu:is([data-page="plan"], [data-page="log"], [data-page="keys"]) #slab { --width: clamp(560px, 52vw, 720px); }
-
-/* The panel slides in, and out again behind the camera's first move. */
-#menu { transition: opacity 260ms ease-in; }
-
-#slab { animation: arrive 420ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-
-/* Behind the loading screen nothing moves yet, and its title stands in for this one until it has arrived. */
-.booting :is(#slab, #menu-title) { animation: none; }
+#menu:is([data-page="plan"], [data-page="log"], [data-page="keys"]) #slab { --width: clamp(560px, 50vw, 700px); }
 
 html.melting #menu-title { visibility: hidden; }
 
-#menu.leaving { opacity: 0; pointer-events: none; }
-
-#menu.leaving #slab { translate: -70% 0; transition: translate 320ms cubic-bezier(0.5, 0, 0.8, 0.4); }
-
 :is(#choose, #map) { animation: appear 260ms ease-out; }
 
+/* A paused flight is still there to be seen. */
 #menu[data-kind="pause"] { background: rgb(var(--night) / 34%); }
 
 .page {
@@ -98,89 +81,208 @@ html.melting #menu-title { visibility: hidden; }
   overflow: auto;
 }
 
-/* Shade under the jet's name, which must be read over snow too. */
-#menu[data-kind="title"] { background: radial-gradient(ellipse 60% 46% at 100% 100%, rgb(var(--night) / 72%), transparent); }
+.page, #choose section { scrollbar-width: thin; scrollbar-color: #54514c transparent; }
 
-.page, #choose section { scrollbar-width: thin; scrollbar-color: #44596a transparent; }
+#menu-settings { width: clamp(380px, 36vw, 540px); max-width: 100%; padding-right: 32px; }
 
-#menu-main { width: min(100%, calc(clamp(400px, 38vw, 560px) - 40px)); padding-right: 16px; overflow: hidden auto; }
+#menu:is([data-page="plan"], [data-page="log"], [data-page="keys"]) .page { width: min(100%, clamp(560px, 50vw, 700px)); }
 
-#menu-settings { width: min(100%, calc(clamp(400px, 38vw, 560px) - 60px)); padding-right: 24px; }
+/* The first page: the jet has the middle of the window, a line of pages above it and the tiles below. */
+#menu-main { inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-content: stretch; width: 100%; padding: 0; overflow: hidden; }
 
-#menu-title {
-  margin: 0 0 clamp(8px, 3vh, 34px) 6px;
-  font-size: clamp(64px, min(10vw, 19vh), 160px);
-  font-stretch: 75%;
-  font-weight: 700;
-  line-height: 0.86;
-  letter-spacing: -0.02em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  transform: skewX(-9deg);
-  transform-origin: 0 100%;
-  color: transparent;
-  background: linear-gradient(105deg, #fff 42%, var(--amber) 49%, #fff3d8 51%, #fff 58%) 0 0 / 320% 100%;
-  background-clip: text;
-  animation: sweep 1500ms 250ms ease-out both;
-}
+/* Shade where there are words, for they must be read over snow too. */
+#menu-main::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(rgb(var(--night) / 62%), transparent 17%, transparent 42%, rgb(var(--night) / 78%) 74%); }
 
-#menu[data-kind="pause"] #menu-title { font-size: clamp(48px, min(6.4vw, 13vh), 100px); }
+#top { display: flex; align-items: center; gap: clamp(28px, 4vw, 64px); padding: clamp(14px, 3vh, 28px) var(--side); }
 
-#menu-items { display: grid; justify-items: start; }
+#menu-title { margin: 0; color: var(--lit); }
 
-.item {
-  width: auto;
-  margin-left: -10px;
-  padding: 4px 22px 4px 16px;
-  font-size: clamp(22px, 4.2vh, 32px);
-  font-weight: 400;
-  font-stretch: 75%;
-  line-height: 1.2;
-  text-align: left;
-  color: #e6eef2;
-  transition: transform 140ms ease-out, color 90ms linear;
-  animation: enter 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
+#menu-title svg { display: block; height: clamp(30px, 6vh, 50px); }
 
-/* The plate behind the lit item shoots in from the left. */
-.item::before { transform: skewX(-9deg) scaleX(0); transform-origin: 0 50%; transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+#top nav { display: flex; gap: clamp(18px, 2.4vw, 40px); }
 
-.item:is(:focus, :hover) { color: var(--ink); transform: translateX(10px); outline: 2px solid transparent; }
+#top nav > * { width: auto; padding: 4px 0; font: 700 clamp(21px, 3.6vh, 28px)/1.2 var(--display); color: var(--lit); }
 
-.item:focus::before { background: var(--amber); transform: skewX(-9deg); }
+#top nav button { opacity: 0.78; transition: opacity 120ms linear; }
 
-.item:hover::before { background: var(--amber); transform: skewX(-9deg); }
+#top nav button::before { inset: auto 0 0; height: 3px; background: var(--lit); transform: scaleX(0); transform-origin: 0 50%; transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 
-#start { margin-bottom: 4px; font-size: clamp(34px, 7.4vh, 56px); font-weight: 700; line-height: 1.05; }
+#top nav button:is(:hover, :focus) { opacity: 1; }
 
-.item:nth-child(2) { animation-delay: 40ms; }
-.item:nth-child(3) { animation-delay: 80ms; }
-.item:nth-child(4) { animation-delay: 120ms; }
-.item:nth-child(5) { animation-delay: 160ms; }
-.item:nth-child(6) { animation-delay: 200ms; }
-.item:nth-child(7) { animation-delay: 240ms; }
-.item:nth-child(n + 8) { animation-delay: 280ms; }
+#top nav button:is(:hover, :focus)::before { background: var(--lit); transform: none; }
 
-/* Room for two lines, so that nothing jumps. */
-#menu-hint { min-height: 2.9em; max-width: 34ch; margin: clamp(8px, 2vh, 20px) 0 0 6px; color: var(--pale); }
+#here { box-shadow: inset 0 -3px var(--lit); }
 
-.page:not(#menu-main) { animation: enter 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+#deck { grid-row: 3; display: grid; grid-template-columns: 1.16fr 1fr; gap: clamp(18px, 2.6vw, 44px); padding: 0 var(--side) clamp(16px, 4vh, 40px); }
 
-@keyframes arrive { from { translate: -45% 0; opacity: 0; } }
-@keyframes appear { from { opacity: 0; } }
-@keyframes enter { from { opacity: 0; transform: translateX(-36px); } }
-@keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+#deck h2 { margin: 0 0 clamp(5px, 1.2vh, 10px); font-size: clamp(22px, 3.9vh, 32px); font-weight: 700; line-height: 1.1; text-transform: none; color: var(--lit); }
 
-/* The jet and where it stands, in the corner. */
-#plate { position: absolute; right: clamp(20px, 3.5vw, 64px); bottom: clamp(16px, 4vh, 48px); max-width: 40vw; text-align: right; text-shadow: 0 1px 10px rgb(0 0 0 / 70%); }
+#deck h2 small { margin-left: 10px; font-size: 0.72em; font-weight: 600; color: var(--pale); }
+
+.squares { display: grid; grid-template: repeat(2, clamp(112px, 19.5vh, 210px)) / 1.55fr 1fr; gap: 6px; }
+
+.tile { position: relative; overflow: hidden; background: #171717; }
+
+:is(.tile.big, #tile-crew) { grid-row: span 2; }
+
+#tile-crew { grid-area: 1 / 2 / 3; }
+
+#crowd .squares { grid-template-columns: 1fr 1.08fr; }
+
+.tile { --strip: clamp(38px, 6.6vh, 56px); }
+
+.tile.big { --strip: clamp(66px, 11.6vh, 96px); }
+
+.tile img { position: absolute; inset: 0; width: 100%; height: calc(100% - var(--strip)); object-fit: cover; transition: transform 420ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+/* The words stand on a solid strip. The whole tile belongs to the button in it. */
+.tile .name { position: absolute; z-index: 1; inset: auto 0 0; display: flex; flex-wrap: nowrap; align-items: baseline; gap: 0 10px; margin: 0; padding: 6px 12px 7px; text-align: left; color: var(--lit); transition: color 90ms linear; }
+
+.tile button.name { position: absolute; height: 100%; align-items: last baseline; }
+
+.tile .name::before { content: ''; position: absolute; z-index: -1; inset: auto 0 0; height: 100%; background: var(--ink); }
+
+.tile .name { min-height: var(--strip); }
+
+.tile button.name::before { height: var(--strip); transition: background-color 90ms linear, height 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+.tile b { font: 800 clamp(23px, 4vh, 34px)/1 var(--display); }
+
+.tile .name b { flex: none; }
+
+.tile small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 14px/1.3 system-ui, sans-serif; color: var(--pale); transition: color 90ms linear; }
+
+.tile.big .name { padding-inline: 16px; }
+
+.tile.big b { font-size: clamp(34px, 6.4vh, 54px); }
+
+/* On the big tile the plan stands under the name. */
+.tile.big .name { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 2px; }
+
+.tile.big .name small { max-width: 100%; }
+
+/* The lit tile turns off-white. */
+.tile:has(button:is(:hover, :focus)) .name, .tile:has(button:is(:hover, :focus)) .name small { color: var(--ink); }
+
+.tile:has(button:is(:hover, :focus)) .name::before { background: var(--lit); }
+
+.tile:has(button:is(:hover, :focus)) img { transform: scale(1.05); }
+
+.tile .name:focus { outline: none; }
+
+.tile:has(.name:focus-visible) { outline: 3px solid var(--lit); outline-offset: 2px; }
+
+.soon img { filter: grayscale(1) brightness(0.8); }
+
+.soon .name { color: var(--pale); }
+
+/* Fly: on the way to fly that was used last it is a red tag, as on the covers and pins of a parked jet. */
+.fly { position: absolute; z-index: 2; top: 0; right: 12px; width: auto; padding: 5px 14px 6px; color: var(--ink); opacity: 0; transition: opacity 120ms linear; }
+
+.fly::before { background: var(--lit); }
+
+.fly:hover::before { background: #fff; }
+
+.tile:has(:is(:hover, :focus)) .fly { opacity: 1; }
+
+.fly b { font-size: clamp(20px, 3.4vh, 28px); }
+
+.fly small { display: none; }
+
+.now .fly { opacity: 1; color: #fff; }
+
+.now .fly::before { background: var(--red); }
+
+.now .fly:is(:hover, :focus)::before { background: #e01636; }
+
+.now.big .fly, .tile.big .fly { right: 18px; }
+
+/* The tag hangs from the top of its tile by an eyelet, and stirs when it is touched. */
+.now .fly { display: grid; justify-items: center; gap: 3px; padding: 24px 12px 10px; transform-origin: 50% 10px; transition: transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+
+.now .fly::after { content: ''; position: absolute; top: 9px; left: calc(50% - 5px); width: 10px; height: 10px; border: 2px solid var(--lit); border-radius: 50%; background: var(--ink); }
+
+.now .fly:is(:hover, :focus) { transform: rotate(-3deg); }
+
+.now.big .fly b { font-size: clamp(38px, 7vh, 60px); line-height: 0.9; }
+
+.now.big .fly small { display: block; width: min-content; white-space: normal; font: 700 13px/1.1 var(--display); text-align: center; text-transform: uppercase; color: #fff; }
+
+.fly:focus-visible { outline: 3px solid var(--lit); outline-offset: 2px; }
+
+/* A pause needs no pictures: one row of plain tiles. */
+#halt { grid-column: 1 / -1; }
+
+#halt .squares { grid-template: clamp(84px, 14vh, 130px) / 1.5fr repeat(4, 1fr); }
+
+#halt .tile button.name::before { height: 100%; }
+
+#halt .name { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; }
+
+#halt .name small { white-space: normal; }
+
+#plan-fly { color: #fff; }
+
+#plan-fly::before { background: var(--red); }
+
+#plan-fly:is(:hover, :focus)::before { background: #e01636; }
 
 #menu[data-kind="pause"] #plate { display: none; }
 
+/* In, once there is something to see, and out as the camera sets off. */
+.booting :is(#top, #deck, #plate) { animation: none; }
+
+/* Each is a layer of its own from the start: made as they set off, they held the picture up. */
+.tile, .now .fly, #top, #plate, #deck h2, #menu-main::before { will-change: transform; }
+
+#deck { animation: rise 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Nothing fades here, it all slides: the first half transparent layer makes the graphics card stop for 0.05 s to get ready for it. */
+#menu.leaving { pointer-events: none; }
+
+#menu.leaving :is(#top, #plate) { transform: translateY(-16vh); transition: transform 300ms cubic-bezier(0.6, 0, 0.9, 0.5); }
+
+#menu.leaving #menu-main::before { transform: translateY(100%); transition: transform 480ms 120ms cubic-bezier(0.5, 0, 0.9, 0.6); }
+
+#menu.leaving .now .fly { transform: translateY(70vh) rotate(-38deg); transition: transform 460ms cubic-bezier(0.5, 0, 0.9, 0.5); z-index: 5; }
+
+#menu.leaving .tile.now { overflow: visible; }
+
+#menu.leaving .tile { transform: translateY(60vh); transition: transform 420ms 130ms cubic-bezier(0.6, 0, 0.9, 0.5); }
+
+#menu.leaving .tile:nth-child(2) { transition-delay: 170ms; }
+
+#menu.leaving .tile:nth-child(n + 3) { transition-delay: 210ms; }
+
+#menu.leaving .tile.now { transition-delay: 180ms; }
+
+#menu.leaving #deck h2 { transform: translateY(60vh); transition: transform 420ms 60ms cubic-bezier(0.6, 0, 0.9, 0.5); }
+
+#menu.leaving #slab { translate: -101% 0; }
+
+#menu.leaving .page:not(#menu-main) { translate: -101% 0; transition: translate 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* Back to a paused flight at once: the player has to see. */
+#menu.leaving[data-kind="pause"] { background-color: transparent; transition: background-color 200ms; }
+
+#menu.leaving[data-kind="pause"] :is(.tile, #deck h2) { transition-duration: 240ms; transition-delay: 0s; }
+
+#menu.leaving[data-kind="pause"] #menu-main::before { transition-duration: 240ms; transition-delay: 0s; }
+
+.page:not(#menu-main) { animation: enter 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@keyframes appear { from { opacity: 0; } }
+@keyframes enter { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(40px); } }
+
+/* The jet and where it stands, over the tiles on the right. */
+#plate { position: absolute; top: clamp(16px, 3.4vh, 32px); right: var(--side); max-width: 36vw; text-align: right; }
+
 #plate p { margin: 0; }
 
-#menu-jet { font: 700 clamp(28px, 6.4vh, 56px)/1 var(--display); font-stretch: 75%; text-transform: uppercase; }
+#menu-jet { font: 800 clamp(26px, 5vh, 42px)/1 var(--display); font-stretch: 75%; text-transform: uppercase; }
 
-#menu-place { margin-top: 4px; font-size: 16px; color: #ffe2a8; }
+#menu-place { font-size: 14px; color: var(--lit); }
 
 #menu-bar { width: 240px; height: 4px; margin: 10px 0 4px auto; }
 
@@ -191,7 +293,7 @@ html.melting #menu-title { visibility: hidden; }
 /* Choices. */
 fieldset { min-width: 0; margin: 0 0 clamp(8px, 2vh, 18px); padding: 0; border: 0; }
 
-legend { padding: 0 0 5px; font-size: 16px; color: var(--amber); }
+legend { padding: 0 0 4px; font-size: 20px; font-weight: 600; color: var(--pale); }
 
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
@@ -203,7 +305,7 @@ legend { padding: 0 0 5px; font-size: 16px; color: var(--amber); }
 
 .strip label { flex: 1; }
 
-.strip span { display: block; padding: 6px 4px; font-size: 17px; text-align: center; white-space: nowrap; background: rgb(255 255 255 / 9%); transform: skewX(-9deg); transition: background-color 120ms linear; }
+.strip span { display: block; padding: 6px 4px; font-size: 17px; text-align: center; white-space: nowrap; background: rgb(255 255 255 / 9%); transition: background-color 120ms linear; }
 
 .face { display: grid; padding: 9px 14px; background: rgb(255 255 255 / 9%); box-shadow: inset 4px 0 transparent; transition: background-color 120ms linear, box-shadow 120ms linear; }
 
@@ -213,42 +315,42 @@ legend { padding: 0 0 5px; font-size: 16px; color: var(--amber); }
 
 :is(.tiles, .strip) label:hover > span { background-color: rgb(255 255 255 / 18%); }
 
-.strip :checked + span { font-weight: 700; color: var(--ink); background: var(--amber); }
+.strip :checked + span { font-weight: 700; color: var(--ink); background: var(--lit); }
 
-.strip label:hover :checked + span { background-color: #ffd684; }
+.strip label:hover :checked + span { background-color: #fff; }
 
-.tiles :checked + .face { background-color: rgb(255 200 97 / 20%); box-shadow: inset 4px 0 var(--amber); }
+.tiles :checked + .face { background-color: rgb(238 235 228 / 20%); box-shadow: inset 4px 0 var(--lit); }
 
-:is(.tiles, .strip) label:has(:focus-visible) { outline: 2px solid #8dffa8; outline-offset: 3px; }
+:is(.tiles, .strip) label:has(:focus-visible) { outline: 2px solid #eeebe4; outline-offset: 3px; }
 
 /* The plan of each airbase, drawn from the base itself. */
-.face svg { width: 100%; height: clamp(44px, 11vh, 96px); margin-bottom: 4px; fill: none; stroke: rgb(214 229 238 / 55%); stroke-linejoin: round; }
+.face svg { width: 100%; height: clamp(44px, 11vh, 96px); margin-bottom: 4px; fill: none; stroke: rgb(238 235 228 / 55%); stroke-linejoin: round; }
 .face .wall { stroke-width: 14; }
-.face .apron { fill: rgb(214 229 238 / 30%); stroke: none; }
-.face .taxi { stroke: rgb(214 229 238 / 42%); }
+.face .apron { fill: rgb(238 235 228 / 30%); stroke: none; }
+.face .taxi { stroke: rgb(238 235 228 / 42%); }
 .face .strip { stroke: #fff; stroke-width: 62; }
-.tiles :checked + .face .strip { stroke: var(--amber); }
+.tiles :checked + .face .strip { stroke: var(--lit); }
 
 /* The logbook. */
 #log-rank p { margin: 0; }
-#log-name { font: 700 clamp(26px, 6vh, 44px)/1.05 var(--display); font-stretch: 75%; color: var(--amber); }
+#log-name { font: 700 clamp(26px, 6vh, 44px)/1.05 var(--display); font-stretch: 75%; color: var(--lit); }
 #log-next { min-height: 1.45em; font-size: 14px; color: var(--pale); }
 #log-share { margin: 8px 0 4px; }
 #log-figures { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: clamp(8px, 2vh, 18px) 0; }
 #log-figures div { display: flex; flex-direction: column-reverse; padding: 6px 10px 8px; background: rgb(255 255 255 / 9%); }
 #log-figures dt { font-size: 13px; color: var(--pale); }
 #log-figures dd { font: 600 clamp(17px, 3.6vh, 24px)/1.2 var(--display); white-space: nowrap; color: #fff; }
-h3 { margin: 0 0 2px; font-size: 16px; font-weight: 400; color: var(--amber); }
-#log-jets div { grid-template-columns: 1fr auto; padding: 3px 0 6px; background: linear-gradient(var(--amber) 0 0) 0 100% / calc(var(--share) * 100%) 3px no-repeat, linear-gradient(rgb(255 255 255 / 14%) 0 0) 0 100% / 100% 3px no-repeat; }
+h3 { margin: 0 0 2px; font-size: 16px; font-weight: 600; color: var(--pale); }
+#log-jets div { grid-template-columns: 1fr auto; padding: 3px 0 6px; background: linear-gradient(var(--lit) 0 0) 0 100% / calc(var(--share) * 100%) 3px no-repeat, linear-gradient(rgb(255 255 255 / 14%) 0 0) 0 100% / 100% 3px no-repeat; }
 #log-jets dd { color: inherit; font-variant-numeric: tabular-nums; }
 #clear-log.sure { color: #fff; }
-#clear-log.sure::before { background: #a52a21; }
+#clear-log.sure::before { background: #c8102e; }
 
 /* Switches. */
 .switch { display: flex; align-items: center; gap: 14px; padding: 8px 0; cursor: pointer; }
-.switch input { appearance: none; position: relative; flex: none; width: 46px; height: 24px; margin: 0; background: #33434f; transform: skewX(-9deg); cursor: pointer; transition: background-color 120ms linear; }
-.switch input::before { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 18px; background: #e6eef2; transition: translate 140ms ease-out; }
-.switch input:checked { background: var(--amber); }
+.switch input { appearance: none; position: relative; flex: none; width: 46px; height: 24px; margin: 0; background: #3a3835; cursor: pointer; transition: background-color 120ms linear; }
+.switch input::before { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 18px; background: #eeebe4; transition: translate 140ms ease-out; }
+.switch input:checked { background: var(--lit); }
 .switch input:checked::before { translate: 22px 0; background: var(--ink); }
 
 @media (forced-colors: active) {
@@ -256,11 +358,16 @@ h3 { margin: 0 0 2px; font-size: 16px; font-weight: 400; color: var(--amber); }
   :is(.tiles, .strip) :checked + span { outline: 3px solid Highlight; }
 }
 
+/* The jet's name belongs to the first page, and to those where it is chosen where to fly. */
+#menu:is([data-page="log"], [data-page="keys"]) #plate { display: none; }
+
 @media (width < 800px) {
-  #slab, #menu:is([data-page="plan"], [data-page="log"], [data-page="keys"]) #slab { width: 100%; inset: 30% 0 0; clip-path: polygon(0 40px, 100% 0, 100% 100%, 0 100%); }
-  #slab::after { clip-path: polygon(0 40px, 100% 0, 100% 4px, 0 44px); }
-  .page, #menu-main, #menu-settings { inset: calc(30% + 40px) 0 0; width: 100%; padding-right: var(--side); }
-  #plate { inset: 16px 16px auto auto; }
+  #slab, #menu:is([data-page="plan"], [data-page="log"], [data-page="keys"]) #slab { width: 100%; inset: 30% 0 0; }
+  .page:not(#menu-main), #menu-settings { inset: 30% 0 0; width: 100%; padding-right: var(--side); }
+  #top { flex-wrap: wrap; gap: 4px 20px; }
+  #plate { display: none; }
+  #deck { grid-template-columns: minmax(0, 1fr); max-height: 62vh; overflow: auto; }
+  #halt .squares { grid-template: repeat(3, 84px) / 1fr 1fr; }
   #log-figures { grid-template-columns: repeat(3, 1fr); }
 }
 
@@ -282,7 +389,7 @@ body.opening #bars::before, body.opening #bars::after { transform: none; }
 #last.going { opacity: 0; transition: opacity 650ms ease-in-out; }
 
 /* Covers a jump from one place to another. */
-#fade { position: fixed; inset: 0; background: #05080d; opacity: 0; pointer-events: none; transition: opacity 220ms linear; }
+#fade { position: fixed; inset: 0; background: #080808; opacity: 0; pointer-events: none; transition: opacity 220ms linear; }
 
 #fade.dark { opacity: 1; }
 
@@ -303,29 +410,29 @@ button {
 }
 
 /* Every button is a slanted plate. */
-button::before { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--amber); transform: skewX(-9deg); }
+button::before { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--lit); }
 
-button:hover::before { background: #ffd684; }
+button:hover::before { background: #fff; }
 
-:focus-visible { outline: 2px solid #8dffa8; outline-offset: 3px; }
+:focus-visible { outline: 2px solid #eeebe4; outline-offset: 3px; }
 
-button.quiet { color: #e6eef2; }
+button.quiet { color: #eeebe4; }
 
-button.quiet::before { background: #33434f; }
+button.quiet::before { background: #3a3835; }
 
-button.quiet:hover::before { background: #44596a; }
+button.quiet:hover::before { background: #54514c; }
 
 h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.1; }
 
-.page h2 { margin-bottom: clamp(8px, 2.4vh, 24px); font-size: clamp(34px, 7.4vh, 60px); font-stretch: 75%; line-height: 0.95; text-transform: uppercase; transform: skewX(-9deg); transform-origin: 0 100%; }
+.page h2 { margin-bottom: clamp(8px, 2.4vh, 24px); font-size: clamp(34px, 7.4vh, 60px); font-stretch: 75%; line-height: 0.95; text-transform: uppercase; }
 
 /* Stays in sight while a long list scrolls. */
-#key-status { position: sticky; z-index: 1; top: -20px; margin-inline: -12px; padding: 8px 12px; background: #111925; }
+#key-status { position: sticky; z-index: 1; top: -20px; margin-inline: -12px; padding: 8px 12px; background: #121212; }
 
-#menu-keys .row { position: sticky; bottom: -20px; margin-inline: -12px; padding: 12px 20px; background: #111925; }
+#menu-keys .row { position: sticky; bottom: -20px; margin-inline: -12px; padding: 12px 20px; background: #121212; }
 
 /* Tall enough for two lines, so the list does not jump. */
-#key-message { min-height: 2.9em; margin: 0; color: #ffc861; }
+#key-message { min-height: 2.9em; margin: 0; color: var(--lit); }
 
 #key-swap { margin-top: 6px; }
 
@@ -338,22 +445,22 @@ button.key {
   min-width: 34px;
   padding: 3px 9px;
   font: 600 12px/1.5 ui-monospace, Consolas, monospace;
-  color: #e6eef2;
+  color: #eeebe4;
 }
 
-button.key::before { background: #33434f; }
+button.key::before { background: #3a3835; }
 
-button.key:hover::before { background: #44596a; }
+button.key:hover::before { background: #54514c; }
 
 button.key.waiting { color: var(--ink); }
 
-button.key.waiting::before { background: var(--amber); }
+button.key.waiting::before { background: var(--lit); }
 
 .row { display: flex; gap: 14px; margin-top: clamp(6px, 2vh, 16px); padding: 0 8px; }
 
 label { display: block; padding: 4px 0; }
 
-label input { accent-color: #ffc861; }
+label input { accent-color: var(--red); }
 
 .range { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
@@ -363,7 +470,7 @@ dl { margin: 0; }
 
 dl div { display: grid; grid-template-columns: 104px 1fr; padding: 3px 0; }
 
-dd { margin: 0; color: #b4c4cd; }
+dd { margin: 0; color: #bdbab3; }
 
 kbd {
   display: inline-block;
@@ -372,7 +479,7 @@ kbd {
   border-radius: 3px;
   font: 600 12px/1.5 ui-monospace, Consolas, monospace;
   text-align: center;
-  background: #2a3b46;
+  background: #33312e;
 }
 
 /* The choosing page: the jet stands on the airbase in #stage, seen through the page. */
@@ -383,7 +490,7 @@ kbd {
   grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 320px;
   gap: 16px 24px;
   padding: 24px clamp(16px, 3vw, 48px);
-  background: linear-gradient(rgb(8 14 20 / 60%), transparent 130px);
+  background: linear-gradient(rgb(11 11 11 / 60%), transparent 130px);
   cursor: grab;
   touch-action: none;
 }
@@ -392,26 +499,26 @@ kbd {
 
 #stage { display: grid; place-items: end center; pointer-events: none; }
 
-#stage p { margin: 0; padding: 4px 12px; border-radius: 6px; font-size: 14px; background: rgb(12 22 29 / 70%); }
+#stage p { margin: 0; padding: 4px 12px; border-radius: 6px; font-size: 14px; background: rgb(11 11 11 / 70%); }
 
 #choose :is(section, #cards) { cursor: auto; touch-action: auto; }
 
 #choose header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
 
-#choose h1, #map h1 { margin: 0; font-size: clamp(34px, 7vh, 56px); font-stretch: 75%; line-height: 0.95; text-transform: uppercase; transform: skewX(-9deg); transform-origin: 0 100%; }
+#choose h1, #map h1 { margin: 0; font-size: clamp(34px, 7vh, 56px); font-stretch: 75%; line-height: 0.95; text-transform: uppercase; }
 
 #choose-back { width: auto; padding: 8px 18px; }
 
-#choose section { align-self: center; max-height: 100%; padding: 20px; overflow: auto; border-left: 5px solid var(--amber); background: rgb(var(--night) / 88%); }
+#choose section { align-self: center; max-height: 100%; padding: 20px; overflow: auto; background: rgb(var(--night) / 88%); }
 
 #choose section h2 { margin-bottom: 4px; font-size: 27px; font-stretch: 75%; text-transform: uppercase; }
 
-#jet-about { min-height: 2.9em; margin: 0 0 12px; color: #b4c4cd; }
+#jet-about { min-height: 2.9em; margin: 0 0 12px; color: #bdbab3; }
 
 #jet-figures div {
   grid-template-columns: 1fr auto;
   padding: 5px 0 7px;
-  background: linear-gradient(#ffc861 0 0) 0 100% / calc(var(--share) * 100%) 3px no-repeat, linear-gradient(#2a3b46 0 0) 0 100% / 100% 3px no-repeat;
+  background: linear-gradient(var(--lit) 0 0) 0 100% / calc(var(--share) * 100%) 3px no-repeat, linear-gradient(#33312e 0 0) 0 100% / 100% 3px no-repeat;
 }
 
 #jet-figures dd { color: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -426,11 +533,11 @@ kbd {
 
 #load button { margin-bottom: 10px; padding: 8px; font-size: 15px; }
 
-progress { display: block; width: 100%; height: 8px; accent-color: #ffc861; }
+progress { display: block; width: 100%; height: 8px; accent-color: var(--red); }
 
-button:disabled { color: #b4c4cd; cursor: default; }
+button:disabled { color: #bdbab3; cursor: default; }
 
-button:disabled::before { background: #33434f; }
+button:disabled::before { background: #3a3835; }
 
 #cards { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 12px; padding: 8px 4px 4px; overflow-x: auto; }
 
@@ -444,17 +551,17 @@ button:disabled::before { background: #33434f; }
   cursor: pointer;
 }
 
-#cards label:hover { background: #1f303b; }
+#cards label:hover { background: #262422; }
 
-#cards label:has(:checked) { translate: 0 -6px; background: #2b3a45; box-shadow: inset 0 -5px var(--amber); }
+#cards label:has(:checked) { translate: 0 -6px; background: #33312e; box-shadow: inset 0 -5px var(--lit); }
 
-#cards label:has(:focus-visible) { outline: 2px solid #8dffa8; outline-offset: 2px; }
+#cards label:has(:focus-visible) { outline: 2px solid #eeebe4; outline-offset: 2px; }
 
 #cards input { position: absolute; opacity: 0; }
 
 #cards img { width: 100%; height: clamp(56px, 13vh, 130px); object-fit: contain; }
 
-#cards small { font-weight: 400; font-size: 13px; color: #b4c4cd; }
+#cards small { font-weight: 400; font-size: 13px; color: #bdbab3; }
 
 @media (width < 800px) {
   #choose { grid-template: auto minmax(150px, 1fr) minmax(0, auto) auto / minmax(0, 1fr); }
@@ -481,7 +588,7 @@ button:disabled::before { background: #33434f; }
   align-items: center;
   gap: clamp(16px, 3vw, 48px);
   padding: 16px;
-  background: radial-gradient(circle at 35% 40%, #17303f, rgb(var(--night)) 75%);
+  background: radial-gradient(circle at 35% 40%, #262422, rgb(var(--night)) 75%);
 }
 
 #map[hidden], #map [hidden] { display: none; }
@@ -491,7 +598,7 @@ button:disabled::before { background: #33434f; }
 #map.look #map-view { cursor: default; }
 
 /* Room for the longest note, so that the buttons do not jump. */
-#map-note { min-height: 4.4em; margin: 14px 0 8px; color: #c3d0d8; }
+#map-note { min-height: 4.4em; margin: 14px 0 8px; color: #bdbab3; }
 
 #map-choice { margin: 0 8px 18px; }
 
