@@ -1,41 +1,72 @@
-# Graphics and terrain (Layer 8, brought forward)
+# Graphics upgrade (plan approved 2027-01-02)
 
-Now: the ground is an endless flat plane with painted patches, cone trees and box sheds. The sky is a colour gradient, and nothing casts a shadow.
-Goal: a real landscape to fly through, at 60 FPS on your GTX 1660 Ti (6 GB). I stop for your test flight after each step.
+Goal: photorealistic military aviation with a restrained film look. Nothing in `src/sim`, the sounds, the controls or the cameras changes.
+After each phase: pictures next to the old ones, timings, the game in the browser, then STOP for the user's test. Nothing is pushed before that.
 
-## Step 1: Shape of the land (done 2026-12-30)
+## Measured today, 1920x1080, time the graphics card needs for one picture
+| Scene | GTX 1660 Ti | Intel UHD |
+|---|---|---|
+| Low over the main base | 2.5 ms | 19.8 ms |
+| Mountain base | 3.0 ms | 22.8 ms |
+| Sea and coast | 2.0 ms | 16.7 ms |
+| Hard turn, two jets, cloud | 3.0 ms | 32.9 ms |
+| Near the speed of sound | 3.7 ms | 43.8 ms |
+| From the seat | 2.1 ms | 23.1 ms |
 
-One map about 60 km across, sea all round, a strait about 4 km wide, the airbase in a valley in the western half, V canyons to fly through, and a map to start anywhere from. The Graphics setting is left for a later step: a frame costs 2 to 3 ms.
-- One region about 100 km across: the airbase on a coastal plain, hills, a mountain range with valleys to fly through, and sea all round, so the world has no visible edge.
-- It is generated in code from a fixed seed: nothing to download, no licences, the same every time.
-- The heights live in `src/sim/terrain.ts`, so what you see is what you hit. Mountains and sea are solid for jets, rounds and rockets.
-- The ground under and around the runway stays level, with clear approaches, so take-off and landing feel the same.
-- Everything that assumes ground at height 0 changes: crashes, wheels, "pull up", cameras, enemy starting places and `ace.ts`, which must look ahead for mountains.
-- The altimeter still shows height above sea level. Drawing: fine ground near you, coarser far away, without visible jumps.
+60 pictures a second allow 16.7 ms, 144 allow 6.9 ms.
 
-## Step 2: Look of the land
-- Grass, fields, forest, rock on steep slopes, snow on peaks, beaches; fine detail close up, no obvious repeating from high up.
-- Better trees in real forests, small villages and roads, for a sense of speed low down. Sea with waves and sun glitter.
+## What looks weak, worst first
+| | Weakness | Seen | Cost to mend |
+|---|---|---|---|
+| 1 | No film light: brightness is cut off at white, so flames and blasts are flat white blobs; no tone curve, no glow | everywhere | low |
+| 2 | Afterburner: two hard-edged cones with a pointed tip | always, chase view | very low |
+| 3 | Explosion and smoke: one round spot used for everything; no light and shade, no debris | every kill | low |
+| 4 | Sky: a colour ramp, no clouds at all, distant land hardly turns blue, the evening is flat pink | half of every picture | medium to high |
+| 5 | Mountains throw no shadow, on themselves or on the valleys | everywhere | low, worked out once |
+| 6 | Jets reflect nothing: paint, metal and canopy look like matt plastic | always | low |
+| 7 | Rock in straight stripes, smooth wax-like hills, blurred grass, fields as a chessboard | low flying | medium |
+| 8 | Sea: one small even pattern, no foam, no shallows | coast | low |
+| 9 | Trees as round balls, buildings as plain boxes | near the bases | medium |
 
-## Step 3: Sky, light and clouds
-- A physically based sky and matching haze for morning, afternoon and evening, so far mountains turn blue.
-- Shadows: sharp ones from the jet and airbase, soft ones on mountainsides. Jets reflect the sky around them.
-- Clouds you can fly through, made of soft layered sprites, which are cheap. Volumetric clouds only if you ask.
+## Phase 1: film light and jet effects
+- The picture is worked out with real brightness (half-float, smooth edges kept), then a film tone curve, fixed exposure for each time of day, and a small glow on really bright things only.
+- Afterburner as a soft volume with shock diamonds, blue-violet at the nozzle and orange behind, one shape for each engine; heat shimmer if it costs little. Nozzle and tail lit by it in the evening.
+- Explosions: flash, rolling fireball that cools, dark smoke lit by the sun, glowing pieces with trails, lasting smoke. Missile and flare smoke lit in the same way.
+- Particles move on the graphics card instead of 10,000 in a loop on the processor.
 
-## Step 4: Jets, effects and airbase
-- Metal, paint and canopy glass retuned for the new light. Bloom on the sun, afterburners and explosions.
-- Afterburners with shock diamonds, heat glow, wingtip trails, vapour over the wings in hard turns, better smoke and fire.
-- Airbase: worn asphalt, tyre marks, better hangars and tower, lights that glow in the evening.
+## Phase 2: sky, light and clouds
+- Sky from real scattering of light (Rayleigh and Mie), worked out into small tables once for each time of day; the haze over the land comes from the same tables.
+- Jets, canopies and sea reflect that sky (image-based lighting).
+- Shadows of mountains, worked out once for each of the three suns. Cloud shadows drift over the land.
+- Volumetric clouds: fair-weather cumulus, convincing from below, above and inside, drawn at a quarter of the pixels and spread over pictures. Sun rays where clouds or peaks cut the light.
+- Clouds are for show: the enemy, locks and missiles behave as before.
 
-## Checks at every step
-- Tests: land the same on every run, base level, no flying through mountains, enemy pilots clear the ridges. Existing tests stay green.
-- Playwright screenshots at all three times of day, from low, high and the cockpit. Frame rate and graphics memory measured before and after.
-- A Graphics setting (Low, Medium, High) comes in with step 1. HUD and cockpit must stay readable against the new scenery.
+## Phase 3: land and sea
+- The shape of the land stays exactly as it is, so canyons, approaches and crashes do not change. Erosion is worked out on it and shown as gullies, scree, ridges and colour in the surface.
+- Rock, grass, scree, earth and snow as mixed materials with relief, no repeating. Natural fields instead of squares.
+- Sea: waves of many sizes, foam at the coast, shallows that turn lighter, a proper sun track.
 
-## Parked: the rest of Layer 3
-- 1 to 3 enemies in groups that take turns attacking, target selection, menu choice, HUD and radar for all. I will save it in `docs/` when we start here.
+## Phase 4: jets, bases, trees, and speed
+- Paint, bare metal, glass and rubber tuned on all four jets; cockpits too. No shape, size or layout changes.
+- Trees with real crowns, no more of them than now. Buildings, roads and launchers with better surfaces and edges, in the same places.
+- Last round of profiling: low flight, two jets, full combat, both graphics cards, memory.
 
-## Please decide, or I use the first choice
-- Landscape: green coast with mountains, desert with canyons, or snowy mountains?
-- Look: realistic but clean, or more stylised and colourful?
-- All made in code, or may I also use free CC0 ground textures (sharper up close, a few MB to download)?
+## Budget
+- High: at most 6.5 ms on the GTX 1660 Ti in every scene above, so that a 144 Hz screen keeps up. Far above the wanted 60.
+- A Graphics setting (Low, Medium, High). Low must not be slower than today on the Intel UHD: no volumetric clouds, no glow.
+- At most 400 MB more graphics memory, 5 MB more download, no new library.
+
+## Left out, and why
+- Motion blur: makes the enemy harder to see and aim at. Screen-space reflections: costly and breaks at the edges of the picture; sea and jets reflect the sky instead.
+- Hiding land behind hills, and pictures instead of far trees: measured on 2026-12-31, nothing to gain.
+- Changing the land's heights: it would move the ground that jets crash into, and the canyons.
+- Any change to the cloud and vapour round the jets, wingtips included. Its shape, size and timing are not touched, and its look is compared picture by picture, because the new light falls on it too.
+- Civilian homes.
+
+## Record
+### Phase 1, 2027-01-02 (approved)
+- `film.ts`: the picture in half-float with 4 samples, a glow in five halvings, a film curve that changes nothing below the knee, fine grain against bands. Colours stay coded as on a screen, so see-through things (the cloud round the jets) mix as before.
+- `flames.ts`: the afterburner added up along each line of sight, 14 steps, with shock diamonds. `puffs.ts`: up to 16,000 puffs that live on the graphics card, lit by the sun, fire that cools into soot. Blasts throw burning pieces. Missiles, flares and burning jets leave trails without gaps.
+- Graphics setting: Low and High; weak cards start with Low. Medium comes with the clouds.
+- Cost on the GTX 1660 Ti: 0.2 ms for the film; the scenes took 1.6 to 3.4 ms (before 1.7 to 3.7, so no difference beyond the noise). Ten blasts round the player in 5 s: 286 pictures a second at 1280x720, slowest 1% 6 ms. Intel UHD on Low: the same pictures a second as before.
+- Not done: heat shimmer, and the tail lit by the flame. Both need extra work in every picture or every jet material.

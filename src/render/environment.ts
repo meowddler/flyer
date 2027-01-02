@@ -7,6 +7,7 @@ import {
 import type { DayTime } from '../input/settings';
 import { type Airfield, inOutline, isPaved, middleOf, surfaceAt } from '../sim/airfield';
 import { Airbase } from './airbase';
+import { darkness } from './flames';
 import { createPalette, FOG_DENSITY, HORIZON_GLSL, type Palette } from './haze';
 import { FARTHEST_GLSL, Land, ORDER } from './land';
 import { sendUsed } from './parts';
@@ -85,7 +86,7 @@ function createSky(palette: Palette): Mesh {
         vec3 color = mix(mix(horizon(d), uHorizon, smoothstep(0.0, 0.6, d.y)), uZenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
         float s = max(dot(d, uSun), 0.0);
         color += vec3(1.0, 0.85, 0.6) * (0.18 * pow(s, 24.0) + 0.5 * pow(s, 600.0));
-        color = mix(color, vec3(1.0, 0.98, 0.92), smoothstep(0.99985, 0.99992, s));
+        color = mix(color, vec3(9.0, 8.2, 6.8), smoothstep(0.99985, 0.99992, s));
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -218,7 +219,7 @@ export class Environment {
     palette.uZenith.value.copy(zenith);
     palette.uSun.value.copy(sun);
     palette.uTint.value.copy(ground);
-    palette.uNight.value = NIGHT[time];
+    palette.uNight.value = darkness.value = NIGHT[time];
     for (const base of this.bases) base.setLight(sun, NIGHT[time]);
     this.light(time);
   }

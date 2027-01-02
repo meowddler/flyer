@@ -1,6 +1,6 @@
 import { BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Group, Matrix4, Shape, SphereGeometry, TorusGeometry, Vector2, type Vector3 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { addBow, addSeat, addTub, type BowSpec, builderOf, fasciaOf, grained, mirrored, patch, streaks, turned } from './cabin';
+import { addBow, addSeat, addTub, type BowSpec, builderOf, fasciaOf, grained, mirrored, patch, turned } from './cabin';
 import { onTejas, TEJAS_PANEL } from './panels';
 import { Kit } from './parts';
 import type { Steps } from './steps';
@@ -113,7 +113,7 @@ export function* buildTejasCockpit(eye: Vector3): Steps<Group> {
   const lamp = new Matrix4().makeTranslation(0.352, -0.02, -0.655);
   for (const [color, shape] of [[BLACK, new CylinderGeometry(0.013, 0.013, 0.045, 18).rotateX(Math.PI / 2)], [0xd8dccf, new CylinderGeometry(0.01, 0.01, 0.002, 18).rotateX(Math.PI / 2).translate(0, 0, 0.023)]] as const) add(color, shape.applyMatrix4(lamp));
   yield;
-  inside.add(grained(kit), streaks(BOW));
+  inside.add(grained(kit));
   inside.position.copy(eye);
   return inside;
 }

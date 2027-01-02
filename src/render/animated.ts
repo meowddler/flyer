@@ -286,7 +286,7 @@ export function* rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly P
 
   return {
     root,
-    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root).filter((pane) => pane.name !== 'glass-light'), hidden, ...frames], crew, moveCrew, inside, panel: spec.cockpit.panel },
+    cockpit: { eye: seat.position.clone(), view: root, glass: [...glassOf(root), hidden, ...frames], crew, moveCrew, inside, panel: spec.cockpit.panel },
     update(pose) {
       moveLevers(pose);
       moveHands?.(pose);
@@ -319,7 +319,7 @@ export function* rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly P
         rod.visible = pose.speedBrake > 0;
         rod.scale.setScalar(Math.max(pose.speedBrake, 0.001));
       }
-      hot.emissiveIntensity = 0.08 + afterburner * 1.6;
+      hot.emissiveIntensity = 0.08 + afterburner * 2.6;
       for (const { nozzle, flame } of engines) {
         nozzle.morphTargetInfluences![0] = 1 - afterburner;
         flame.update(afterburner, time);

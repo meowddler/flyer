@@ -1,6 +1,6 @@
 import { BoxGeometry, type BufferGeometry, CylinderGeometry, Group, MathUtils, Matrix4, SphereGeometry, TorusGeometry, type Vector3 } from 'three';
 import type { Point } from '../sim/aircraft';
-import { addBow, type BowSpec, builderOf, fasciaOf, grained, mirrored, patch, streaks, turned } from './cabin';
+import { addBow, type BowSpec, builderOf, fasciaOf, grained, mirrored, patch, turned } from './cabin';
 import { FLANKER_PANEL, onFlanker } from './panels';
 import { Kit } from './parts';
 import type { Steps } from './steps';
@@ -183,7 +183,7 @@ export function* buildFlankerCockpit(eye: Vector3): Steps<Group> {
   yield;
   addBow(add, BOW, { frame: 0x3d5454, seal: BLACK, rivet: 0x7f9896 });
   yield;
-  inside.add(grained(kit), streaks(BOW));
+  inside.add(grained(kit));
   inside.position.copy(eye);
   return inside;
 }

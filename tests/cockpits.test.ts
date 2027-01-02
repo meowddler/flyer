@@ -146,7 +146,7 @@ it.each(JETS.filter(({ id }) => id !== 'rafale'))('every screen and board of the
   const { screens, boards } = cockpit.panel!;
   for (const { at } of [...screens, ...boards]) {
     const to = new Vector3(...at);
-    const [hit] = new Raycaster(cockpit.eye, to.clone().normalize(), 0.2, 2).intersectObject(cockpit.inside!, true).filter(({ object }) => object.name !== 'glass-light' && !ofGrip(object));
+    const [hit] = new Raycaster(cockpit.eye, to.clone().normalize(), 0.2, 2).intersectObject(cockpit.inside!, true).filter(({ object }) => !ofGrip(object));
     // Neither buried nor floating.
     expect(hit!.distance - to.length(), JSON.stringify(at)).toBeGreaterThan(-0.004);
     expect(hit!.distance - to.length(), JSON.stringify(at)).toBeLessThan(0.05);

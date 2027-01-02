@@ -230,7 +230,7 @@ export function buildDelta(wheels: readonly Point[]): JetModel {
         axle.rotation.y = i === 0 ? -steer : 0;
         wheel.rotation.x = -(rolled / WHEEL_RADIUS) % (2 * Math.PI);
       });
-      hot.emissiveIntensity = 0.08 + afterburner * 1.6;
+      hot.emissiveIntensity = 0.08 + afterburner * 2.6;
       flame.update(afterburner, time);
     },
   };

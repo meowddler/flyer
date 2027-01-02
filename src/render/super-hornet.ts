@@ -285,7 +285,7 @@ export function* rigSuperHornet(scene: Object3D, wheels: readonly Point[]): Step
         leg.turning.rotation.y = i === 0 ? -steer * down : 0;
         leg.wheel.rotation.x = -(rolled / leg.radius) % (2 * Math.PI);
       });
-      hot.emissiveIntensity = 0.08 + afterburner * 1.6;
+      hot.emissiveIntensity = 0.08 + afterburner * 2.6;
       for (const flame of flames) flame.update(afterburner, time);
     },
   };

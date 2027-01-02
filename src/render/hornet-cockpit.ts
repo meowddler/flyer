@@ -1,5 +1,5 @@
 import { type BufferGeometry, CircleGeometry, CylinderGeometry, ExtrudeGeometry, Group, Matrix4, Shape, TorusGeometry, Vector2, type Vector3 } from 'three';
-import { addBow, addSeat, addTub, type BowSpec, builderOf, fasciaOf, grained, streaks } from './cabin';
+import { addBow, addSeat, addTub, type BowSpec, builderOf, fasciaOf, grained } from './cabin';
 import { addQuadrants } from './cockpits';
 import { addHands } from './hands';
 import type { JetPose } from './models';
@@ -90,7 +90,7 @@ export function* buildHornetCockpit(eye: Vector3): Steps<{ inside: Group; move: 
   yield;
   addSeat(build, { pan: -0.76, cloth: 0x4a4e40, frame: 0x16191b, belt: 0x666a5a, loop: 'striped' });
   yield;
-  inside.add(grained(kit), streaks(BOW));
+  inside.add(grained(kit));
   inside.position.copy(eye);
   yield;
   const moves = [yield* addHands(inside, HORNET_PANEL.hands!)];

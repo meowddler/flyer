@@ -58,6 +58,7 @@ and keep the easier rules they have chosen.
 - Cockpits: `src/render/cockpits.ts`. A jet's `cockpit` gives the eye point and what to draw from the seat, in a second pass
   (`seatScene` in `src/main.ts`). The F/A-18E's is our own, built from simple shapes in `src/render/hornet-cockpit.ts` and shown only
   from the seat (`inside`), by the user's choice. All four are to look like their real jets and nothing like each other.
+  The canopy's glass is perfectly clear from the seat, by the user's order (2027-01-02): no painted light, glow or streaks on it.
   The front frame of every canopy is part of a true circle, never an egg or an oval, by the user's order (`BowSpec`, `circleOf` in `src/render/cabin.ts`; a test checks). `cabin.ts` holds what our cockpits share: painted panel, frame, side walls, seat.
   `STYLES` in `instruments.ts` says how a jet's displays, keys and switches are built; `holdGlass` there holds the glass. The user likes the clear, simple displays of the RORTOS game "F18 Carrier Landing";
   never copy its art.
@@ -94,6 +95,7 @@ Permanent, by the user's order, for every session and every time a browser is op
 - If the window cannot be shown, stop and tell the user why instead of testing hidden.
 
 ## Layers
+Order chosen by the user on 2027-01-02, before all else below: jet effects (afterburners, wingtip trails, smoke, explosions), then sky, light and clouds, then the look of the land, then multiplayer. Life on the land (river, roads, villages, harbour) is undecided: the user fears it makes a browser game heavy, so do not start it unasked.
 Order chosen by the user on 2026-12-30: graphics first (8), beginning with the airbase, then terrain and sky (`docs/plan-graphics.md`); then G effects (4);
 then multiplayer (7): 1v1, 2v2 and a co-op mode with two players in one two-seat jet. Left for later: more than one enemy, missions, more jets.
 1. Flight: one jet, HUD, chase and cockpit cameras, flat terrain. **Done, approved 2026-12-29.** Speed brake (hold B), the
@@ -230,6 +232,9 @@ which the user accepts; Alt's own menu is held back in `controller.ts`.
   a lock needs a clear line (`isClear`); PULL UP looks along the path (`timeToImpact`).
 - `src/render/land.ts` draws it: patches of 64 x 64 squares, finest near the eye, each melting into the coarser one, worked out in `patch-worker.ts`. Close by they are exactly the solid
   triangles (`tests/terrain.test.ts`). The sea is painted first without depth. Pavement lies on the ground by a hair of depth (`LIFT_GLSL`), so hills hide it.
+- Graphics upgrade, `docs/plan-graphics.md` (plan approved 2027-01-02): four phases, each shown to the user before the next, nothing pushed before they have tested. Photorealistic with a restrained film look; no motion blur, no screen space reflections, the land's heights stay.
+  Phase 1, film light and jet effects (**approved 2027-01-02**): everything is drawn into `Film` (`src/render/film.ts`), which stays the renderer's target all the time, so call `film.show()` after the last pass, `film.keep` for a pass that another is drawn over, and never `setRenderTarget(null)`. Colours in it are coded as on a screen but go above 1: that keeps the jets' cloud exactly as it was.
+  Smoke and fire are `Puffs`, written down once and moved by the graphics card. One broken number (NaN) in a shader turns into a black square through the glow. Look with `effects.mjs` and `burners.mjs`, and check the Graphics setting with `graphics.mjs`, in `D:\flyer-work\pw`.
 - No limit on the picture rate, by the user's order (2027-01-02): in a flight `runLoop` (`src/render/pace.ts`) draws as fast as the computer can, whatever the screen's refresh rate, with at most two pictures waiting at the graphics card, so that the controls answer at once. Menus and pauses keep to the screen's own rate.
   So nothing may count pictures: always go by time. On the GTX 1660 Ti, 144 Hz: about 300 a second from outside, 216 from the seat, and no refresh missed. Measure with `uncapped.mjs` in `D:\flyer-work\pw`, with nothing else running.
 - Speed (**approved 2026-12-31**, measured 2026-12-31 on the GTX 1660 Ti and on the laptop's Intel UHD as a weak PC): almost all of a frame on a weak card is the sums in each pixel, not triangles or draws. So, and never the other way:

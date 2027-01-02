@@ -395,9 +395,10 @@ export class SunShade {
     if (last.root !== root || Math.min(away, falls) < CLOSE || ++last.age > 2) {
       // The jet stays where it hangs: it is only lent to this scene.
       scene.children = [root];
+      const before = renderer.getRenderTarget();
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
+      renderer.setRenderTarget(before);
       scene.children = [];
       this.drawn++;
       [last.root, last.age] = [root, 0];

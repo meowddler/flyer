@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Path,
+  BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Path,
   RepeatWrapping, Shape, ShapeGeometry, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, type Vector3,
 } from 'three';
 import type { Point } from '../sim/aircraft';
@@ -259,44 +259,6 @@ export function addBow(add: Add, spec: BowSpec, colors: { frame: number; seal: n
   }
 }
 
-/** Light that slides over the curved glass: a few soft bands, brightest in the middle of each and clear everywhere else. */
-export function streaks(bow: BowSpec): Mesh {
-  const [place, color, index]: number[][] = [[], [], []];
-  const circle = circleOf(bow);
-  const band = (from: number, to: number, z0: number, z1: number, slant: number, strength: number): void => {
-    const [across, along] = [10, 6];
-    const start = place.length / 3;
-    for (let i = 0; i <= across; i++) {
-      for (let k = 0; k <= along; k++) {
-        const [u, v] = [i / across, k / along];
-        const angle = MathUtils.lerp(from, to, u) + slant * (v - 0.5);
-        const z = MathUtils.lerp(z0, z1, v);
-        // The glass comes down towards the nose.
-        const size = circle.r * 0.97 * (z < bow.z ? 1 - 0.75 * (bow.z - z) : 1);
-        place.push(size * Math.cos(angle), circle.y + size * Math.sin(angle), z);
-        const glow = strength * Math.sin(Math.PI * u) ** 2 * Math.sin(Math.PI * v);
-        color.push(glow * 0.8, glow * 0.95, glow);
-        if (i < across && k < along) {
-          const a = start + i * (along + 1) + k;
-          index.push(a, a + 1, a + along + 1, a + 1, a + along + 2, a + along + 1);
-        }
-      }
-    }
-  };
-  band(0.35, 0.75, bow.z - 0.47, bow.z - 0.02, 0.25, 0.009);
-  band(2.2, 2.42, bow.z - 0.42, bow.z - 0.02, -0.3, 0.004);
-  band(2.5, 2.58, bow.z - 0.42, bow.z - 0.02, -0.3, 0.006);
-  band(0.55, 0.95, bow.z + 0.1, 0.3, 0.5, 0.007);
-  band(2.3, 2.5, bow.z + 0.1, 0.3, -0.5, 0.006);
-  const shape = new BufferGeometry();
-  shape.setAttribute('position', new Float32BufferAttribute(place, 3));
-  shape.setAttribute('color', new Float32BufferAttribute(color, 3));
-  shape.setIndex(index);
-  const glass = new Mesh(shape, new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, side: 2 }));
-  glass.name = 'glass-light';
-  return glass;
-}
-
 /** Straight walls, consoles and sills, with ribs and rivets, the floor and the pedals. */
 export interface TubSpec {
   /** Inner edge and top of the consoles, the walls, and the sills with their outer edge. */
@@ -353,13 +315,13 @@ export function addSeat({ add, box, both }: Builder, { pan, cloth, frame, belt, 
   else for (let i = 0; i < 12; i++) add(i % 2 ? 0xe0b020 : 0x111416, new TorusGeometry(0.045, 0.007, 8, 4, Math.PI / 6).rotateZ((i * Math.PI) / 6).rotateX(-1).translate(0, pan + 0.02, -0.24));
 }
 
-/** Nothing but the round frame and the light on the glass, for a jet whose file has the rest. */
+/** Nothing but the round frame, for a jet whose file has the rest. */
 export function frameOnly(bow: BowSpec, eye: Vector3): Group {
   const inside = new Group();
   inside.name = 'cockpit';
   const kit = new Kit();
   addBow(builderOf(kit).add, bow, { frame: 0x34363a, seal: 0x121415, rivet: 0x6a7074 });
-  inside.add(grained(kit), streaks(bow));
+  inside.add(grained(kit));
   inside.position.copy(eye);
   return inside;
 }

@@ -1,5 +1,5 @@
 import { type Log, rankOf } from '../input/logbook';
-import { BASES, type BaseName, DAY_TIMES, MODES, PLACES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
+import { BASES, type BaseName, DAY_TIMES, GRAPHICS, MODES, PLACES, SENSITIVITY_RANGE, type Settings } from '../input/settings';
 import { LEVELS } from '../sim/ace';
 import type { Stage } from '../render/title';
 import { type MenuPage, nearestTo, stepTo } from './pages';
@@ -104,6 +104,7 @@ export class Menu {
       // A place on the map belongs to neither base.
       if (base !== settings.base && settings.start === 'map') settings.start = 'air';
       settings.base = base;
+      settings.graphics = picked('graphics', GRAPHICS, settings.graphics ?? 'high');
       settings.time = picked('day-time', DAY_TIMES, settings.time);
       settings.mode = picked('mode', MODES, settings.mode);
       settings.enemy = picked('enemy', LEVELS, settings.enemy);
@@ -290,6 +291,7 @@ export class Menu {
     check('day-time', settings.time);
     check('mode', settings.mode);
     check('enemy', settings.enemy);
+    check('graphics', settings.graphics ?? 'high');
     for (const tile of this.tiles) {
       const mode = tile.dataset['mode'] as Settings['mode'];
       tile.classList.toggle('now', mode === settings.mode);

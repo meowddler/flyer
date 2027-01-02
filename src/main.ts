@@ -44,6 +44,7 @@ import { indicatedAirspeed } from './sim/atmosphere';
 import { type Contact, readInstruments } from './render/readings';
 import { type Cockpit, takeSeat } from './render/cockpits';
 import { CombatEffects } from './render/combat';
+import { Film, isWeak } from './render/film';
 import { aimPoint, Combat, MOST_ROUNDS } from './sim/combat';
 import { FixedClock } from './sim/clock';
 import type { FlightInputs, FlightState, Spawn } from './sim/flight';
@@ -108,10 +109,12 @@ function startGame(): void {
 
   const view = element<HTMLCanvasElement>('view');
   const renderer = new WebGLRenderer({
-    canvas: view, antialias: true, reversedDepthBuffer: true, powerPreference: 'high-performance',
+    canvas: view, antialias: false, reversedDepthBuffer: true, powerPreference: 'high-performance',
   });
   // One frame can take two passes.
   renderer.info.autoReset = false;
+  settings.graphics ??= isWeak(renderer.getContext()) ? 'low' : 'high';
+  const film = new Film(renderer, settings.graphics);
   const scene = new Scene();
   const environment = new Environment(renderer, scene, HOME_BASE);
   const apron = new Apron(scene);
@@ -157,7 +160,7 @@ function startGame(): void {
   const rivalPosition = new Vector3();
   /** How fast the barrels of both sides' guns turn, for the sound. */
   const [barrels, rivalBarrels] = [new BarrelSpin(), new BarrelSpin()];
-  const effects = new CombatEffects(scene, MOST_ROUNDS, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
+  const effects = new CombatEffects(scene, environment.palette, (x, z) => surfaceAt(HOME_BASE, x, z), MOST_ROUNDS, MISSILE, 2 * FLARE.perBurst * (Math.ceil(FLARE.life / FLARE.wait) + 1), FLARE.life);
   const vapours = { me: new JetVapour(scene, environment.palette), foe: new JetVapour(scene, environment.palette) };
   const sunShade = new SunShade(renderer, (x, z) => surfaceAt(HOME_BASE, x, z), environment.scenery);
   /** Draw the shade of the player's jet, and the enemy's, for a picture from this camera. */
@@ -829,6 +832,7 @@ function startGame(): void {
       else if (!drop && !map.open) openMap();
       moveScene();
       if (settings.time !== lit) dissolve(setTime);
+      if (settings.graphics && settings.graphics !== film.graphics) film.graphics = settings.graphics;
       setVolume();
       setMode();
       // Practice begins in the air, also after a crash in a flight that began on the ground.
@@ -873,6 +877,7 @@ function startGame(): void {
     const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
     renderer.setPixelRatio(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    film.resize();
     rig.camera.aspect = window.innerWidth / window.innerHeight;
     rig.camera.updateProjectionMatrix();
     hud.resize(window.innerWidth, window.innerHeight, ratio);
@@ -948,6 +953,7 @@ function startGame(): void {
       renderer.info.reset();
       castShade(shown, apron.camera);
       renderer.render(scene, apron.camera);
+      film.show();
       drawn();
       return;
     }
@@ -998,6 +1004,7 @@ function startGame(): void {
       renderer.info.reset();
       castShade(next ?? null, title.camera);
       renderer.render(scene, title.camera);
+      film.show();
       drawn();
       return;
     }
@@ -1054,7 +1061,7 @@ function startGame(): void {
       if (!foe.crashed) contacts.push({ kind: 'enemy', position: rivalPosition, heading: Math.atan2(nose.x, -nose.z) });
       for (const m of combat.theirs.missiles) if (m.live && m.homing) contacts.push({ kind: 'missile', position: m.position, heading: 0 });
       effects.update(combat, events, (1 - t) * STEP, dt, [
-        ...(!foe.crashed && combat.foe.health <= 50 ? [rivalPosition] : []), ...(!flight.crashed && combat.me.health <= 50 ? [position] : []),
+        ...(!foe.crashed && combat.foe.health <= 50 ? [{ from: foe, position: rivalPosition, velocity: foe.velocity }] : []), ...(!flight.crashed && combat.me.health <= 50 ? [{ from: flight, position, velocity: flight.velocity }] : []),
       ], [
         { position: muzzleOf(spec, position, orientation), facing: orientation, sinceShot: flight.crashed ? Infinity : combat.me.sinceShot },
         { position: muzzleOf(enemy.spec, rivalPosition, root.quaternion), facing: root.quaternion, sinceShot: foe.crashed ? Infinity : combat.foe.sinceShot },
@@ -1122,7 +1129,8 @@ function startGame(): void {
     }
     renderer.info.reset();
     castShade(flight.crashed ? null : flown, rig.camera, foe && !foe.crashed ? rival : null);
-    renderer.render(scene, rig.camera);
+    if (seated) film.keep(() => renderer.render(scene, rig.camera));
+    else renderer.render(scene, rig.camera);
     if (seated) {
       sunShade.inSeat(true);
       const { camera } = rig;
@@ -1136,6 +1144,7 @@ function startGame(): void {
       camera.near = near;
       camera.updateProjectionMatrix();
     }
+    film.show();
     drawn();
 
     const { onGround, crashed: lost } = flight;
@@ -1179,7 +1188,7 @@ function startGame(): void {
   // A handle for browser tests. Left out of production builds.
   if (import.meta.env.DEV) {
     Object.assign(window, {
-      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, get model() { return (flown ?? shown)?.model; }, jetRoot: () => (flown ?? shown)?.model.root, poseGear: (gear: number) => shown?.model.update({ ...PARKED, gear }), get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sunShade, sound, renderer, rig, environment, input, settings, scene, vapours },
+      flyer: { get simulation() { return simulation; }, get jet() { return flown?.spec.id; }, get combat() { return combat; }, get rival() { return rival?.spec.id; }, get hangar() { return hangar.map((r) => r.spec.id); }, get shown() { return shown?.spec.id; }, get opening() { return opening; }, get model() { return (flown ?? shown)?.model; }, jetRoot: () => (flown ?? shown)?.model.root, poseGear: (gear: number) => shown?.model.update({ ...PARKED, gear }), get shot() { return shot; }, get run() { return run; }, set run(next: number) { run = next; beginDive(shown!.spec); }, set shot(next: number) { [shot, shotAge] = [next, 0]; }, get log() { return logbook.log; }, patrol, dive, title, apron, sunShade, sound, renderer, rig, environment, input, settings, scene, vapours, film, effects },
     });
   }
 }

@@ -398,7 +398,7 @@ export function* rigFlanker(scene: Object3D, wheels: readonly Point[]): Steps<Je
       // The doors wait until the wheels are in.
       strut.update(closed);
       for (const { pivot, axis, shut, open } of doors) pivot.quaternion.setFromAxisAngle(axis, open + (shut - open) * closed);
-      hot.emissiveIntensity = 0.08 + afterburner * 1.6;
+      hot.emissiveIntensity = 0.08 + afterburner * 2.6;
       for (const { nozzle, flame, swivel, side, axis } of engines) {
         const { pitch, roll, yaw } = moving.vector;
         swivel.quaternion.setFromAxisAngle(axis, SWIVEL.most * Math.max(-1, Math.min(1, -pitch - side * (roll * 0.5 + yaw * 0.5))));
