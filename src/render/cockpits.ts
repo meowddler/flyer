@@ -8,6 +8,7 @@ import type { JetPose } from './models';
 import type { Panel } from './panels';
 import { addPieces, Kit, looseParts, type Piece, split } from './parts';
 import { LEVER_TRAVEL, type LeverKind } from './screens';
+import { eachOf, type Steps } from './steps';
 
 /** What the pilot sees from the seat. */
 export interface Cockpit {
@@ -39,12 +40,18 @@ export function takeSeat({ glass, crew, inside }: Cockpit, seated: boolean): voi
  * Take the front arch of a canopy, and what else lies in `also`, out of a jet's fixed pieces, so that a round frame can stand there in the pilot's view.
  * All of a triangle must lie in one of `also`, and only a corner of it in one of `stubs`, for what is left of the arch's feet. Boxes are about the eye. The sills and what is under the curve of the instrument panel stay.
  */
-export function takeArch(pieces: readonly Piece[], eye: Point, also: readonly (readonly [Point, Point])[] = [], stubs: readonly (readonly [Point, Point])[] = []): { rest: Piece[]; arch: Piece[] } {
+export function* takeArch(pieces: readonly Piece[], eye: Point, also: readonly (readonly [Point, Point])[] = [], stubs: readonly (readonly [Point, Point])[] = []): Steps<{ rest: Piece[]; arch: Piece[] }> {
   const boxesOf = (list: typeof also): Box3[] => list.map(([min, max]) => new Box3(new Vector3(...min), new Vector3(...max)));
   const [boxes, feet] = [boxesOf(also), boxesOf(stubs)];
   const [middle, at] = [new Vector3(...eye), new Vector3()];
+  // Nothing outside this can be taken, so most of the jet needs no closer look.
+  const near = new Box3(new Vector3(-0.6, -0.6, -0.95), new Vector3(0.6, Infinity, 0.1));
+  for (const box of [...boxes, ...feet]) near.union(box);
+  near.min.add(middle);
+  near.max.add(middle);
   const [arch, rest]: Piece[][] = [[], []];
   for (const { geometry, material } of pieces) {
+    yield;
     const [index, position] = [geometry.getIndex()!, geometry.getAttribute('position')];
     const inBox = (corner: number): boolean => {
       at.fromBufferAttribute(position, corner).sub(middle);
@@ -54,7 +61,8 @@ export function takeArch(pieces: readonly Piece[], eye: Point, also: readonly (r
       at.fromBufferAttribute(position, corner).sub(middle);
       return !material.transparent && (at.z > -0.95 && at.z < 0.1 && Math.abs(at.x) < 0.6 && at.y > -0.06 - 1.4 * at.x ** 2 || feet.some((box) => box.containsPoint(at)));
     };
-    const [taken, others] = split(geometry, (_, i) => {
+    const [taken, others] = split(geometry, (bounds, i) => {
+      if (!near.intersectsBox(bounds)) return false;
       const corners = [0, 1, 2].map((k) => index.getX(i * 3 + k));
       return corners.every(inBox) || corners.some(above);
     });
@@ -65,9 +73,9 @@ export function takeArch(pieces: readonly Piece[], eye: Point, also: readonly (r
 }
 
 /** Build a cockpit's screens and put them in. Needs a browser. */
-export function fitInstruments(cockpit: Cockpit, hudGlass: readonly Point[] | null): void {
+export function* fitInstruments(cockpit: Cockpit, hudGlass: readonly Point[] | null): Steps<void> {
   if (!cockpit.panel) return;
-  cockpit.instruments = createInstruments(cockpit.panel, hudGlass);
+  cockpit.instruments = yield* createInstruments(cockpit.panel, hudGlass);
   if (!cockpit.inside) cockpit.instruments.root.position.copy(cockpit.eye);
   (cockpit.inside ?? cockpit.view).add(cockpit.instruments.root);
 }
@@ -92,11 +100,13 @@ export const glassOf = (root: Object3D): Object3D[] => {
 };
 
 /** Cut the levers out of a jet's fixed pieces and hang them in `frame`. Returns the pieces left, and what moves the levers. */
-export function hangLevers(frame: Group, pieces: Piece[], levers: readonly Lever[]): { rest: Piece[]; move: (pose: JetPose) => void } {
+export function* hangLevers(frame: Group, pieces: Piece[], levers: readonly Lever[]): Steps<{ rest: Piece[]; move: (pose: JetPose) => void }> {
+  if (!levers.length) return { rest: pieces, move: () => undefined };
   const boxes = levers.map(({ box: [min, max] }) => new Box3(new Vector3(...min), new Vector3(...max)));
   const cut: Piece[][] = levers.map(() => []);
-  const rest = pieces.map(({ geometry, material }) => {
+  const rest = yield* eachOf(pieces, function* ({ geometry, material }) {
     const loose = looseParts(geometry);
+    yield;
     let owner = loose.map((bounds) => boxes.findIndex((box) => box.containsBox(bounds)));
     for (let lever = 0; lever < levers.length; lever++) {
       if (!owner.includes(lever)) continue;

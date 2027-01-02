@@ -3,6 +3,7 @@ import type { Point } from '../sim/aircraft';
 import { addBow, type BowSpec, builderOf, fasciaOf, grained, mirrored, patch, streaks, turned } from './cabin';
 import { FLANKER_PANEL, onFlanker } from './panels';
 import { Kit } from './parts';
+import type { Steps } from './steps';
 
 /*
  * The front cockpit of the Su-30MKI, made here from simple shapes after a photograph of the real one and the maker's own drawing of its panel (Aero India 2001):
@@ -67,12 +68,13 @@ function face(): ReturnType<typeof fasciaOf> {
   });
 }
 
-export function buildFlankerCockpit(eye: Vector3): Group {
+export function* buildFlankerCockpit(eye: Vector3): Steps<Group> {
   const inside = new Group();
   inside.name = 'cockpit';
   const kit = new Kit();
   const { add, box, both } = builderOf(kit);
   inside.add(face());
+  yield;
 
   // The hood that stands out over it, and its soft black top, falling away to the windscreen.
   const brow = EDGE.slice(0, 4);
@@ -178,7 +180,9 @@ export function buildFlankerCockpit(eye: Vector3): Group {
   add(CASE, new CylinderGeometry(0.03, 0.034, 0.016, 26).translate(0, -0.745, -0.07));
   add(STEEL, new CylinderGeometry(0.018, 0.018, 0.005, 20).translate(0, -0.735, -0.07));
 
+  yield;
   addBow(add, BOW, { frame: 0x3d5454, seal: BLACK, rivet: 0x7f9896 });
+  yield;
   inside.add(grained(kit), streaks(BOW));
   inside.position.copy(eye);
   return inside;

@@ -3,6 +3,7 @@ import {
   MeshStandardMaterial, type Object3D, Uint32BufferAttribute, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Steps } from './steps';
 
 /* Taking loaded models apart and putting the pieces back on hinges. */
 
@@ -11,18 +12,48 @@ export interface Piece {
   material: Material;
 }
 
-/** Only what every piece has, in one layout, so that pieces can be merged. */
-export function plain(source: BufferGeometry): BufferGeometry {
+/** What every piece has, in one layout, so that pieces can be merged. */
+const LAYOUT = [['position', 3], ['normal', 3], ['uv', 2]] as const;
+
+/**
+ * These corners of a shape, or all of them, in the layout of a piece. Straight from list to list: a jet has hundreds of thousands of corners, and is loaded
+ * while another one flies.
+ */
+function corners(source: BufferGeometry, which?: ArrayLike<number>): BufferGeometry {
   const result = new BufferGeometry();
-  const count = source.getAttribute('position').count;
-  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
+  const count = which?.length ?? source.getAttribute('position').count;
+  for (const [name, size] of LAYOUT) {
     const from = source.getAttribute(name) as BufferAttribute | InterleavedBufferAttribute | undefined;
     const values = new Float32Array(count * size);
-    if (from) for (let i = 0; i < count; i++) for (let c = 0; c < size; c++) values[i * size + c] = from.getComponent(i, c);
-    result.setAttribute(name, new Float32BufferAttribute(values, size));
+    if (from && !from.normalized && from.array instanceof Float32Array) {
+      const [list, step, first] = 'data' in from ? [from.array, from.data.stride, from.offset] : [from.array, from.itemSize, 0];
+      if (!which && step === size) values.set(list.subarray(0, values.length));
+      else for (let i = 0, to = 0; i < count; i++) for (let c = 0, at = (which ? which[i]! : i) * step + first; c < size; c++) values[to++] = list[at + c]!;
+    } else if (from) for (let i = 0; i < count; i++) for (let c = 0; c < size; c++) values[i * size + c] = from.getComponent(which ? which[i]! : i, c);
+    result.setAttribute(name, new BufferAttribute(values, size));
   }
+  return result;
+}
+
+const inOrder = (count: number): BufferAttribute => {
+  const index = new Uint32Array(count);
+  for (let i = 0; i < count; i++) index[i] = i;
+  return new BufferAttribute(index, 1);
+};
+
+/** Only what every piece has, in one layout, so that pieces can be merged. */
+export function plain(source: BufferGeometry): BufferGeometry {
+  const result = corners(source);
   const index = source.getIndex();
-  result.setIndex(new Uint32BufferAttribute(index ? Uint32Array.from(index.array) : Uint32Array.from({ length: count }, (_, i) => i), 1));
+  result.setIndex(index ? new BufferAttribute(Uint32Array.from(index.array), 1) : inOrder(result.getAttribute('position').count));
+  return result;
+}
+
+/** The same, with only the corners its triangles use, each on its own: many parts of a file can share one long list of corners. */
+export function plainOwn(source: BufferGeometry): BufferGeometry {
+  const index = source.getIndex();
+  const result = corners(source, index?.array);
+  result.setIndex(inOrder(result.getAttribute('position').count));
   return result;
 }
 
@@ -90,6 +121,14 @@ export function addPieces(group: Group, pieces: readonly Piece[], origin: Vector
   }
 }
 
+/** The same with a stop between two materials. */
+export function* addPiecesSlowly(group: Group, pieces: readonly Piece[], origin: Vector3): Steps<void> {
+  for (const material of new Set(pieces.map((p) => p.material))) {
+    addPieces(group, pieces.filter((p) => p.material === material), origin);
+    yield;
+  }
+}
+
 /** Simple shapes of many colours, drawn as one mesh. */
 export class Kit {
   private readonly shapes: BufferGeometry[] = [];
@@ -99,10 +138,12 @@ export class Kit {
     const part = plain(shape);
     const { r, g, b } = new Color(color);
     const at = part.getAttribute('position');
-    part.setAttribute('color', new Float32BufferAttribute(Array.from({ length: at.count }, (_, i) => {
+    const colors = new Float32Array(at.count * 3);
+    for (let i = 0; i < at.count; i++) {
       const k = shade ? shade(at.getX(i), at.getY(i), at.getZ(i)) : 1;
-      return [r * k, g * k, b * k];
-    }).flat(), 3));
+      [colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]] = [r * k, g * k, b * k];
+    }
+    part.setAttribute('color', new BufferAttribute(colors, 3));
     this.shapes.push(part);
   }
 
@@ -122,29 +163,30 @@ export function boundsOf(pieces: readonly Piece[]): Box3 {
 
 /** Split a geometry by triangle. `pick` gets each triangle's bounds, and its number. */
 export function split(source: BufferGeometry, pick: (bounds: Box3, triangle: number) => boolean): [BufferGeometry, BufferGeometry] {
-  const index = source.getIndex()!;
-  const position = source.getAttribute('position');
-  const picked: number[] = [];
-  const rest: number[] = [];
+  const index = source.getIndex()!.array;
+  const place = source.getAttribute('position').array;
+  const [picked, rest]: number[][] = [[], []];
   const bounds = new Box3();
-  const point = new Vector3();
-  for (let i = 0; i < index.count; i += 3) {
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i]!, index[i + 1]!, index[i + 2]!];
     bounds.makeEmpty();
-    for (let c = 0; c < 3; c++) bounds.expandByPoint(point.fromBufferAttribute(position, index.getX(i + c)));
-    (pick(bounds, i / 3) ? picked : rest).push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+    grow(bounds, place, a);
+    grow(bounds, place, b);
+    grow(bounds, place, c);
+    (pick(bounds, i / 3) ? picked! : rest!).push(a, b, c);
   }
-  return [picked, rest].map((corners) => {
-    const part = new BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
-      const from = source.getAttribute(name);
-      // Plain loops: a jet has hundreds of thousands of corners, and is loaded while another one flies.
-      const values = new Float32Array(corners.length * size);
-      for (let i = 0; i < corners.length; i++) for (let k = 0; k < size; k++) values[i * size + k] = from.getComponent(corners[i]!, k);
-      part.setAttribute(name, new BufferAttribute(values, size));
-    }
-    part.setIndex(new Uint32BufferAttribute(Uint32Array.from(corners, (_, i) => i), 1));
-    return part;
-  }) as [BufferGeometry, BufferGeometry];
+  return [picked!, rest!].map((list) => corners(source, list).setIndex(inOrder(list.length))) as [BufferGeometry, BufferGeometry];
+}
+
+/** Make a box big enough for a corner too. */
+function grow({ min, max }: Box3, place: ArrayLike<number>, corner: number): void {
+  const [x, y, z] = [place[corner * 3]!, place[corner * 3 + 1]!, place[corner * 3 + 2]!];
+  if (x < min.x) min.x = x;
+  if (y < min.y) min.y = y;
+  if (z < min.z) min.z = z;
+  if (x > max.x) max.x = x;
+  if (y > max.y) max.y = y;
+  if (z > max.z) max.z = z;
 }
 
 /** Cut a geometry along a plane, through its triangles. First what lies on the side `normal` points to, `far` along it, then the rest. */
@@ -182,28 +224,46 @@ export function clip(source: BufferGeometry, normal: Vector3, far: number): [Buf
 
 /** Bounds of the connected piece that each triangle belongs to. Corners in the same place are connected. */
 export function looseParts(source: BufferGeometry): Box3[] {
-  const index = source.getIndex()!;
+  const index = source.getIndex()!.array;
   const position = source.getAttribute('position');
-  const parent = Array.from({ length: position.count }, (_, i) => i);
+  const { count } = position;
+  const place = position.array;
+  const parent = new Int32Array(count);
+  for (let i = 0; i < count; i++) parent[i] = i;
   const find = (i: number): number => {
     while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
     return i;
   };
-  const seen = new Map<string, number>();
-  for (let i = 0; i < position.count; i++) {
-    const key = `${Math.round(position.getX(i) * 1000)},${Math.round(position.getY(i) * 1000)},${Math.round(position.getZ(i) * 1000)}`;
-    const twin = seen.get(key);
-    if (twin === undefined) seen.set(key, i);
-    else parent[find(i)] = find(twin);
+  // Where each corner is, to the millimetre, and the first one there.
+  const spot = new Int32Array(count * 3);
+  for (let i = 0; i < spot.length; i++) spot[i] = Math.round(place[i]! * 1000);
+  let room = 1024;
+  while (room < count * 2) room *= 2;
+  const slots = new Int32Array(room).fill(-1);
+  for (let i = 0; i < count; i++) {
+    const [x, y, z] = [spot[i * 3]!, spot[i * 3 + 1]!, spot[i * 3 + 2]!];
+    let slot = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
+    slot = (slot ^ (slot >>> 15)) & (room - 1);
+    for (;;) {
+      const twin = slots[slot]!;
+      if (twin < 0) {
+        slots[slot] = i;
+        break;
+      }
+      if (spot[twin * 3] === x && spot[twin * 3 + 1] === y && spot[twin * 3 + 2] === z) {
+        parent[find(i)] = find(twin);
+        break;
+      }
+      slot = (slot + 1) & (room - 1);
+    }
   }
-  for (let i = 0; i < index.count; i++) parent[find(index.getX(i))] = find(index.getX(i - (i % 3)));
+  for (let i = 0; i < index.length; i++) parent[find(index[i]!)] = find(index[i - (i % 3)]!);
   const bounds = new Map<number, Box3>();
-  const point = new Vector3();
-  return Array.from({ length: index.count / 3 }, (_, triangle) => {
-    const root = find(index.getX(triangle * 3));
-    const box = bounds.get(root) ?? new Box3();
-    bounds.set(root, box);
-    for (let c = 0; c < 3; c++) box.expandByPoint(point.fromBufferAttribute(position, index.getX(triangle * 3 + c)));
+  return Array.from({ length: index.length / 3 }, (_, triangle) => {
+    const root = find(index[triangle * 3]!);
+    let box = bounds.get(root);
+    if (!box) bounds.set(root, box = new Box3());
+    for (let c = 0; c < 3; c++) grow(box, place, index[triangle * 3 + c]!);
     return box;
   });
 }

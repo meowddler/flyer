@@ -10,7 +10,8 @@ import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import type { Panel } from './panels';
 import { ease, gearStages, type Moving, movingOf, passing } from './surfaces';
-import { addPieces, type Bay, boundsOf, bridge, looseParts, type Piece, plain, split } from './parts';
+import { addPieces, addPiecesSlowly, type Bay, boundsOf, bridge, looseParts, type Piece, plain, plainOwn, split } from './parts';
+import { each, eachOf, type Steps } from './steps';
 
 /*
  * One rig for the user's animated jets. In the scene such a file is in metres with the nose along -Z, its moving parts have names
@@ -57,7 +58,7 @@ export interface JetSpec {
     eye: Point;
     levers?: readonly Lever[];
     /** Our own cockpit, shown from the seat in place of what the file has in `box`, about the eye. */
-    own?: { box: readonly [Point, Point]; build: (eye: Vector3) => Group };
+    own?: { box: readonly [Point, Point]; build: (eye: Vector3) => Steps<Group> };
     /** Or only a round frame in place of the file's arch, which goes together with what lies in `also`, about the eye. */
     bow?: { spec: BowSpec; also: readonly (readonly [Point, Point])[]; stubs: readonly (readonly [Point, Point])[] };
     /** Levers of the file that others take the place of. */
@@ -92,7 +93,7 @@ export const both = (name: string): { name: string; side: number }[] => [
 ];
 
 /** Turn a loaded file into a jet that moves. Throws if a part it needs is missing. */
-export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Point[]): JetModel {
+export function* rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Point[]): Steps<JetModel> {
   const scene = source.clone(true);
   const root = new Group();
   const frame = new Group();
@@ -102,17 +103,18 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   scene.traverse(({ scale }) => { if (Math.abs(scale.x) < 0.01) scale.setScalar(1); });
   scene.updateMatrixWorld(true);
 
-  const take = (from: Object3D): Piece[] => {
+  const take = function* (from: Object3D): Steps<Piece[]> {
     const found: Piece[] = [];
-    from.traverse((object) => {
-      if (!(object instanceof Mesh)) return;
+    const meshes: Mesh[] = [];
+    from.traverse((object) => { if (object instanceof Mesh) meshes.push(object); });
+    for (const object of meshes) {
       const material = object.material as MeshStandardMaterial;
       // The files have several copies of one texture layout; pieces keep only the first.
       for (const map of [material.map, material.normalMap, material.metalnessMap, material.roughnessMap]) if (map) map.channel = 0;
-      // Many parts share one long list of corners. Splitting keeps only the corners a part uses.
-      const [geometry] = split(plain(object.geometry as BufferGeometry).applyMatrix4(object.matrixWorld), () => true);
+      const geometry = plainOwn(object.geometry as BufferGeometry).applyMatrix4(object.matrixWorld);
       found.push({ geometry, material });
-    });
+      yield;
+    }
     from.removeFromParent();
     return found;
   };
@@ -122,17 +124,17 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
     return found;
   };
   const originOf = (node: Object3D): Vector3 => node.getWorldPosition(new Vector3());
-  const hang = (name: string, pieces: Piece[], at: Vector3): Group => {
+  const hang = function* (name: string, pieces: Piece[], at: Vector3): Steps<Group> {
     const pivot = new Group();
     pivot.name = name;
     pivot.position.copy(at);
-    addPieces(pivot, pieces, at);
+    yield* addPiecesSlowly(pivot, pieces, at);
     frame.add(pivot);
     return pivot;
   };
   /** Take the loose parts that `is` picks out of some pieces. */
-  const sort = (pieces: Piece[], is: (bounds: Box3) => boolean): [Piece[], Piece[]] => {
-    const halves = pieces.map(({ geometry, material }) => {
+  const sort = function* (pieces: Piece[], is: (bounds: Box3) => boolean): Steps<[Piece[], Piece[]]> {
+    const halves = yield* each(pieces, ({ geometry, material }) => {
       const loose = looseParts(geometry);
       return split(geometry, (_, i) => is(loose[i]!)).map((half) => ({ geometry: half, material }));
     });
@@ -140,55 +142,55 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
     return [halves.map((h) => h[0]!).filter(some), halves.map((h) => h[1]!).filter(some)];
   };
 
-  const surfaces = spec.surfaces.flatMap(({ parts, move }) => parts.map(({ name, side }) => {
+  const surfaces = (yield* eachOf(spec.surfaces, ({ parts, move }) => eachOf(parts, function* ({ name, side }) {
     const node = part(name);
     const origin = originOf(node);
     const axis = new Vector3(1, 0, 0).applyQuaternion(node.getWorldQuaternion(new Quaternion()));
     // Point it right, or up for a rudder. A brake panel's hinge can lean steeply either way.
     if ((Math.abs(axis.x) > 0.3 ? axis.x : axis.y) < 0) axis.negate();
-    return { pivot: hang(name, take(node), origin), axis, side, move };
-  }));
-  const rods = (spec.brakeRods ?? []).map((name) => {
+    return { pivot: yield* hang(name, yield* take(node), origin), axis, side, move };
+  }))).flat();
+  const rods = yield* eachOf(spec.brakeRods ?? [], function* (name) {
     const node = part(name);
     const origin = originOf(node);
-    return hang(name, take(node), origin);
+    return yield* hang(name, yield* take(node), origin);
   });
 
   // Covers and fittings of the legs may come with the doors and the brace.
-  const covers = spec.legs.map((leg) => (leg.with ?? []).flatMap((name) => take(part(name))));
+  const covers = yield* eachOf(spec.legs, function* (leg) { return (yield* eachOf(leg.with ?? [], (name) => take(part(name)))).flat(); });
   const still: Piece[] = [];
-  const doors = spec.doors.map(({ name, shut, leg, stays, passing: hinge }) => {
+  const doors = yield* eachOf(spec.doors, function* ({ name, shut, leg, stays, passing: hinge }) {
     const node = part(name);
     const origin = originOf(node);
-    const [cover, panels] = sort(take(node), ({ min }) => min.y < (spec.coversBelow ?? -Infinity));
+    const [cover, panels] = yield* sort(yield* take(node), ({ min }) => min.y < (spec.coversBelow ?? -Infinity));
     covers[leg]!.push(...cover);
-    const [front, door] = sort(panels, ({ max }) => leg === 0 && max.z < (spec.shutAhead ?? -Infinity));
+    const [front, door] = yield* sort(panels, ({ max }) => leg === 0 && max.z < (spec.shutAhead ?? -Infinity));
     still.push(...front);
-    return { pivot: hang('gear-door', door, hinge ? new Vector3(...hinge) : origin), shut, stays, through: !!hinge };
+    return { pivot: yield* hang('gear-door', door, hinge ? new Vector3(...hinge) : origin), shut, stays, through: !!hinge };
   });
-  const stillDoors = hang('front-door', still, new Vector3());
-  const [fittings, arms] = sort(take(part(spec.brace.name)), ({ max }) => max.z < (spec.brace.leg ?? -Infinity));
+  const stillDoors = yield* hang('front-door', still, new Vector3());
+  const [fittings, arms] = yield* sort(yield* take(part(spec.brace.name)), ({ max }) => max.z < (spec.brace.leg ?? -Infinity));
   covers[0]!.push(...fittings);
-  const brace = hang('gear-brace', arms, new Vector3(...spec.brace.hinge));
+  const brace = yield* hang('gear-brace', arms, new Vector3(...spec.brace.hinge));
 
   const fixed: Piece[] = [];
-  const legs = spec.legs.map(({ name, hinge, axis, fold, move }, i) => {
-    const [body, pieces] = sort(take(part(name)), ({ min }) => i === 0 && min.z > (spec.bodyBehind ?? Infinity));
+  const legs = yield* eachOf(spec.legs, function* ({ name, hinge, axis, fold, move }, i) {
+    const [body, pieces] = yield* sort(yield* take(part(name)), ({ min }) => i === 0 && min.z > (spec.bodyBehind ?? Infinity));
     fixed.push(...body);
     const lowest = boundsOf(pieces).min.y;
-    const [tyres, struts] = sort(pieces, ({ min }) => min.y < lowest + 0.03);
+    const [tyres, struts] = yield* sort(pieces, ({ min }) => min.y < lowest + 0.03);
     struts.push(...covers[i]!);
     const bounds = boundsOf(tyres);
     const axle = bounds.getCenter(new Vector3());
     const top = new Vector3(...hinge);
-    const pivot = hang('landing-gear', [], top);
+    const pivot = yield* hang('landing-gear', [], top);
     const slide = new Group();
     const wheel = new Group();
     wheel.position.copy(axle).sub(top);
     addPieces(wheel, tyres, axle);
     if (i === 0 && spec.without) {
       const reach = new Box3(new Vector3(...spec.without[0]), new Vector3(...spec.without[1]));
-      struts.splice(0, struts.length, ...sort(struts, (bounds) => reach.containsBox(bounds))[1]);
+      struts.splice(0, struts.length, ...(yield* sort(struts, (bounds) => reach.containsBox(bounds)))[1]);
     }
     addPieces(slide, struts, top);
     slide.add(wheel);
@@ -220,56 +222,61 @@ export function rigAnimated(spec: JetSpec, source: Object3D, wheels: readonly Po
   for (const { name, turn, stretch, shift } of spec.settle ?? []) {
     const node = part(name);
     const { x, y, z } = originOf(node);
-    const pieces = take(node);
+    const pieces = yield* take(node);
     for (const { geometry } of pieces) geometry.translate(-x, -y, -z).rotateX(turn).scale(1, 1, stretch).translate(x + shift[0], y + shift[1], z + shift[2]);
     (name === spec.canopy.name ? lid : fixed).push(...pieces);
   }
-  if (!lid.length) lid.push(...take(part(spec.canopy.name)));
-  const canopy = hang('canopy', lid, new Vector3(...spec.canopy.hinge));
-  const covering = take(part(spec.shutDoors));
-  const body = take(scene);
+  if (!lid.length) lid.push(...yield* take(part(spec.canopy.name)));
+  const canopy = yield* hang('canopy', lid, new Vector3(...spec.canopy.hinge));
+  const covering = yield* take(part(spec.shutDoors));
+  const body = yield* take(scene);
   if (spec.bays) {
     const { bays } = spec;
-    const [, kept] = sort(covering, ({ min, max }) => bays.some(({ from, to }) => max.z > from && min.z < to));
+    const [, kept] = yield* sort(covering, ({ min, max }) => bays.some(({ from, to }) => max.z > from && min.z < to));
     const shell = body.reduce((a, b) => (b.geometry.getIndex()!.count > a.geometry.getIndex()!.count ? b : a));
-    const panels = bays.map((bay) => ({ geometry: bridge(shell.geometry, bay), material: shell.material }));
+    const panels = yield* each(bays, (bay) => ({ geometry: bridge(shell.geometry, bay), material: shell.material }));
     covering.splice(0, covering.length, ...kept, ...panels);
   }
-  const shutDoors = hang('shut-doors', covering, new Vector3());
+  const shutDoors = yield* hang('shut-doors', covering, new Vector3());
   fixed.push(...body);
   const { eye, levers = [], drop = [], dark, own, bow } = spec.cockpit;
   // The levers first, so that they keep their own paint.
-  const { rest: bare, move: moveLevers } = hangLevers(frame, hangLevers(new Group(), fixed, drop).rest, levers);
+  const { rest: bare, move: moveLevers } = yield* hangLevers(frame, (yield* hangLevers(new Group(), fixed, drop)).rest, levers);
   let lined = bare;
+  yield;
   if (dark) {
     const paint = new MeshStandardMaterial({ color: dark.color ?? 0x4b5053, roughness: 0.9, side: DoubleSide });
     lined = [...repaint(bare, paint, eye, dark.box, dark.keep), ...dark.consoles.map((box) => ({ geometry: block(...box), material: paint }))];
   }
   // What the file has round the pilot shows from outside only, where another takes its place from the seat.
   let kept = lined;
+  yield;
   const hidden = new Group();
   hidden.name = 'file-cockpit';
   if (own || bow) {
     const at = new Vector3(...eye);
     const boxes = own && [new Box3(new Vector3(...own.box[0]).add(at), new Vector3(...own.box[1]).add(at))];
-    const { rest, arch } = boxes ? cutOut(lined, boxes[0]!) : takeArch(lined, eye, bow!.also, bow!.stubs);
+    const { rest, arch } = boxes ? cutOut(lined, boxes[0]!) : yield* takeArch(lined, eye, bow!.also, bow!.stubs);
     kept = rest;
-    addPieces(hidden, arch, new Vector3());
+    yield;
+    yield* addPiecesSlowly(hidden, arch, new Vector3());
     frame.add(hidden);
   }
-  addPieces(frame, kept, new Vector3());
+  yield* addPiecesSlowly(frame, kept, new Vector3());
   const seat = new Group();
   seat.position.set(...eye).add(frame.position);
   root.add(seat);
-  const inside = own ? own.build(seat.position) : bow ? frameOnly(bow.spec, seat.position) : undefined;
+  const inside = own ? yield* own.build(seat.position) : bow ? frameOnly(bow.spec, seat.position) : undefined;
   if (inside) {
     inside.visible = false;
     root.add(inside);
   }
   const moveQuadrants = addQuadrants(own ? inside! : seat, spec.cockpit.panel.quadrants);
-  const moveHands = spec.cockpit.panel.hands && addHands(seat, spec.cockpit.panel.hands);
+  yield;
+  const moveHands = spec.cockpit.panel.hands && (yield* addHands(seat, spec.cockpit.panel.hands));
+  yield;
   if (spec.cockpit.panel.harness) addHarness(seat, spec.cockpit.panel.harness);
-  const { crew, move: moveCrew } = seatCrew(root, seat, spec.cockpit.crew);
+  const { crew, move: moveCrew } = yield* seatCrew(root, seat, spec.cockpit.crew);
   // With a cockpit of our own, the frame of the canopy goes too: it is drawn from outside only.
   const frames = own ? canopy.children.filter((o) => o instanceof Mesh && !(o.material as Material).transparent) : [];
   // Glass is drawn without hiding what is behind it.

@@ -3,6 +3,7 @@ import type { Point } from '../sim/aircraft';
 import { addBow, addSeat, addTub, type BowSpec, builderOf, fasciaOf, grained, mirrored, patch, streaks, turned } from './cabin';
 import { onTejas, TEJAS_PANEL } from './panels';
 import { Kit } from './parts';
+import type { Steps } from './steps';
 
 /*
  * The Tejas Mk1's cockpit, made here from simple shapes after photographs of the real one at an Indian air show: a pale grey panel with black displays, pale grey
@@ -20,7 +21,7 @@ const STEEL = 0x9aa3a5;
 const EDGE: readonly (readonly [number, number])[] = [[0.1, -0.147], [0.245, -0.147], [0.275, -0.17], [0.323, -0.29], [0.323, -0.444], [0.092, -0.452], [0.092, -0.562]];
 const BOW: BowSpec = { across: 0.4, foot: -0.38, top: 0.25, z: -0.72, thick: 0.036, depth: 0.05, lean: 0.12 };
 
-export function buildTejasCockpit(eye: Vector3): Group {
+export function* buildTejasCockpit(eye: Vector3): Steps<Group> {
   const inside = new Group();
   inside.name = 'cockpit';
   const kit = new Kit();
@@ -44,6 +45,7 @@ export function buildTejasCockpit(eye: Vector3): Group {
       }
     },
   }));
+  yield;
   // Dark lamps along the left shoulder, as on the real one.
   const onPanel = (color: number, shape: BufferGeometry, x: number, y: number): void => {
     const [a, b, c] = onTejas(x, y, 0);
@@ -85,6 +87,7 @@ export function buildTejasCockpit(eye: Vector3): Group {
   add(BLACK, new CylinderGeometry(0.012, 0.015, 0.055, 18).rotateX(0.25).translate(0, -0.218, -0.571));
   add(0x4b5355, new SphereGeometry(0.0125, 16, 10).translate(0, -0.189, -0.565));
 
+  yield;
   addTub(build, {
     console: { x: 0.188, y: -0.678 }, wall: 0.4, sill: { y: -0.37, out: 0.462 }, from: -0.6, to: 0.55,
     colors: { console: 0x3a4042, wall: WALL, sill: 0xa2a7a4, dark: CASE, rivet: 0xc6cbc7, pedal: 0xb9beba },
@@ -95,6 +98,7 @@ export function buildTejasCockpit(eye: Vector3): Group {
   add(CASE, new CylinderGeometry(0.056, 0.064, 0.016, 28).translate(0, -0.89, -0.32));
   // Pipes to the pilot's suit, along the right wall.
   for (const [r, y, color] of [[0.008, -0.6, 0x3a4244], [0.005, -0.58, 0xa8aca2]] as const) add(color, new CylinderGeometry(r, r, 0.75, 10).rotateX(Math.PI / 2 - 0.12).translate(0.386, y, -0.12));
+  yield;
   addSeat(build, { pan: -0.8, cloth: 0x4a4f42, frame: CASE, belt: 0x6e7264, loop: 'striped' });
 
   // Behind the seat: a shelf, and a wall that shuts the hollow hull, just inside its rim.
@@ -103,10 +107,12 @@ export function buildTejasCockpit(eye: Vector3): Group {
   add(WALL, new ExtrudeGeometry(new Shape([...rim, ...rim.slice(1).reverse().map(([x, y]) => [-x, y] as const)].map(([x, y]) => new Vector2(x, y))), { depth: 0.02, bevelEnabled: false }).translate(0, 0, 0.985));
   for (const side of [-1, 1]) box(CASE, side > 0 ? [0.12, 0.3] : [-0.3, -0.12], [-0.42, -0.3], [0.72, 0.92]);
 
+  yield;
   addBow(add, BOW, { frame: 0x9da29f, seal: 0x33383a, rivet: 0xd2d6d2 });
   // A small lamp on the frame at the right.
   const lamp = new Matrix4().makeTranslation(0.352, -0.02, -0.655);
   for (const [color, shape] of [[BLACK, new CylinderGeometry(0.013, 0.013, 0.045, 18).rotateX(Math.PI / 2)], [0xd8dccf, new CylinderGeometry(0.01, 0.01, 0.002, 18).rotateX(Math.PI / 2).translate(0, 0, 0.023)]] as const) add(color, shape.applyMatrix4(lamp));
+  yield;
   inside.add(grained(kit), streaks(BOW));
   inside.position.copy(eye);
   return inside;

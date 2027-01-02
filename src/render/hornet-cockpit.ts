@@ -5,6 +5,7 @@ import { addHands } from './hands';
 import type { JetPose } from './models';
 import { HORNET_PANEL, onHornet } from './panels';
 import { Kit } from './parts';
+import type { Steps } from './steps';
 
 /*
  * The F/A-18E's cockpit, made here from simple shapes after Navy photographs: a riveted round canopy frame with its two grab handles, a hooded panel, side
@@ -21,7 +22,7 @@ const EDGE: readonly (readonly [number, number])[] = [[0.12, -0.165], [0.3, -0.2
 /** The canopy's frame stands on the sills. */
 const BOW: BowSpec = { across: 0.455, foot: -0.4, top: 0.25, z: -0.8, thick: 0.036, depth: 0.05, lean: 0.08 };
 
-export function buildHornetCockpit(eye: Vector3): { inside: Group; move: (pose: JetPose) => void } {
+export function* buildHornetCockpit(eye: Vector3): Steps<{ inside: Group; move: (pose: JetPose) => void }> {
   const inside = new Group();
   inside.name = 'cockpit';
   const kit = new Kit();
@@ -50,6 +51,7 @@ export function buildHornetCockpit(eye: Vector3): { inside: Group; move: (pose: 
       for (let i = 0; i < 7; i++) pen.fillRect(X(-0.05), Y(-0.6 - i * 0.016), 0.1 * scale, 0.006 * scale);
     },
   }));
+  yield;
   add(PANEL, cut([...BROW, [0.4, -0.53], [0.11, -0.53], [0.11, -0.95], [-0.11, -0.95], [-0.11, -0.53], [-0.4, -0.53]], 0.03).translate(0, 0.3, -0.032).rotateX(-0.15).translate(0, -0.3, -0.64));
   // The hood over it, and the shelf in front.
   const hood = BROW.map(([x, y]): [number, number] => [x * 1.075, y + (Math.abs(x) > 0.35 ? -0.01 : 0.022)]);
@@ -65,6 +67,7 @@ export function buildHornetCockpit(eye: Vector3): { inside: Group; move: (pose: 
   add(0x23282a, new TorusGeometry(0.06, 0.0035, 8, 32).rotateX(Math.PI / 2).translate(0, -0.1555, -0.745));
   for (const x of [-0.104, 0.104]) add(STEEL, new CylinderGeometry(0.0028, 0.0028, 0.002, 12).rotateX(Math.PI / 2).translate(x, -0.178, -0.6475));
 
+  yield;
   addBow(add, BOW, { frame: 0x383e43, seal: BLACK, rivet: 0x6b757c });
   // The grab handles on the frame, one at each side.
   for (const side of [-1, 1]) {
@@ -73,6 +76,7 @@ export function buildHornetCockpit(eye: Vector3): { inside: Group; move: (pose: 
     for (const a of [0.31, 0.63]) add(STEEL, new CylinderGeometry(0.009, 0.011, 0.03, 12).rotateX(Math.PI / 2).translate(side * 0.44 * Math.cos(a), -0.262 + 0.44 * Math.sin(a), BOW.z + 0.062));
   }
 
+  yield;
   addTub(build, {
     console: { x: 0.2, y: -0.62 }, wall: 0.405, sill: { y: -0.39, out: 0.49 }, from: -0.62, to: 0.5,
     colors: { console: PANEL, wall: 0x333a3e, sill: 0x4c545a, dark: BLACK, rivet: 0x6b757c, pedal: 0x6a7379 },
@@ -83,12 +87,14 @@ export function buildHornetCockpit(eye: Vector3): { inside: Group; move: (pose: 
   // A flexible lamp and the oxygen hose on the right.
   both(BLACK, [0.386, 0.4], [-0.55, -0.44], [-0.36, -0.33]);
   add(0x4a5052, new CylinderGeometry(0.011, 0.011, 0.6, 12).rotateX(Math.PI / 2 - 0.1).translate(0.388, -0.585, 0));
+  yield;
   addSeat(build, { pan: -0.76, cloth: 0x4a4e40, frame: 0x16191b, belt: 0x666a5a, loop: 'striped' });
+  yield;
   inside.add(grained(kit), streaks(BOW));
   inside.position.copy(eye);
-  const moves = [
-    addHands(inside, HORNET_PANEL.hands!),
-    addQuadrants(inside, HORNET_PANEL.quadrants),
-  ];
+  yield;
+  const moves = [yield* addHands(inside, HORNET_PANEL.hands!)];
+  yield;
+  moves.push(addQuadrants(inside, HORNET_PANEL.quadrants));
   return { inside, move: (pose) => { for (const move of moves) move(pose); } };
 }

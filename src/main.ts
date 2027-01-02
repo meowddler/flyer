@@ -247,6 +247,21 @@ function startGame(): void {
     thing.removeFromParent();
     cull(true);
   };
+  /** The same for a whole jet while the game goes on: a few parts at a time, a moment apart. */
+  const drawSlowly = async (thing: Object3D): Promise<void> => {
+    const parts: Object3D[] = [];
+    thing.traverse((object) => { if (object instanceof Mesh) parts.push(object); });
+    const masks = parts.map(({ layers }) => layers.mask);
+    for (const { layers } of parts) layers.mask = 0;
+    for (let i = 0; i < parts.length; i += 5) {
+      const some = parts.slice(i, i + 5);
+      some.forEach((part, k) => { part.layers.mask = masks[i + k]!; });
+      drawOnce(thing);
+      for (const { layers } of some) layers.mask = 0;
+      await new Promise((done) => { setTimeout(done, 12); });
+    }
+    parts.forEach((part, i) => { part.layers.mask = masks[i]!; });
+  };
   /** Send a jet's pictures to the graphics card one at a time, a frame apart, so that a flight going on does not stutter. */
   const sendSlowly = async (thing: Object3D): Promise<void> => {
     const pictures = new Set<Texture>();
@@ -416,6 +431,7 @@ function startGame(): void {
       await new Promise((done) => { setTimeout(done, 0); });
     }
     clicks.prepare();
+    sound.prepare();
   };
   const present = (next: Jet): void => {
     shown = next;
@@ -517,11 +533,13 @@ function startGame(): void {
     const wheels = next.gear.wheels.map((w) => w.position);
     let model: JetModel;
     try {
-      model = await loadJetModel(next.model, wheels, next.hudGlass, () => undefined);
+      model = await loadJetModel(next.model, wheels, next.hudGlass, () => undefined, 12);
       takeSeat(model.cockpit, false);
+      // Nobody ever sits in it. The picture of its panel alone is 13 MB, and sending it held up the game for 50 ms.
+      model.cockpit.inside?.removeFromParent();
       await sendSlowly(model.root);
       await renderer.compileAsync(model.root, rig.camera, scene);
-      drawOnce(model.root);
+      await drawSlowly(model.root);
     } catch (error) {
       console.warn(`Could not load the enemy's jet.`, error);
       model = buildDelta(wheels);
@@ -844,7 +862,8 @@ function startGame(): void {
     clicks.play('back');
     menu.turnTo('main');
   });
-  window.addEventListener('blur', pause);
+  // Only when another window is really in front: the browser sends this for less.
+  window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) pause(); }, 0));
   window.addEventListener('pagehide', () => logbook.save());
   menu.show('title');
   // The last choice starts loading behind the menu.

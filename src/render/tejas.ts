@@ -5,6 +5,7 @@ import type { JetModel } from './models';
 import { TEJAS_CREW } from './crew';
 import { TEJAS_PANEL } from './panels';
 import { buildTejasCockpit } from './tejas-cockpit';
+import type { Steps } from './steps';
 
 /* HAL Tejas by DG2BOSS, CC BY 4.0, taken apart and animated by the user. See CREDITS.md. The legs fold as in the file. */
 export const TEJAS_FILE = 'models/tejas_animated.glb';
@@ -72,8 +73,8 @@ function createGun(): Group {
   return gun;
 }
 
-export function rigTejas(scene: Object3D, wheels: readonly Point[]): JetModel {
-  const jet = rigAnimated(TEJAS, scene, wheels);
+export function* rigTejas(scene: Object3D, wheels: readonly Point[]): Steps<JetModel> {
+  const jet = yield* rigAnimated(TEJAS, scene, wheels);
   jet.root.add(createGun());
   return jet;
 }

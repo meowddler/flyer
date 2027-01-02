@@ -17,6 +17,11 @@ const KEY_RELEASE = 6;
 const THROTTLE_RATE = 0.55;
 const WHEEL_STEP = 0.05;
 
+/** Losing the mouse this soon after getting it is the browser changing its mind, and not the player asking for a pause, ms. */
+const SETTLED = 1000;
+/** After Escape the browser refuses the mouse for a good second, so it is asked once more then, ms. */
+const ASK_AGAIN = 1350;
+
 /** Turns keyboard and mouse into stick positions and a view direction. Knows nothing about flight. */
 export class InputController {
   readonly mouse = new MouseStick();
@@ -30,6 +35,11 @@ export class InputController {
   private active = false;
   /** The mouse is captured and still wanted, so losing it is a surprise. */
   private holding = false;
+  /** When it was captured. */
+  private since = 0;
+  /** Escape is down. Its repeats would take the mouse away again at once. */
+  private escaping = false;
+  private again = 0;
 
   constructor(
     private readonly surface: HTMLElement,
@@ -38,17 +48,25 @@ export class InputController {
     private readonly onCaptureLost: () => void,
   ) {
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') this.escaping = true;
       if (e.code === 'Escape' || this.press(e.code, e.repeat)) e.preventDefault();
       if (e.code === 'Escape' && !e.repeat) this.onCommand('pause');
       // It would otherwise press a focused button, even when the gun has another key.
       if (e.code === 'Space' && this.active) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
+      if (e.code === 'Escape') {
+        this.escaping = false;
+        if (this.active) this.syncCapture();
+      }
       // Letting go of Alt would move the keyboard to the browser's menu.
       if (this.active && /^Alt/.test(e.code)) e.preventDefault();
       this.lift(e.code);
     });
-    window.addEventListener('blur', () => this.liftAll());
+    window.addEventListener('blur', () => {
+      this.escaping = false;
+      this.liftAll();
+    });
     document.addEventListener('mousemove', (e) => {
       if (!this.active) return;
       if (this.look.held) this.look.move(e.movementX, e.movementY, settings.mouseSensitivity);
@@ -78,11 +96,13 @@ export class InputController {
       // The browser answers late, so by now the mouse may no longer be wanted, or a release may be one we asked for.
       if (this.captured) {
         this.holding = this.active && (settings.mouseStick || this.look.held);
+        this.since = performance.now();
         if (!this.holding) document.exitPointerLock();
       } else if (this.holding) {
         // The browser releases the mouse on Escape without sending the key.
         this.holding = false;
-        this.onCaptureLost();
+        // Otherwise the flight goes on, and the next click on the view takes the mouse again.
+        if (performance.now() - this.since > SETTLED) this.onCaptureLost();
       }
     });
   }
@@ -166,9 +186,15 @@ export class InputController {
   }
 
   private capture(): void {
-    if (this.captured) return;
+    if (this.captured || this.escaping) return;
+    clearTimeout(this.again);
     // Refused without a recent click or key press; clicking the view retries.
-    void Promise.resolve(this.surface.requestPointerLock()).catch(() => undefined);
+    const ask = (): Promise<void> => Promise.resolve(this.surface.requestPointerLock());
+    void ask().catch(() => {
+      this.again = window.setTimeout(() => {
+        if (this.active && this.settings.mouseStick && !this.captured && !this.escaping) void ask().catch(() => undefined);
+      }, ASK_AGAIN);
+    });
   }
 
   /** A key or button went down. Returns whether the game used it. */

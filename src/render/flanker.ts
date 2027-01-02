@@ -10,8 +10,9 @@ import { addHands } from './hands';
 import type { JetModel, JetPose } from './models';
 import { FLANKER_PANEL } from './panels';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addPieces, frameRound, hingeOf, looseParts, type Piece, plain, slitCover, split } from './parts';
+import { addPieces, addPiecesSlowly, frameRound, hingeOf, looseParts, type Piece, plain, slitCover, split } from './parts';
 import { ease, gearStages, type Moving, movingOf } from './surfaces';
+import { each, eachOf, type Steps } from './steps';
 
 /*
  * Su-30 for the Su-30MKI, combined by the user from models by Immersive3D and HappyMexicano7, both CC BY 4.0. See CREDITS.md.
@@ -131,7 +132,7 @@ const SWIVEL = { most: 0.26, lean: 0.56 } as const;
 const NOZZLE = { base: 0.57, shut: 0.4, open: 0.53, length: 0.95 };
 
 /** Turn the loaded file into a jet that moves. Throws if a part it needs is missing. */
-export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel {
+export function* rigFlanker(scene: Object3D, wheels: readonly Point[]): Steps<JetModel> {
   const pieces = readPieces(scene);
   const take = (name: string): Piece & { origin: Vector3 } => {
     const found = pieces.get(name);
@@ -139,13 +140,14 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     pieces.delete(name);
     return found;
   };
+  yield;
   const root = new Group();
   const frame = new Group();
   frame.position.set(0, wheels[1]![1] + PARKED - TYRES, wheels[1]![2] - MAIN_AXLE);
   root.add(frame);
   const fixed: Piece[] = [];
 
-  const legs = LEGS.map(({ name, side, fold, twist }) => {
+  const legs = yield* each(LEGS, ({ name, side, fold, twist }) => {
     const { geometry, material, origin } = take(name);
     // Pylons and pipes on the engine side came along with the main legs, but belong to the body.
     let parts = looseParts(geometry);
@@ -172,17 +174,22 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
 
   const body = take('Body');
   const loose = looseParts(body.geometry);
+  yield;
   const [braces, shell] = split(body.geometry, (_, i) => NOSE_BRACES.containsBox(loose[i]!));
   body.geometry = shell;
+  yield;
   const strut = createStrut(legs[0]!.pivot);
   const bits = looseParts(braces);
   const [rod, arms] = split(braces, (_, i) => STRUT.rod.containsBox(bits[i]!));
   const [tube, hull] = split(body.geometry, (triangle) => STRUT.tube.containsBox(triangle));
+  yield;
   [, body.geometry] = split(hull, (triangle) => DOOR_BRACKET.containsBox(triangle));
   strut.add(tube, rod, body.material);
   frame.add(strut.root);
   addPieces(legs[0]!.pivot, [{ geometry: arms, material: body.material }], legs[0]!.pivot.position);
+  yield;
   const [noseDoor, others] = split(body.geometry, (triangle) => NOSE_DOOR.box.containsBox(triangle) && triangle.min.y < NOSE_DOOR.below);
+  yield;
   [, body.geometry] = split(others, (triangle) => triangle.min.y < WING_SKIN && [-1, 1].some((side) => OLD_DOORS.some((old) => sided(side, ...old).containsBox(triangle))));
   /** `shut` is how far it turns from the way its shape is given to closed, `open` to open. */
   const hang = (door: BufferGeometry, hinge: readonly Point[], shut: number, open: number) => {
@@ -194,12 +201,16 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     frame.add(pivot);
     return { pivot, axis: back.clone().sub(front).normalize(), shut, open };
   };
-  for (const side of [-1, 1]) fixed.push({ geometry: bayCover(side, body.geometry, BAY[0]!.z, DOOR.from), material: body.material });
+  for (const side of [-1, 1]) {
+    yield;
+    fixed.push({ geometry: bayCover(side, body.geometry, BAY[0]!.z, DOOR.from), material: body.material });
+  }
+  yield;
   const doors = [
     hang(noseDoor, NOSE_DOOR.hinge, NOSE_DOOR.shut, 0),
-    ...[-1, 1].map((side) => hang(bayCover(side, body.geometry, DOOR.from + 0.012, BAY[BAY.length - 1]!.z), DOOR.hinge.map(([x, y, z]): Point => [side * x, y, z]), 0, side * DOOR.open)),
+    ...yield* each([-1, 1], (side) => hang(bayCover(side, body.geometry, DOOR.from + 0.012, BAY[BAY.length - 1]!.z), DOOR.hinge.map(([x, y, z]): Point => [side * x, y, z]), 0, side * DOOR.open)),
   ];
-  const surfaces = SURFACES.flatMap(({ parts, axis, move }) => parts.map(({ name, side }) => {
+  const surfaces = (yield* eachOf(SURFACES, ({ parts, axis, move }) => eachOf(parts, function* ({ name, side }) {
     const piece = take(name);
     const kind = name.slice(0, -2);
     if (kind === 'Elevator') {
@@ -216,18 +227,20 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     const strays = STRAYS[kind];
     if (strays) {
       const loose = looseParts(body.geometry);
+      yield;
       const [bits, rest] = split(body.geometry, (_, i) => sided(side, ...strays).containsBox(loose[i]!));
       body.geometry = rest;
       addPieces(pivot, [{ geometry: bits, material: body.material }], piece.origin);
     }
     frame.add(pivot);
     return { pivot, axis, side, move };
-  }));
+  }))).flat();
 
   const canopyArches = box([-CANOPY.wide, CANOPY.over, CANOPY.from], [CANOPY.wide, 2, CANOPY.to]);
   const edges = [-1, 1].flatMap((side) => LEADING.panels.map((panel) => sided(side, ...panel)));
   // Whose each triangle of the body is: a panel of the front edge, the canopy's arches (last), or nobody's (-1). The bolts of the pylons lie by the front edge too, but not along all of it.
   const whole = looseParts(body.geometry);
+  yield;
   const owner: number[] = [];
   const [taken, hullLeft] = split(body.geometry, (triangle, i) => {
     const part = whole[i]!;
@@ -237,7 +250,8 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     return own >= 0;
   });
   body.geometry = hullLeft;
-  const leading = edges.map((_, n) => {
+  yield;
+  const leading = yield* each(edges, (_, n) => {
     const [front] = split(taken, (__, i) => owner[i] === n);
     if (!front.getAttribute('position').count) throw new Error('The Su-30 file has no front edge on its wing');
     const { point, axis } = hingeOf([{ geometry: front, material: body.material }], 'x', 1);
@@ -256,6 +270,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   const glass = take('Canopy');
   glass.geometry.translate(glass.origin.x, glass.origin.y, glass.origin.z);
   const panes = looseParts(glass.geometry);
+  yield;
   const [windscreen, bubble] = split(glass.geometry, (_, i) => panes[i]!.max.z < CANOPY.glass);
   fixed.push({ geometry: windscreen, material: glass.material });
   const [arch] = split(taken, (_, i) => owner[i] === edges.length);
@@ -266,7 +281,8 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   addPieces(canopy, [{ geometry: bubble, material: glass.material }, { geometry: arch, material: body.material }], canopy.position);
   frame.add(canopy);
 
-  const flaperons = [-1, 1].map((side) => {
+  yield;
+  const flaperons = yield* each([-1, 1], (side) => {
     const letter = side < 0 ? 'L' : 'R';
     const [inner, outer] = [`Flap_${letter}`, `Aileron_${letter}`].map((name) => {
       const { geometry, material, origin } = take(name);
@@ -301,10 +317,12 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     fixed.push({ geometry: geometry.translate(origin.x, origin.y, origin.z), material });
   }
   // The file's stick is a rough one, so it is taken out for a better.
-  const { rest } = hangLevers(new Group(), fixed, [STICK]);
+  yield;
+  const { rest } = yield* hangLevers(new Group(), fixed, [STICK]);
   // The file's own front cockpit and windscreen frame are only good enough from outside, so another takes their place from the seat.
   const [outer, old]: Piece[][] = [[], []];
   for (const { geometry, material } of rest) {
+    yield;
     if (material.transparent) {
       outer.push({ geometry, material });
       continue;
@@ -313,7 +331,7 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
     outer.push({ geometry: skin, material });
     if (cut.getAttribute('position').count) old.push({ geometry: cut, material });
   }
-  addPieces(frame, outer, new Vector3());
+  yield* addPiecesSlowly(frame, outer, new Vector3());
   const shown = new Group();
   shown.name = 'file-cockpit';
   addPieces(shown, old, new Vector3());
@@ -322,12 +340,15 @@ export function rigFlanker(scene: Object3D, wheels: readonly Point[]): JetModel 
   const seat = new Group();
   seat.position.set(...EYE).add(frame.position);
   root.add(seat);
-  const inside = buildFlankerCockpit(seat.position);
+  yield;
+  const inside = yield* buildFlankerCockpit(seat.position);
   inside.visible = false;
   root.add(inside);
   const moveQuadrants = addQuadrants(inside, FLANKER_PANEL.quadrants);
-  const moveHands = addHands(seat, FLANKER_PANEL.hands!);
-  const { crew, move: moveCrew } = seatCrew(root, seat, FLANKER_CREW);
+  yield;
+  const moveHands = yield* addHands(seat, FLANKER_PANEL.hands!);
+  yield;
+  const { crew, move: moveCrew } = yield* seatCrew(root, seat, FLANKER_CREW);
 
   const metal = new MeshStandardMaterial({ color: 0x5f5349, roughness: 0.5, metalness: 0.35, flatShading: true, side: DoubleSide });
   const hot = new MeshStandardMaterial({ color: 0x15181a, roughness: 0.9, emissive: 0xff7a2e, emissiveIntensity: 0 });

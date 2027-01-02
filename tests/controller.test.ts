@@ -35,12 +35,35 @@ describe('the controller', () => {
     input.setActive(true);
     announce();
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const wait = (ms: number): void => { const now = performance.now(); vi.spyOn(performance, 'now').mockReturnValue(now + ms); };
 
   it('pauses when the browser takes the mouse away', () => {
+    wait(1500);
     page.exitPointerLock();
     announce();
     expect(lost).toHaveBeenCalledTimes(1);
+  });
+
+  it('flies on when the browser takes back the mouse it has only just given', () => {
+    wait(200);
+    page.exitPointerLock();
+    announce();
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it('asks for the mouse only after Escape has been let go', () => {
+    input.setActive(false);
+    announce();
+    key('Escape');
+    input.setActive(true);
+    expect(page.pointerLockElement).toBeNull();
+    key('Escape', 'keyup');
+    expect(page.pointerLockElement).toBe(view);
   });
 
   it('does not pause again when its own release is announced after a quick resume', () => {

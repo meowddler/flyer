@@ -35,10 +35,12 @@ export class Boot {
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const how = { duration: TURN, easing: 'cubic-bezier(0.3, 0, 0.2, 1)', fill: 'forwards' } as const;
       if (!still) title.animate({ translate: `${to.left - from.left}px ${to.top - from.top}px` }, how);
+      // Until now the menu's own title was under the loading screen: painting it for the first time takes up to half a second. The moving one stands in for it.
+      document.documentElement.classList.add('melting');
       root.classList.add('going');
       setTimeout(() => {
         root.remove();
-        document.documentElement.classList.add('booted');
+        document.documentElement.classList.remove('melting');
       }, TURN);
     }));
   }

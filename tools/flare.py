@@ -1,7 +1,7 @@
 # Makes the sounds of the flares: our own, for this game.
 # python tools/flare.py <out folder>. Needs numpy, scipy, soundfile and ffmpeg.
-#   flare.mp3: what the pilot hears in the cockpit. A tiny high blip, and then a low, steady and almost pure tone: from high to low, which feels like a relief.
-#     Dry, with no echo, no whoosh and no click of a switch ("a mechanical keyboard"), by the user's order.
+#   flare.mp3: what the pilot hears in the cockpit. One low, steady and almost pure tone that fades away, and nothing else, by the user's order:
+#     no high blip before it, no knock at its start, no sudden end, no echo, no whoosh and no click of a switch.
 #   flare-out-*.mp3 and flare-in-*.mp3: one flare kicked out of its tube, from outside and through the jet from the seat. The game plays one for each flare that leaves.
 #     Their shape follows what was measured in a film clip of the user's (a hollow knock near 200 and 500 Hz, about 25 ms, a thud under it and a snap on top).
 #     Nothing of that clip is in them.
@@ -39,11 +39,12 @@ def part(name, pitch=0.0):
     return one(np.interp(np.arange(0, len(x) - 1, rate / R * 2 ** (pitch / 12)), np.arange(len(x)), x))
 
 
-def tone(pitch, long, overtones, start=0.0):
-    """Dead steady, with hard edges. `start`: how much louder its first 20 ms are, which gives it its knock."""
+def tone(pitch, long, overtones, rise, fade):
+    """Dead steady. It comes up softly and dies away softly: a hard edge at either end is a click, and stings."""
     s = time(long)
     wave = np.sin(2 * np.pi * pitch * s) + sum(np.sin(2 * np.pi * pitch * k * s) * 10 ** (db / 20) for k, db in overtones)
-    return wave * np.minimum(1, s / 0.0015) * np.clip((long - s) / 0.005, 0, 1) * (1 + start * np.exp(-s / 0.014))
+    up, down = np.clip(s / rise, 0, 1), np.clip((long - s) / fade, 0, 1)
+    return wave * np.sin(up * np.pi / 2) ** 2 * np.sin(down * np.pi / 2) ** 2
 
 
 def stroke(inside):
@@ -78,11 +79,7 @@ def save(name, x):
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 's16le', '-ar', str(R), '-ac', '1', '-i', '-', '-b:a', '128k', f'{OUT}/{name}.mp3'], input=data, check=True)
 
 
-beep = np.zeros(int(0.34 * R))
-for sound, at, loud in ((tone(2230, 0.055, ((2, -15), (3, -8))), 0, 0.14), (tone(518, 0.205, ((3, -25), (5, -25), (7, -28), (9, -34), (11, -35)), 0.28), 0.075, 0.56)):
-    i = int(at * R)
-    beep[i:i + len(sound)] += sound * loud
-save('flare', beep)
+save('flare', tone(518, 0.36, ((3, -28), (5, -32)), 0.018, 0.17) * 0.56)
 for i in range(4):
     save(f'flare-out-{i + 1}', stroke(False))
     save(f'flare-in-{i + 1}', stroke(True))

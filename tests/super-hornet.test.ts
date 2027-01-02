@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import type { JetModel, JetPose } from '../src/render/models';
 import { rigSuperHornet, SUPER_HORNET_FILE } from '../src/render/super-hornet';
+import { finish } from '../src/render/steps';
 import { loadShapes } from './shapes';
 
 const FILE = `public/${SUPER_HORNET_FILE}`;
@@ -18,7 +19,7 @@ describe('the F/A-18E model', () => {
   let pictures: [number, number][];
   beforeAll(async () => {
     ({ scene, pictures } = await loadShapes(FILE));
-    jet = rigSuperHornet(scene, wheels);
+    jet = finish(rigSuperHornet(scene, wheels));
   });
   const named = (name: string): Object3D[] => jet.root.children.filter((c) => c.name === name);
   const box = (object: Object3D): Box3 => {
@@ -151,6 +152,6 @@ describe('the F/A-18E model', () => {
   it('refuses a file with a part missing, so the placeholder is used', () => {
     const broken = scene.clone();
     broken.getObjectByName('Meshpart172')!.removeFromParent();
-    expect(() => rigSuperHornet(broken, wheels)).toThrow('Meshpart172');
+    expect(() => finish(rigSuperHornet(broken, wheels))).toThrow('Meshpart172');
   });
 });

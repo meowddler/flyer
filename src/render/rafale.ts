@@ -5,6 +5,7 @@ import type { JetModel, JetPose } from './models';
 import { RAFALE_CREW } from './crew';
 import { RAFALE_PANEL } from './panels';
 import type { Moving } from './surfaces';
+import type { Steps } from './steps';
 
 /*
  * Dassault Rafale by DG2BOSS, with gear motion from a model by SIpriv, combined by the user. Both CC BY 4.0. See CREDITS.md.
@@ -59,4 +60,4 @@ const RAFALE: JetSpec = {
   nozzles: { names: ['Nozzle_L', 'Nozzle_R'], face: 0.4, flame: 0.34, length: 5 },
 };
 
-export const rigRafale = (scene: Object3D, wheels: readonly Point[]): JetModel => rigAnimated(RAFALE, scene, wheels);
+export const rigRafale = (scene: Object3D, wheels: readonly Point[]): Steps<JetModel> => rigAnimated(RAFALE, scene, wheels);

@@ -7,6 +7,7 @@ import { RAFALE_FILE, rigRafale } from '../src/render/rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from '../src/render/super-hornet';
 import { gearStages, Jacks, type Moving, passing } from '../src/render/surfaces';
 import { rigTejas, TEJAS_FILE } from '../src/render/tejas';
+import { finish } from '../src/render/steps';
 import { bellyOf, hangsOut } from './belly';
 import { loadShapes } from './shapes';
 
@@ -103,7 +104,7 @@ describe('the jacks between the stick and the surfaces', () => {
 describe.each([
   ['fa-18e', SUPER_HORNET_FILE, rigSuperHornet], ['rafale', RAFALE_FILE, rigRafale], ['tejas', TEJAS_FILE, rigTejas], ['su-30mki', FLANKER_FILE, rigFlanker],
 ] as const)('the moving parts of the %s', async (id, file, rig) => {
-  const jet: JetModel = rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position));
+  const jet: JetModel = finish(rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position)));
   const all = (name: string): Object3D[] => {
     const found: Object3D[] = [];
     jet.root.traverse((o) => { if (o.name === name) found.push(o); });

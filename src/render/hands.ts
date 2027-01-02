@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { Point } from '../sim/aircraft';
 import type { JetPose } from './models';
 import { Kit } from './parts';
+import type { Steps } from './steps';
 
 /*
  * The sticks and throttles that a pilot holds, made here after photographs of the real ones.
@@ -96,7 +97,14 @@ const disc = (r: number, high: number, sides = 18): BufferGeometry => new Cylind
 const button = (r: number, high: number): BufferGeometry => disc(r, high).rotateX(Math.PI / 2);
 /** A disc that faces inboard, to the right. */
 const cheek = (r: number, high: number): BufferGeometry => disc(r, high).rotateZ(Math.PI / 2);
-const soft = (w: number, h: number, d: number, r: number): BufferGeometry => new RoundedBoxGeometry(w, h, d, 3, r);
+const boxes = new Map<string, BufferGeometry>();
+/** A box with round edges. A grip has many of one size, and each takes a millisecond to work out: after the first they are copies. */
+const soft = (w: number, h: number, d: number, r: number): BufferGeometry => {
+  const size = `${w},${h},${d},${r}`;
+  const made = boxes.get(size) ?? new RoundedBoxGeometry(w, h, d, 3, r);
+  boxes.set(size, made);
+  return new BufferGeometry().copy(made);
+};
 
 type Put = (color: number, shape: BufferGeometry, x?: number, y?: number, z?: number) => void;
 
@@ -329,7 +337,7 @@ const THROTTLES: Record<HandsSpec['kind'], { build: (put: Put, still: Put) => vo
 };
 
 /** Put a jet's stick and throttle in. `frame` has the pilot's eye at its origin. Returns what moves them. */
-export function addHands(frame: Group, { kind, stick, throttle }: HandsSpec): (pose: JetPose) => void {
+export function* addHands(frame: Group, { kind, stick, throttle }: HandsSpec): Steps<(pose: JetPose) => void> {
   const group = (name: string, [x, y, z]: Point, parent = frame): Group => {
     const made = new Group();
     made.name = name;
@@ -341,10 +349,13 @@ export function addHands(frame: Group, { kind, stick, throttle }: HandsSpec): (p
   const [stickKit, throttleKit, stillKit] = [new Kit(), new Kit(), new Kit()];
   const pivot = group('stick', stick);
   STICKS[kind](putIn(stickKit));
+  yield;
   pivot.add(stickKit.mesh());
+  yield;
   const { build, thumb } = THROTTLES[kind];
   const slide = group('throttle', throttle);
   build(putIn(throttleKit), putIn(stillKit));
+  yield;
   slide.add(throttleKit.mesh());
   if (kind === 'sukhoi') group('throttle-rail', throttle).add(stillKit.mesh());
   const brake = group('brake-switch', thumb, slide);

@@ -13,6 +13,7 @@ import { glaze } from './page-parts';
 import { RAFALE_PAGES } from './rafale-screens';
 import { SUKHOI_PAGES } from './sukhoi-screens';
 import { TEJAS_FONT, TEJAS_PAGES } from './tejas-screens';
+import { each, type Steps } from './steps';
 
 /** A working screen, or a round dial, on a cockpit's panel. */
 export interface ScreenSpec {
@@ -119,12 +120,12 @@ export function floodlit(material: MeshStandardMaterial): void {
 }
 
 /** Build a cockpit's screens. `root` belongs at the pilot's eye. */
-export function createInstruments({ screens, pane, quadrants, boards, look }: Panel, hudGlass: readonly Point[] | null): Instruments {
+export function* createInstruments({ screens, pane, quadrants, boards, look }: Panel, hudGlass: readonly Point[] | null): Steps<Instruments> {
   const root = new Group();
   root.name = 'instruments';
   const kit = new Kit();
   const style = STYLES[look];
-  const live = screens.map(({ page, at, size, tilt, frame = 0, depth = DEPTH }) => {
+  const live = yield* each(screens, ({ page, at, size, tilt, frame = 0, depth = DEPTH }) => {
     const round = typeof size === 'number';
     const [width, height] = round ? [size * 2, size * 2] : size;
     const canvas = document.createElement('canvas');
@@ -160,8 +161,10 @@ export function createInstruments({ screens, pane, quadrants, boards, look }: Pa
     floodlit(face.material);
     return face.material;
   };
+  yield;
   for (const quadrant of quadrants) print(quadrant, (pen, w, h) => drawQuadrant(pen, w, h, quadrant.levers, style.paint));
   for (const board of boards) {
+    yield;
     const { track } = board;
     const face = print(board, (pen, w, h) => {
       if (track === 'card') drawCard(pen, w, h);
@@ -172,6 +175,7 @@ export function createInstruments({ screens, pane, quadrants, boards, look }: Pa
     const caps = addSwitches(kit, board, style);
     if (caps) root.add(new Mesh(caps, face));
   }
+  yield;
   root.add(kit.mesh());
 
   return {

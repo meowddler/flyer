@@ -9,8 +9,9 @@ import { createFlame } from './flames';
 import { buildHornetCockpit } from './hornet-cockpit';
 import type { JetModel, JetPose } from './models';
 import { HORNET_PANEL } from './panels';
-import { addPieces, boundsOf, clip, hingeOf, Kit, looseParts, type Piece, plain, roundHinge, split } from './parts';
+import { addPieces, addPiecesSlowly, boundsOf, clip, hingeOf, Kit, looseParts, type Piece, plain, roundHinge, split } from './parts';
 import { ease, gearStages, type Moving, movingOf } from './surfaces';
+import { each, type Steps } from './steps';
 
 /*
  * Boeing F/A-18E "Super Hornet" by KOG_THORNS, CC Attribution, via Sketchfab. See CREDITS.md.
@@ -92,8 +93,8 @@ const FILE_BOW = new Box3(new Vector3(-0.5, 0.3, -6.6), new Vector3(0.5, 1, -6.1
 const NOZZLES: readonly Point[] = [[-2.37, 2.14, 33.4], [2.37, 2.12, 33.4]];
 
 /** Turn the loaded file into a jet that moves. Throws if a part it needs is missing. */
-export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetModel {
-  const pieces = readPieces(scene, wheels);
+export function* rigSuperHornet(scene: Object3D, wheels: readonly Point[]): Steps<JetModel> {
+  const pieces = yield* readPieces(scene, wheels);
   const take = (names: readonly string[]): Piece[] => names.flatMap((name) => {
     const found = pieces.get(name);
     if (!found) throw new Error(`The F/A-18E file has no part "${name}"`);
@@ -120,14 +121,18 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
     const [outer, inner] = clip(clip(geometry, across, 0)[0], across, MAIN_DOORS.middle);
     for (const [half, way] of [[inner, -1], [outer, 1]] as const) hang({ geometry: half, material }, edgeOf(half, side * way), side * way * MAIN_DOORS.open);
   }
+  yield;
   const shell = pieces.get('Meshpart152')![0]!;
   const [aerial, skins] = take([NOSE_SKIN.part]).flatMap(({ geometry }) => {
     const loose = looseParts(geometry);
     return split(geometry, (_, i) => loose[i]!.max.x < 0.05);
   }) as [BufferGeometry, BufferGeometry];
   take([NOSE_SKIN.sliver]);
+  yield;
   const paint = paintOf([shell.geometry, skins]);
+  yield;
   for (const door of NOSE_BAY.doors) for (const side of [-1, 1]) {
+    yield;
     // The front ones reach up the sides: the skin there belongs to them.
     const front = door === NOSE_BAY.doors[0];
     const panels = [bellyPanel(side, door, paint), ...(front ? [side > 0 ? skins : mirrored(skins)] : [])];
@@ -141,10 +146,10 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
   // Shut, all of them are drawn as one: a jet flies most of the time like that.
   const shutDoors = new Group();
   shutDoors.name = 'shut-doors';
-  addPieces(shutDoors, closed, new Vector3());
+  yield* addPiecesSlowly(shutDoors, closed, new Vector3());
   root.add(shutDoors);
 
-  const legs = LEGS.map(({ wheels: wheelNames, strut, fold, tuck, lift }, i) => {
+  const legs = yield* each(LEGS, ({ wheels: wheelNames, strut, fold, tuck, lift }, i) => {
     const wheelPieces = take(wheelNames);
     const strutPieces = take(strut);
     const box = boundsOf(wheelPieces);
@@ -177,7 +182,7 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
     };
   });
 
-  const surfaces = SURFACES.map(({ names, edge, side, kind }) => {
+  const surfaces = yield* each(SURFACES, ({ names, edge, side, kind }) => {
     const parts = take(names);
     const { point, axis } = kind === 'slat' ? roundHinge(parts, 1, 0.16) : kind === 'flap' || kind === 'aileron' ? roundHinge(parts, -1, 0.04) : hingeOf(parts, kind === 'rudder' ? 'y' : 'x', edge);
     const pivot = new Group();
@@ -198,6 +203,7 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
   const hull: Piece[] = [];
   const old: Piece[] = [];
   for (const piece of [...pieces.values()].flat()) {
+    yield;
     if (FILE_COCKPIT.containsBox(boundsOf([piece]))) old.push(piece);
     else {
       // The bow of the windscreen is part of the skin.
@@ -206,20 +212,21 @@ export function rigSuperHornet(scene: Object3D, wheels: readonly Point[]): JetMo
       if (bow.getAttribute('position').count) old.push({ geometry: bow, material: piece.material });
     }
   }
-  addPieces(root, hull, new Vector3());
+  yield* addPiecesSlowly(root, hull, new Vector3());
   const shown = new Group();
   shown.name = 'file-cockpit';
   addPieces(shown, old, new Vector3());
   shown.add(canopy);
   root.add(shown);
   const eye = new Vector3(...EYE);
-  const { inside, move: moveLevers } = buildHornetCockpit(eye);
+  yield;
+  const { inside, move: moveLevers } = yield* buildHornetCockpit(eye);
   inside.visible = false;
   root.add(inside);
   const seat = new Group();
   seat.position.copy(eye);
   root.add(seat);
-  const { crew, move: moveCrew } = seatCrew(root, seat, HORNET_CREW);
+  const { crew, move: moveCrew } = yield* seatCrew(root, seat, HORNET_CREW);
 
   // One plain barrel in the opening on the nose, which the file leaves empty. It never sticks out, and only the sound turns.
   const barrel = new Kit();
@@ -327,11 +334,24 @@ function bellyAt(x: number): number {
 type Paint = (x: number, z: number) => [number, number];
 /** Where in the body's picture the paint of a place on its underside is. */
 function paintOf(skins: readonly BufferGeometry[]): Paint {
+  // Only the triangles round the nose gear can count: the whole skin has thousands more.
+  const reach = [...NOSE_BAY.doors, NOSE_BAY.cover];
+  const [front, back, wide] = [Math.min(...reach.map((d) => d.from)) - 0.1, Math.max(...reach.map((d) => d.to)) + 0.1, NOSE_BAY.beside + Math.max(...reach.map((d) => d.half)) + 0.1];
+  const near = skins.map((skin) => {
+    const [position, index] = [skin.getAttribute('position'), skin.getIndex()!];
+    const found: number[] = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      const [az, bz, cz, ax, bx, cx] = [position.getZ(a), position.getZ(b), position.getZ(c), position.getX(a), position.getX(b), position.getX(c)];
+      if (Math.max(az, bz, cz) > front && Math.min(az, bz, cz) < back && Math.max(ax, bx, cx) > -0.1 && Math.min(ax, bx, cx) < wide) found.push(i);
+    }
+    return found;
+  });
   const at = (x: number, z: number): [number, number] | null => {
     let [low, found]: [number, [number, number] | null] = [Infinity, null];
-    for (const skin of skins) {
+    for (const [n, skin] of skins.entries()) {
       const [position, uv, index] = [skin.getAttribute('position'), skin.getAttribute('uv'), skin.getIndex()!];
-      for (let i = 0; i < index.count; i += 3) {
+      for (const i of near[n]!) {
         const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
         const [ax, az] = [position.getX(a), position.getZ(a)];
         const [bx, bz, cx, cz] = [position.getX(b) - ax, position.getZ(b) - az, position.getX(c) - ax, position.getZ(c) - az];
@@ -397,12 +417,13 @@ function placement(wheels: readonly Point[]): Matrix4 {
 }
 
 /** Every mesh by the name of its part, in metres in the jet's frame. */
-function readPieces(scene: Object3D, wheels: readonly Point[]): Map<string, Piece[]> {
+function* readPieces(scene: Object3D, wheels: readonly Point[]): Steps<Map<string, Piece[]>> {
   const frame = placement(wheels);
   const pieces = new Map<string, Piece[]>();
   scene.updateMatrixWorld(true);
-  scene.traverse((object) => {
-    if (!(object instanceof Mesh)) return;
+  const meshes: Mesh[] = [];
+  scene.traverse((object) => { if (object instanceof Mesh) meshes.push(object); });
+  for (const object of meshes) {
     const name = object.parent?.name ?? '';
     const material = object.material as Material;
     // Several paints leave out how metallic they are, which the format reads as solid metal. Paint is not.
@@ -411,6 +432,7 @@ function readPieces(scene: Object3D, wheels: readonly Point[]): Map<string, Piec
     const list = pieces.get(name) ?? [];
     list.push({ geometry, material });
     pieces.set(name, list);
-  });
+    yield;
+  }
   return pieces;
 }

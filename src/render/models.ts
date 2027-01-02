@@ -14,6 +14,7 @@ import { rigSuperHornet, SUPER_HORNET_FILE } from './super-hornet';
 import { giveShade } from './sunshade';
 import type { Moving } from './surfaces';
 import { rigTejas, TEJAS_FILE } from './tejas';
+import { spread, type Steps } from './steps';
 
 const WHEEL_RADIUS = 0.35;
 
@@ -51,24 +52,24 @@ export interface JetModel {
 }
 
 /** Models by the key aircraft files use: the file, and what makes it move. */
-const MODELS: Record<string, { file: string; rig: (scene: Object3D, wheels: readonly Point[]) => JetModel }> = {
+const MODELS: Record<string, { file: string; rig: (scene: Object3D, wheels: readonly Point[]) => Steps<JetModel> }> = {
   'super-hornet': { file: SUPER_HORNET_FILE, rig: rigSuperHornet },
   rafale: { file: RAFALE_FILE, rig: rigRafale },
   tejas: { file: TEJAS_FILE, rig: rigTejas },
   flanker: { file: FLANKER_FILE, rig: rigFlanker },
 };
 
-/** Load a jet. `onProgress` gets 0 to 1, or null if the size is unknown. Fails if the file is missing or not as expected. */
+/** Load a jet, built a little at a time with a pause of `rest` ms in between, because a whole one stopped the picture for a third of a second. `onProgress` gets 0 to 1, or null if the size is unknown. Fails if the file is missing or not as expected. */
 export async function loadJetModel(
-  key: string, wheels: readonly Point[], hudGlass: readonly Point[] | null, onProgress: (done: number | null) => void,
+  key: string, wheels: readonly Point[], hudGlass: readonly Point[] | null, onProgress: (done: number | null) => void, rest = 0,
 ): Promise<JetModel> {
   const model = MODELS[key];
   if (!model) throw new Error(`Unknown aircraft model "${key}"`);
   const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + model.file, ({ lengthComputable, loaded, total }) => {
     onProgress(lengthComputable && total > 0 ? Math.min(1, loaded / total) : null);
   });
-  const jet = model.rig(scene, wheels);
-  fitInstruments(jet.cockpit, hudGlass);
+  const jet = await spread(model.rig(scene, wheels), rest);
+  await spread(fitInstruments(jet.cockpit, hudGlass), rest);
   giveShade(jet.root, jet.cockpit.inside);
   return jet;
 }

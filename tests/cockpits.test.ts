@@ -10,13 +10,14 @@ import type { JetPose } from '../src/render/models';
 import { RAFALE_FILE, rigRafale } from '../src/render/rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from '../src/render/super-hornet';
 import { rigTejas, TEJAS_FILE } from '../src/render/tejas';
+import { finish, type Steps } from '../src/render/steps';
 import type { Point } from '../src/sim/aircraft';
 import { loadShapes } from './shapes';
 
 const pose = (over: Partial<JetPose> = {}): JetPose => ({
   pitch: 0, roll: 0, yaw: 0, throttle: 0, afterburner: 0, speedBrake: 0, gear: 0, flaps: 0, compression: [0, 0, 0], steer: 0, rolled: 0, time: 0, ...over,
 });
-type Rig = (scene: Group, wheels: readonly Point[]) => { root: Object3D; cockpit: Cockpit; update: (pose: JetPose) => void };
+type Rig = (scene: Group, wheels: readonly Point[]) => Steps<{ root: Object3D; cockpit: Cockpit; update: (pose: JetPose) => void }>;
 const JETS: { id: string; file: string; rig: Rig; stick: string; throttle: string }[] = [
   { id: 'fa-18e', file: SUPER_HORNET_FILE, rig: rigSuperHornet, stick: 'stick', throttle: 'throttle' },
   { id: 'rafale', file: RAFALE_FILE, rig: rigRafale, stick: 'stick', throttle: 'throttle' },
@@ -27,7 +28,7 @@ const JETS: { id: string; file: string; rig: Rig; stick: string; throttle: strin
 describe.each(JETS)('the cockpit of the $id', ({ id, file, rig, stick, throttle }) => {
   it('has a stick and throttle that follow the controls, in front of the pilot', async () => {
     const wheels = AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position);
-    const { cockpit, update } = rig((await loadShapes(`public/${file}`)).scene, wheels);
+    const { cockpit, update } = finish(rig((await loadShapes(`public/${file}`)).scene, wheels));
     const box = (name: string, at: JetPose): Box3 => {
       update(at);
       cockpit.view.updateMatrixWorld(true);
@@ -61,7 +62,7 @@ describe.each(JETS)('the cockpit of the $id', ({ id, file, rig, stick, throttle 
 
 it.each(JETS)('nothing stands before the head-up display of the $id, and its real canopy shows from outside', async ({ id, file, rig }) => {
   const wheels = AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position);
-  const { root, cockpit, update } = rig((await loadShapes(`public/${file}`)).scene, wheels);
+  const { root, cockpit, update } = finish(rig((await loadShapes(`public/${file}`)).scene, wheels));
   update(pose());
   const { eye, panel } = cockpit;
   const corners = AIRCRAFT.find((a) => a.id === id)!.hudGlass!;
@@ -113,7 +114,7 @@ it.each([
 
 it('the F/A-18E shows its own cockpit only from the seat, and keeps its wings there', async () => {
   const wheels = AIRCRAFT[0]!.gear.wheels.map((w) => w.position);
-  const { root, cockpit } = rigSuperHornet((await loadShapes(`public/${SUPER_HORNET_FILE}`)).scene, wheels);
+  const { root, cockpit } = finish(rigSuperHornet((await loadShapes(`public/${SUPER_HORNET_FILE}`)).scene, wheels));
   expect(cockpit.view).toBe(root);
   expect(cockpit.inside!.visible).toBe(false);
   const file = root.getObjectByName('file-cockpit')!;
@@ -126,7 +127,7 @@ it('the F/A-18E shows its own cockpit only from the seat, and keeps its wings th
 
 it('the Su-30 hides only the front cockpit of its file', async () => {
   const wheels = AIRCRAFT.find((a) => a.id === 'su-30mki')!.gear.wheels.map((w) => w.position);
-  const { root } = rigFlanker((await loadShapes(`public/${FLANKER_FILE}`)).scene, wheels);
+  const { root } = finish(rigFlanker((await loadShapes(`public/${FLANKER_FILE}`)).scene, wheels));
   // The hull and the seat behind stay.
   const bounds = new Box3().setFromObject(root.getObjectByName('file-cockpit')!, true);
   expect(bounds.max.x - bounds.min.x).toBeLessThan(0.95);
@@ -135,7 +136,7 @@ it('the Su-30 hides only the front cockpit of its file', async () => {
 
 it.each(JETS.filter(({ id }) => id !== 'rafale'))('every screen and board of the $id is on something solid', async ({ id, file, rig }) => {
   const wheels = AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position);
-  const { root, cockpit } = rig((await loadShapes(`public/${file}`)).scene, wheels);
+  const { root, cockpit } = finish(rig((await loadShapes(`public/${file}`)).scene, wheels));
   takeSeat(cockpit, true);
   root.updateMatrixWorld(true);
   // The grips stand over their own boards.

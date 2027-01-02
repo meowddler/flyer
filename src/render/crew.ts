@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { Point } from '../sim/aircraft';
 import type { JetPose } from './models';
 import { Kit } from './parts';
+import { each, eachOf, type Steps } from './steps';
 
 /*
  * The people in the jets, made here at the size of a real adult: flight suit, anti-G trousers, survival vest with a life jacket and harness, gloves,
@@ -556,7 +557,7 @@ export class Posture {
 }
 
 /** Seat a crew in a jet. `frame` has the pilot's eye at its origin; levers are looked up in `root`. Returns them, and what moves them. */
-export function seatCrew(root: Object3D, frame: Group, crew: readonly CrewSpec[]): { crew: Group; move: (pose: JetPose) => void } {
+export function* seatCrew(root: Object3D, frame: Group, crew: readonly CrewSpec[]): Steps<{ crew: Group; move: (pose: JetPose) => void }> {
   const all = new Group();
   all.name = 'crew';
   frame.add(all);
@@ -580,23 +581,26 @@ export function seatCrew(root: Object3D, frame: Group, crew: readonly CrewSpec[]
     return () => at.copy(grip).applyQuaternion(lever.quaternion).add(lever.position).applyMatrix4(place);
   };
   const [fabric, paint, glass] = [cloth(), shiny(0.38, 0.035), shiny(0.07, 0.16, { metalness: 0.2 })];
-  const moves = crew.map((spec, i) => {
+  const moves = yield* eachOf(crew, function* (spec, i) {
     const one = new Group();
     one.name = i ? 'second-crew' : 'pilot';
     all.add(one);
     const chest = new Group();
     chest.add(torso(spec, fabric));
+    yield;
     const { low, ahead, up } = frameOf(spec);
     chest.position.copy(low);
     const head = helmet(spec.outfit, paint, glass);
     head.name = 'head';
+    yield;
     const hose = new Hose(fabric);
     one.add(legs(spec, fabric), chest, head, hose.mesh);
+    yield;
     /** From the hips, in the chest's own directions. */
     const nape = v(...spec.head).add(NAPE).sub(low);
     const plug = v(0, 0, 0).copy(up).multiplyScalar(frameOf(spec).spine.length() * 0.5).addScaledVector(ahead, 0.15).setX(0.062);
     const hold = { posture: new Posture(i + 1), lean: new Quaternion(), axis: v(1, 0, 0) };
-    const arms = ([[1, spec.right], [-1, spec.left]] as const).map(([side, what]) => {
+    const arms = yield* each([[1, spec.right], [-1, spec.left]] as const, ([side, what]) => {
       const [reach, grip] = [arm(one, side, spec.outfit, fabric), holdOf(what)];
       const joint = frameOf(spec).spine.clone().multiplyScalar(0.93).setX(side * SHOULDER);
       const at = new Vector3();

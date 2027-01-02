@@ -78,7 +78,7 @@ body:is(.opening, :has(:is(#menu[data-kind="title"], #choose, #map):not([hidden]
 /* Behind the loading screen nothing moves yet, and its title stands in for this one until it has arrived. */
 .booting :is(#slab, #menu-title) { animation: none; }
 
-html:not(.booted) #menu-title { visibility: hidden; }
+html.melting #menu-title { visibility: hidden; }
 
 #menu.leaving { opacity: 0; pointer-events: none; }
 

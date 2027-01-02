@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { FLANKER_FILE, rigFlanker } from '../src/render/flanker';
 import type { JetModel, JetPose } from '../src/render/models';
+import { finish } from '../src/render/steps';
 import { loadShapes } from './shapes';
 
 const wheels = AIRCRAFT.find((a) => a.id === 'su-30mki')!.gear.wheels.map((w) => w.position);
@@ -15,7 +16,7 @@ describe('the Su-30 model', () => {
   let scene: Group;
   beforeAll(async () => {
     scene = (await loadShapes(`public/${FLANKER_FILE}`)).scene;
-    jet = rigFlanker(scene, wheels);
+    jet = finish(rigFlanker(scene, wheels));
   });
   const all = (name: string): Object3D[] => {
     const found: Object3D[] = [];
@@ -202,6 +203,6 @@ describe('the Su-30 model', () => {
   it('refuses a file with a part missing', () => {
     const broken = scene.clone(true);
     broken.traverse((o) => { if (o.name === 'Gear_L') o.name = 'other'; });
-    expect(() => rigFlanker(broken, wheels)).toThrow(/Gear_L/);
+    expect(() => finish(rigFlanker(broken, wheels))).toThrow(/Gear_L/);
   });
 });

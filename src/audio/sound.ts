@@ -168,8 +168,13 @@ export class Sound {
 
   /** Browsers allow sound only after a click or key press, so this is called from one. */
   wake(): void {
-    if (!this.ctx) this.build();
+    this.prepare();
     if (this.ctx!.state === 'suspended') void this.ctx!.resume();
+  }
+
+  /** Open the sound device and read the recordings, silent for now: done at the click on Fly, it held up the picture. */
+  prepare(): void {
+    if (!this.ctx) this.build();
   }
 
   /** 0 is off, 1 is full. */
@@ -281,7 +286,7 @@ export class Sound {
     for (const { kind, position } of frame.events) {
       const far = distance(position, ear);
       if (kind === 'flare') {
-        // The cockpit's own tone, so the player's flares only. Past the limiter, or the engine holds it down. As late as the flares: its low note falls on the second one.
+        // The cockpit's own tone, so the player's flares only. Past the limiter, or the engine holds it down. As late as the flares, so that it begins with the first one.
         if (distance(position, flight.position) < 40) this.play('flare', this.strikes, frame.seated ? FLARE.tone.seated : FLARE.tone.outside, POP_LATE);
       }
       if (kind === 'blast') this.boom(0.8 * Math.max(0.3, loudnessAt(far)), lateness(far));

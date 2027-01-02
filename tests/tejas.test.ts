@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { AIRCRAFT } from '../src/data/aircraft';
 import type { JetModel, JetPose } from '../src/render/models';
 import { rigTejas, TEJAS_FILE } from '../src/render/tejas';
+import { finish } from '../src/render/steps';
 import { loadShapes } from './shapes';
 
 const wheels = AIRCRAFT.find((a) => a.id === 'tejas')!.gear.wheels.map((w) => w.position);
@@ -15,7 +16,7 @@ describe('the Tejas model', () => {
   let scene: Group;
   beforeAll(async () => {
     scene = (await loadShapes(`public/${TEJAS_FILE}`)).scene;
-    jet = rigTejas(scene, wheels);
+    jet = finish(rigTejas(scene, wheels));
   });
   const all = (name: string): Object3D[] => {
     const found: Object3D[] = [];
@@ -119,6 +120,6 @@ describe('the Tejas model', () => {
   it('refuses a file with a part missing', () => {
     const broken = scene.clone(true);
     broken.traverse((o) => { if (o.name === 'Gear_L') o.name = 'other'; });
-    expect(() => rigTejas(broken, wheels)).toThrow(/Gear_L/);
+    expect(() => finish(rigTejas(broken, wheels))).toThrow(/Gear_L/);
   });
 });

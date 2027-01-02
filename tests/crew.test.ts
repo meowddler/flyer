@@ -8,13 +8,14 @@ import type { JetPose } from '../src/render/models';
 import { RAFALE_FILE, rigRafale } from '../src/render/rafale';
 import { rigSuperHornet, SUPER_HORNET_FILE } from '../src/render/super-hornet';
 import { rigTejas, TEJAS_FILE } from '../src/render/tejas';
+import { finish, type Steps } from '../src/render/steps';
 import type { Point } from '../src/sim/aircraft';
 import { loadShapes } from './shapes';
 
 const pose = (over: Partial<JetPose> = {}): JetPose => ({
   pitch: 0, roll: 0, yaw: 0, throttle: 0.5, afterburner: 0, speedBrake: 0, gear: 0, flaps: 0, compression: [0, 0, 0], steer: 0, rolled: 0, time: 0, ...over,
 });
-type Rig = (scene: Group, wheels: readonly Point[]) => { root: Object3D; cockpit: Cockpit; update: (pose: JetPose) => void };
+type Rig = (scene: Group, wheels: readonly Point[]) => Steps<{ root: Object3D; cockpit: Cockpit; update: (pose: JetPose) => void }>;
 const JETS: [id: string, file: string, rig: Rig, people: number][] = [
   ['fa-18e', SUPER_HORNET_FILE, rigSuperHornet, 1], ['rafale', RAFALE_FILE, rigRafale, 1], ['tejas', TEJAS_FILE, rigTejas, 1], ['su-30mki', FLANKER_FILE, rigFlanker, 2],
 ];
@@ -30,7 +31,7 @@ const cornersOf = (root: Object3D, frame: Object3D): Vector3[] => {
 
 describe.each(JETS)('the crew of the %s', (id, file, rig, people) => {
   it('sits under the glass, between the walls, at the size of a person, and is not there for the player in the seat', async () => {
-    const { root, cockpit, update } = rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position));
+    const { root, cockpit, update } = finish(rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position)));
     const crew = cockpit.crew!;
     expect(crew.children.length).toBe(people);
     takeSeat(cockpit, true);
@@ -60,7 +61,7 @@ describe.each(JETS)('the crew of the %s', (id, file, rig, people) => {
   });
 
   it('looks about without the helmet touching the glass or the hose coming loose, and costs little to draw', async () => {
-    const { root, cockpit, update } = rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position));
+    const { root, cockpit, update } = finish(rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position)));
     const glass: Mesh[] = [];
     root.traverse((o) => { if (o instanceof Mesh && (o.material as Material).transparent) { glass.push(o); (o.material as Material).side = 2; } });
     for (const pilot of cockpit.crew!.children) {
@@ -89,7 +90,7 @@ describe.each(JETS)('the crew of the %s', (id, file, rig, people) => {
   });
 
   it('keeps the hands on the stick and the throttle', async () => {
-    const { root, cockpit, update } = rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position));
+    const { root, cockpit, update } = finish(rig((await loadShapes(`public/${file}`)).scene, AIRCRAFT.find((a) => a.id === id)!.gear.wheels.map((w) => w.position)));
     if (id === 'fa-18e') return; // The levers seen from outside are part of the file and do not move.
     const pilot = cockpit.crew!.children[0]!;
     const [right, left] = [pilot.getObjectByName('right-hand')!, pilot.getObjectByName('left-hand')!];
