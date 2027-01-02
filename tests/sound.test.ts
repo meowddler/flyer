@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BarrelSpin } from '../src/audio/barrels';
-import { alarmOf, barrelsAt, deafness, type Ear, gunAt, lateness, loudnessAt, missileAt, mixOf, outrun, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
+import { alarmOf, barrelsAt, deafness, type Ear, flybyPitch, gunAt, lateness, loudnessAt, missileAt, mixOf, outrun, strikeLoudness, WARNING_ONCE, WarningTune } from '../src/audio/mix';
 import { ENGINES, engineOf } from '../src/audio/engines';
 import { AIRCRAFT } from '../src/data/aircraft';
 import { groundWarning } from '../src/hud/hud';
@@ -175,6 +175,16 @@ describe('a missile being fired', () => {
     expect(way(Math.PI).tone).toBeLessThan(way(0).tone * 0.7);
     expect(way(Math.PI / 2).side).toBeGreaterThan(0.6);
     expect(way(-Math.PI / 2).side).toBeLessThan(-0.6);
+  });
+
+  it('sinks in pitch as it races away, and never by more than a third', () => {
+    expect(flybyPitch(0)).toBe(1);
+    expect(flybyPitch(200)).toBeLessThan(0.85);
+    expect(flybyPitch(-200)).toBeGreaterThan(1.1);
+    for (const speed of [-5000, -340, 340, 5000]) {
+      expect(flybyPitch(speed)).toBeGreaterThan(0.7);
+      expect(flybyPitch(speed)).toBeLessThan(1.3);
+    }
   });
 
   it('deafens the pilot only for a moment', () => {

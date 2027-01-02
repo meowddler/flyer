@@ -102,36 +102,9 @@ The author does not endorse this game.
 
 ## Sounds
 
-All in `public/sounds`. Except for the voices, the missile warning and what is made in code, the recordings are Creative Commons Zero (https://creativecommons.org/publicdomain/zero/1.0/), from Freesound: no credit is
-required, and it is given with thanks. They were taken from the site's MP3 previews, cut, evened out and made into loops.
-
-- `engine.mp3`: "F16 fighter jet start up" by ikbenraar, https://freesound.org/s/322178/
-- `engine-big.mp3`: "Idle F-22 Jet Plane" by qubodup, https://freesound.org/s/187734/, from a video by a US Government agency
-- `howl.mp3`: "Su-57 Howl" by FighterJet_Lover, https://freesound.org/s/682533/
-- `gear.mp3`: "Landing Gear" by 77Pacer, https://freesound.org/s/425273/
-- `burner.mp3`: "Afterburner sound" (an F-4 Phantom) by StoneyJ, https://freesound.org/s/104883/
-- `cabin.mp3`: "G10-07-Constant Jet Noise - Interior" by craigsmith, https://freesound.org/s/437922/
-- `rattle.mp3` (the jet shaking): loose panels knocking in uneven jolts, with a soft bump under each made in code, mixed from:
-  - "auto truck van int driving bumpy great dirt road to village metal rattle1 +slow down end" by kyles, https://freesound.org/s/404974/
-  - "Taiwan Alishan Forest Railway - Train Interior - Moving Uphill - High Rattling & Vibration" by BayTsai, https://freesound.org/s/860227/
-  - "Inside the plain" by TeTeNoise, https://freesound.org/s/518552/
-- `hull-*.mp3` (rounds going into the player's jet) and `hit-*.mp3` (into the enemy's), each mixed from single hits in:
-  - "bullet hits the car" by BorekPL, https://freesound.org/s/399550/
-  - "bullets hit EDIT.aif" by Woodingp, https://freesound.org/s/116645/, made for a bullet hitting an aeroplane (`hull` only)
-  - "S31-15 Shooting gallery; hitting metal targets" by craigsmith, https://freesound.org/s/675951/
-  - "Foley bullet hit metal 02" by martian, https://freesound.org/s/182263/ (`hull` only)
-  The `hull` ones are pitched down, dulled and cut short, each behind a sharp crack and a deep punch made in code.
-- `voice-*.mp3`: computer speech made for this game with Piper and its voice "kristin", trained on public domain LibriVox recordings:
-  https://huggingface.co/rhasspy/piper-voices. Not a recording of any aircraft's warning system.
-- `missilelock.mp3` (the enemy's missile warning): added by the project's owner, from Zedge. **Not Creative Commons:** its maker and licence are not known,
-  so it is not free to reuse from here. Page: https://www.zedge.net/ringtones/74d2536b-b0f8-45be-ae35-84962dd5326a
-- `flare.mp3` (the tone in the cockpit) and `flare-in-*.mp3`, `flare-out-*.mp3` (each flare leaving, from the seat and from outside): made in code for this game (`tools/flare.py`). Its tones and low end are plain maths; the thud (`tools/flare`) was worked out by earshot,
-  https://github.com/Leonxlnx/earshot, from public domain recordings, and is free to use.
-- `missile.mp3` (a missile being fired): made in code for this game, with the crack and jet of "Launching Anti-Tank Missiles.flac" by qubodup, https://freesound.org/s/184274/, from a video by a
-  US Government agency (Creative Commons Zero).
-- `gun.mp3`, `gun-end.mp3` and `gun-spin.mp3`: made in code for this game (`tools/gun.py`), from two sounds of its own (`tools/gun`, made by `tools/sounds.py`). Their timing follows a recording that the project's owner supplied; nothing of that recording is in them.
-
-Every other sound is made in code (`src/audio/sound.ts`).
+All made for this game, by the scripts in `tools` (`sounds.py`, `gun.py`, `missile.py`, `flare.py`) and in `src/audio/sound.ts`. None of them holds a recording of anybody else's, so there is nobody to credit.
+They are drawn from numbers (`tools/sounds.json`: how loud each pitch is and how fast it dies, measured from sounds of such things) and from a few thuds, blasts and motors that the tool earshot works out, free to use without credit.
+The three spoken warnings are computer speech made for this game, not a recording of any aircraft's warning system.
 
 ## Ground textures
 

@@ -100,11 +100,14 @@ function heardFrom({ position: p, velocity: v }: { position: Vec3; velocity: Vec
 /** `riding` is the player's own missile heard from the jet or a camera that flies with it: they ride along with its noise, so it does not outrun them. Far louder than a jet, so it carries farther. */
 export const missileAt = (missile: Pick<Missile, 'position' | 'velocity'>, ear: Ear, riding: boolean): Heard => heardFrom(missile, { reach: 260, fall: 1.35 }, ear, riding);
 
+/** How the pitch of what flies by changes, 1 as it is: `opening` is how fast it gets farther away, m/s. Gentler than life, where a missile would sink by an octave. */
+export const flybyPitch = (opening: number): number => clamp(SOUND / Math.max(1, SOUND + 0.5 * opening), 0.76, 1.2);
+
 /** A gun, from its muzzle. `riding` is the pilot's own, from the seat. */
 export const gunAt = (gun: { position: Vec3; velocity: Vec3 }, ear: Ear, riding: boolean): Heard => heardFrom(gun, { reach: 130, fall: 1.3 }, ear, riding);
 
 /** How loud the turning barrels are next to the rounds, and how high: `speed` is theirs, 0 still to 1. Under the rounds they step back. */
-export const barrelsAt = (speed: number, firing: boolean): { loud: number; pitch: number } => ({ loud: speed ** 1.4 * (firing ? 1.05 : 2.1), pitch: Math.max(0.06, speed) });
+export const barrelsAt = (speed: number, firing: boolean): { loud: number; pitch: number } => ({ loud: speed ** 1.4 * (firing ? 1.3 : 2.1), pitch: Math.max(0.06, speed) });
 
 /** How deaf the blast of a missile leaves the pilot so many seconds after it, 0 to 1: at once, and gone within two. */
 export const deafness = (since: number): number => (since < 0 ? 0 : Math.exp(-((since / 0.75) ** 2)));
